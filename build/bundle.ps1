@@ -6,7 +6,7 @@ $root = Split-Path $PSScriptRoot
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
 $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.19041.0\x64"
 $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
-$work = "$root\out"; $dist = "$root\dist"
+$work = "$root\out"; $trees = "$root\trees"; $dist = "$root\dist"
 Remove-Item $work, $dist -Recurse -Force -ErrorAction SilentlyContinue
 New-Item $work, $dist, "$work\parts" -ItemType Directory | Out-Null
 function Run($exe) { & $exe @args | Out-File "$work\last.txt"; if ($LASTEXITCODE) { Get-Content "$work\last.txt" -Tail 30; throw "$exe failed" } }
@@ -15,10 +15,24 @@ $manifest = "$root\src\Cartograph.App\Package.appxmanifest"
 (Get-Content $manifest -Raw) -replace '(<Identity [^>]*Version=)"[^"]*"', "`$1`"$Version`"" | Set-Content $manifest
 Run nuget restore "$root\src\packages.config" -PackagesDirectory "$root\src\packages"
 
-# Each processor in a copy of its own: the generated headers of two builds would meet in one folder.
-$platforms | ForEach-Object { Copy-Item "$root\src" "$work\$_" -Recurse }
+# Each processor in a copy of its own: the generated headers of two builds would meet in one folder. The copies may come from an
+# earlier build, with all that it compiled. Only files with another content are replaced, so only what needs them is compiled.
+foreach ($p in $platforms) {
+	$to = New-Item "$trees\$p" -ItemType Directory -Force
+	$files = @(Get-ChildItem "$root\src" -Recurse -File | ForEach-Object { $_.FullName.Substring("$root\src\".Length) })
+	if (Test-Path "$to\sources.txt") { Get-Content "$to\sources.txt" | Where-Object { $_ -notin $files } | ForEach-Object { Remove-Item "$to\$_" -ErrorAction SilentlyContinue } }
+	$new = @($files | Where-Object { -not (Test-Path "$to\$_") -or (Get-FileHash "$to\$_").Hash -ne (Get-FileHash "$root\src\$_").Hash })
+	foreach ($f in $new) {
+		New-Item (Split-Path "$to\$f") -ItemType Directory -Force | Out-Null
+		Copy-Item "$root\src\$f" "$to\$f" -Force
+		(Get-Item "$to\$f").LastWriteTime = Get-Date
+	}
+	Set-Content "$to\sources.txt" $files
+	Get-ChildItem $to -Recurse -Directory -Filter AppPackages | Remove-Item -Recurse
+	"$p`: $($new.Count) of $($files.Count) files are new"
+}
 $results = $platforms | ForEach-Object -Parallel {
-	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:work\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:work\$_\" /v:m /nologo /clp:PerformanceSummary
+	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:trees\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:trees\$_\" /v:m /nologo /clp:PerformanceSummary
 	[pscustomobject]@{ Platform = $_; Code = $LASTEXITCODE; Log = $log }
 }
 foreach ($r in $results) { "== $($r.Platform), the slowest steps"; $r.Log | Where-Object { $_ -match '^\s*(\d+) ms\s+\S+\s+\d+ calls' -and [int]$Matches[1] -gt 2000 } }
@@ -26,7 +40,7 @@ foreach ($r in $results) { if ($r.Code) { "== $($r.Platform)"; $r.Log | Select-S
 if ($results | Where-Object Code) { throw 'The build failed.' }
 
 foreach ($p in $platforms) {
-	$appx = @(Get-ChildItem "$work\$p" -Recurse -Include *.appx, *.msix | Where-Object { $_.FullName -match 'AppPackages' -and $_.FullName -notmatch 'Dependencies' })
+	$appx = @(Get-ChildItem "$trees\$p" -Recurse -Include *.appx, *.msix | Where-Object { $_.FullName -match 'AppPackages' -and $_.FullName -notmatch 'Dependencies' })
 	if ($appx.Count -ne 1) { throw "$p packages: $($appx.Count)" }
 	$processor = @{ Win32 = 'x86' }[$p] ?? $p
 	$to = "$work\unpacked-$p"
@@ -54,7 +68,7 @@ foreach ($p in $platforms) {
 	Run "$kit\makeappx.exe" pack /o /d $to /p "$work\parts\Cartograph-$processor.appx"
 	"$processor`: $((Get-ChildItem $to -File).Name -join ', ')"
 	# To find a place in the code from a crash log: the map's own functions, by their distance from the start of the file.
-	$maps = Get-ChildItem "$work\$p" -Recurse -Filter *.map
+	$maps = Get-ChildItem "$trees\$p" -Recurse -Filter *.map
 	New-Item "$work\symbols\$processor" -ItemType Directory -Force | Out-Null
 	$maps | Copy-Item -Destination "$work\symbols\$processor"
 	$maps.Directory | Select-Object -Unique | Get-ChildItem -Filter *.pdb | Copy-Item -Destination "$work\symbols\$processor"
