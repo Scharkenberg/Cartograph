@@ -280,15 +280,15 @@ LR"(
 )" LR"(
       <Grid x:Name="DriveBar" Visibility="Collapsed" Height="76">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <Button x:Name="DriveEnd" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="End"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE711;"/></Button>
-        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+        <Button x:Name="DriveEnd" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="End" ToolTipService.ToolTip="End"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE711;"/></Button>
+        <Button x:Name="DriveOverview" Grid.Column="1" Style="{StaticResource Flat}" VerticalAlignment="Stretch" AutomationProperties.Name="Overview" ToolTipService.ToolTip="Overview"><StackPanel>
           <TextBlock x:Name="DriveArrival" FontSize="28" FontWeight="SemiBold" Foreground="{ThemeResource Ink}"/>
           <TextBlock x:Name="DriveLeft" FontSize="16" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
-        </StackPanel>
+        </StackPanel></Button>
         <Button x:Name="DrivePace" Grid.Column="2" Style="{StaticResource Flat}" Width="68" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Speed"><StackPanel>
           <TextBlock x:Name="DriveSpeed" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock x:Name="DriveSpeedUnit" FontSize="12" HorizontalAlignment="Center" Text="km/h"/></StackPanel></Button>
-        <Button x:Name="DriveSound" Grid.Column="3" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Voice"><TextBlock x:Name="DriveSoundSign" Style="{StaticResource Glyph}" FontSize="22"/></Button>
+        <Button x:Name="DriveSound" Grid.Column="3" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Voice" ToolTipService.ToolTip="Voice"><TextBlock x:Name="DriveSoundSign" Style="{StaticResource Glyph}" FontSize="22"/></Button>
       </Grid>
 
       <Grid x:Name="AlongBar" Visibility="Collapsed">
