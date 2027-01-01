@@ -324,7 +324,7 @@ void Drive::Paint(RouteStep const& step)
 {
 	auto const numbers = Numbers(step.Ref);
 	auto const road = m_mode != RouteMode::Car || numbers.empty() ? Road::Other : ClassOf(numbers.front());
-	Color ground = m_dark ? Color{ 255, 23, 27, 33 } : Windows::UI::Colors::White();
+	Color ground = m_dark ? Color{ 255, 32, 38, 45 } : Windows::UI::Colors::White();
 	m_darkInk = !m_dark;
 	if (road == Road::Motorway) { ground = { 255, 0, 76, 153 }; m_darkInk = false; }
 	else if (road == Road::Federal) { ground = m_dark ? Color{ 255, 224, 176, 0 } : Color{ 255, 255, 204, 0 }; m_darkInk = true; }
