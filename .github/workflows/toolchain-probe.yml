@@ -20,6 +20,7 @@ jobs:
           # Experiments: can the minimum go below 14393? Own identity, so they install beside the default.
           - { platform: ARM, for: phones-min10586, min: 10586 }
           - { platform: ARM, for: phones-min10240, min: 10240 }
+          - { platform: Win32, for: emulators-min10586, min: 10586 }
     defaults: { run: { shell: pwsh, working-directory: probe } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
