@@ -26,6 +26,8 @@ Regions for use without the network: `DownloadRegionAsync(name, south, west, nor
 
 Ready-made regions add every town, address and place: `GetRegionOffersAsync` lists them, `InstallRegionAsync(id)` loads one with the map along its border. `SearchAsync` then finds all of it without the network, and `GetDetailsAsync` gives a place's address, hours, phone and website. The workflow "Regions" makes them from OpenStreetMap when someone starts it; a new region is one more line in `regions/regions.txt`.
 
+They hold the roads too: `FindRouteAsync` gives the fastest way by car, by bike or on foot with its turns, without the network and across regions that touch, and `ShowRoute` draws it.
+
 ## Third party
 
 [earcut.hpp](https://github.com/mapbox/earcut.hpp) (ISC), in `src/Cartograph.Maps/third_party`.

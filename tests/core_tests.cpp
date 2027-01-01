@@ -410,6 +410,11 @@ int main(int argc, char** argv)
 		std::vector<LabelVertex> v;
 		marks.Build(c, v);
 		CHECK(v.size() == 4 * (3 + 2 + 3 + 1));
+		// A long route costs no more than the screen can show.
+		for (int i = 0; i < 50000; ++i) marks.route.push_back({ c.center.x + (i - 25000) * 2e-7, c.center.y + (i % 7) * 1e-8 });
+		std::vector<LabelVertex> all;
+		marks.Build(c, all);
+		CHECK(all.size() > v.size() && all.size() < 10240);
 		for (auto const& a : v) CHECK(std::isfinite(a.ox) && std::isfinite(a.oy) && std::isfinite(a.ax));
 		if (!out.empty())
 		{

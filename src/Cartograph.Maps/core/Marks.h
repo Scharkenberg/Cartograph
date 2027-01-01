@@ -29,10 +29,11 @@ namespace carto
 	{
 		std::optional<Point> pin, here;
 		std::vector<Point> line;
+		std::vector<Point> route; // thousands of points; drawn without those that make no difference at this zoom
 		double accuracy{};                                          // of the user's place, in meters
 		double heading{ std::numeric_limits<double>::quiet_NaN() }; // radians, clockwise from north
 
-		bool Any() const { return pin || here || !line.empty(); }
+		bool Any() const { return pin || here || !line.empty() || !route.empty(); }
 		// Placed for this very view.
 		void Build(Camera const& camera, std::vector<LabelVertex>& out) const;
 	};

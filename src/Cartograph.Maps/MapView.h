@@ -1,9 +1,28 @@
 #pragma once
 #include "Engine.h"
 #include "MapView.g.h"
+#include "Route.g.h"
 
 namespace winrt::Cartograph::Maps::implementation
 {
+	struct Route : RouteT<Route>
+	{
+		explicit Route(carto::Route route);
+		double Meters() const { return m_route.meters; }
+		double Seconds() const { return m_route.seconds; }
+		Windows::Foundation::Collections::IVectorView<RouteStep> Steps() const { return m_steps; }
+		double South() const { return m_south; }
+		double West() const { return m_west; }
+		double North() const { return m_north; }
+		double East() const { return m_east; }
+		std::vector<carto::Point> const& Line() const { return m_route.line; }
+
+	private:
+		carto::Route m_route;
+		Windows::Foundation::Collections::IVectorView<RouteStep> m_steps;
+		double m_south{}, m_west{}, m_north{}, m_east{};
+	};
+
 	struct MapView : MapViewT<MapView>
 	{
 		MapView();
@@ -19,6 +38,8 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<RegionOffer>> GetRegionOffersAsync();
 		Windows::Foundation::IAsyncAction InstallRegionAsync(hstring id) { return m_regions->Install(id); }
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
+		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode);
+		void ShowRoute(Cartograph::Maps::Route const& route);
 		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
 		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
 		void RemoveRegion(uint32_t id) { m_regions->Remove(id); }

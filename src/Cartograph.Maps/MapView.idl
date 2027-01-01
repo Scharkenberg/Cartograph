@@ -34,6 +34,32 @@ namespace Cartograph.Maps
 		Boolean Newer;
 	};
 
+	enum RouteMode { Car, Bike, Foot };
+	enum RouteTurn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive };
+
+	struct RouteStep
+	{
+		RouteTurn Turn;
+		Int32 Exit; // of a roundabout
+		String Road; // the one that follows; may be empty
+		Double Meters; // until the next step
+		Double Seconds;
+		Double Latitude;
+		Double Longitude;
+	};
+
+	runtimeclass Route
+	{
+		Double Meters{ get; };
+		Double Seconds{ get; };
+		Windows.Foundation.Collections.IVectorView<RouteStep> Steps{ get; };
+		// What all of it covers, in degrees.
+		Double South{ get; };
+		Double West{ get; };
+		Double North{ get; };
+		Double East{ get; };
+	}
+
 	// What is near a place, guessed from the names around it. Any of them may be empty.
 	struct Address
 	{
@@ -137,6 +163,11 @@ namespace Cartograph.Maps
 		// Address, hours, phone and website of a place that was tapped or found, from the regions on the device. All empty when
 		// they do not know it.
 		Windows.Foundation.IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
+
+		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
+		// device and without the network. Null when there is none. A later search ends one that still runs, with null.
+		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode);
+		void ShowRoute(Route route); // null takes it away
 
 		// Keeps the names of the map's makers clear of what the app puts over the map.
 		Windows.UI.Xaml.Thickness CreditMargin;

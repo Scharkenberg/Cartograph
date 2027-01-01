@@ -13,6 +13,7 @@
 #pragma once
 #include "Guide.h"
 #include <array>
+#include <compare>
 #include <memory>
 #include <unordered_map>
 

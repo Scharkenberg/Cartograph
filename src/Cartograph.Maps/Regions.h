@@ -4,6 +4,8 @@
 #include "Source.h"
 #include "core/Guide.h"
 #include "core/Region.h"
+#include "core/Roads.h"
+#include <atomic>
 #include <chrono>
 #include <map>
 
@@ -42,6 +44,8 @@ namespace carto
 		// Among the towns, addresses and places of all regions.
 		std::vector<Found> Find(std::string const& query, Point center, size_t most);
 		std::optional<Details> Lookup(Point at, std::string const& name);
+		// On the roads of all regions. Takes its time; a later call ends it with nothing.
+		std::optional<Route> Way(std::vector<Point> const& through, Travel by);
 
 		bool Has(TileId t) const { return Depth(t) > 0; }
 		int Depth(TileId t) const; // the highest zoom of the region that holds this tile, or 0
@@ -81,6 +85,7 @@ namespace carto
 		bool m_open{}, m_closed{};
 		winrt::hstring m_key;
 		bool m_keyAllows{};
+		std::atomic<uint32_t> m_ways{};
 		std::map<uint32_t, std::shared_ptr<Region>> m_regions;
 
 		// The download that runs now. Answers to an earlier one are not for it.
