@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
   actions: read # the ARM64 test fetches the bundle
-concurrency: { group: build, cancel-in-progress: true }
+concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   core:
     runs-on: ubuntu-latest
