@@ -392,10 +392,10 @@ namespace carto
 				{
 					if (type != 1 || number.empty() || number.size() > 12) continue; // longer ones are lists
 					ReadGeometry(geometry, extent, parts, true);
-					if (parts.empty()) continue;
-					auto const [x, y] = parts[0][0];
-					if (x < 0 || x >= TileExtent || y < 0 || y >= TileExtent) continue; // a neighbor's
-					out.mesh.numbers.push_back({ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), uint8_t(number.size()) });
+					// All houses with the same number are one feature in OpenFreeMap's tiles.
+					uint32_t const text = uint32_t(out.mesh.poiText.size());
+					for (auto const& part : parts) for (auto const& [x, y] : part)
+						if (x >= 0 && x < TileExtent && y >= 0 && y < TileExtent) out.mesh.numbers.push_back({ int16_t(x), int16_t(y), text, uint8_t(number.size()) }); // else a neighbor's
 					out.mesh.poiText.append(number);
 					continue;
 				}

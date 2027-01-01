@@ -318,7 +318,7 @@ int main(int argc, char** argv)
 		landuse.Add(3, { Rect(1000, 600, 1100, 700) }, { { "kind", "farmland" } });
 		building.Add(3, { Rect(2000, 0, 2100, 100) }, { { "kind", "building" } });
 		building.Add(3, { Rect(2000, 0, 2050, 50) }, { { "kind", "building_part" } });
-		building.Add(1, { { { 2050, 50 } } }, { { "kind", "address" }, { "addr_housenumber", "12a" } });
+		building.Add(1, { { { 2050, 50 }, { 2060, 90 }, { -5, 90 } } }, { { "kind", "address" }, { "addr_housenumber", "12a" } });
 		road.Add(2, { { { 0, 2000 }, { 4096, 2000 } } }, { { "kind", "major_road" }, { "kind_detail", "secondary_link" }, { "name", "Ring" } });
 		road.Add(2, { { { 0, 3000 }, { 4096, 3000 } } }, { { "kind", "ferry" }, { "name", "Ferry" } });
 		place.Add(1, { { { 2000, 2000 } } }, { { "kind", "locality" }, { "kind_detail", "town" }, { "name", "Smallville" } });
@@ -331,7 +331,7 @@ int main(int argc, char** argv)
 		CHECK(has(Line::Medium) && has(Line::Waterway) && !has(Line::Minor) && !has(Line::Major));
 		auto const named = [&](Text kind, std::string_view text) { return std::any_of(m.names.begin(), m.names.end(), [&](Name const& n) { return n.kind == kind && n.text == text; }); };
 		CHECK(m.names.size() == 3 && named(Text::Water, "Lake") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
-		CHECK(m.numbers.size() == 1 && m.TextOf(m.numbers[0]) == "12a" && m.numbers[0].x == 2050);
+		CHECK(m.numbers.size() == 2 && m.TextOf(m.numbers[1]) == "12a" && m.numbers[0].x == 2050);
 		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
 	}
 
