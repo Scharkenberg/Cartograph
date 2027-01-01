@@ -702,7 +702,9 @@ void Chrome::WriteArea()
 	uint32_t const tiles = v.zoom < 6 || a.south >= a.north || a.west >= a.east ? UINT32_MAX : m_map.CountTiles(a.south, a.west, a.north, a.east);
 	bool const fits = tiles <= m_map.OfflineLimit();
 	wchar_t text[160];
-	if (fits) swprintf_s(text, L"Downloads what is in the frame, about %.0f MB. It loads while the app is open.", std::max(1.0, tiles * 0.0145));
+	// A tile takes 15 KB on average over a whole state, but the middle of Dresden took 145 KB.
+	double const least = std::max(1.0, tiles * 0.0145), most = least + std::min(tiles, 300u) * 0.13;
+	if (fits) swprintf_s(text, L"Downloads what is in the frame, %.0f to %.0f MB. It loads while the app is open.", least, most);
 	else swprintf_s(text, L"Too large for one download. Zoom in.");
 	if (!m_loadingArea) SetText(Find<TextBlock>(L"AreaAbout"), text);
 	Find<Button>(L"AreaLoad").IsEnabled(fits && !m_loadingArea);
