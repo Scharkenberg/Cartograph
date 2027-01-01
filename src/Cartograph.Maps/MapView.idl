@@ -175,6 +175,8 @@ namespace Cartograph.Maps
 		RegionState State;
 		Boolean FromCarto;
 		Boolean HasPlaces; // towns, addresses and places for the search and GetDetailsAsync
+		UInt64 PlacesBytes; // what they and the roads take of Bytes
+		String Source; // the id of the ready-made region that it came from; empty for an area of the user's own
 	};
 
 	// A vector map. Needs the internetClient capability.

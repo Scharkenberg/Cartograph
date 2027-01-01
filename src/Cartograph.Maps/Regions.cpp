@@ -319,6 +319,8 @@ namespace carto
 		CopyText(source, r.head.source);
 
 		std::lock_guard const lock(m_lock);
+		for (auto const& [number, old] : m_regions)
+			if (old->head.source == source) { take(number, *old); Tell(true); co_return; } // asked for twice at the same time
 		take(Create(region, name, area, carto), r);
 		Pump();
 		Tell(true);
@@ -494,7 +496,7 @@ namespace carto
 		{
 			WIN32_FILE_ATTRIBUTE_DATA guide{};
 			if (r->hasGuide) GetFileAttributesExW(GuidePath(id).c_str(), GetFileExInfoStandard, &guide);
-			list.push_back({ id, r->wanted, r->ready, r->end + guide.nFileSizeLow, r->state, r->head.fromCarto != 0, r->head.area, r->head.name, r->hasGuide });
+			list.push_back({ id, r->wanted, r->ready, r->end + guide.nFileSizeLow, r->state, r->head.fromCarto != 0, r->head.area, r->head.name, r->hasGuide, guide.nFileSizeLow, r->head.source });
 		}
 		return list;
 	}

@@ -13,7 +13,7 @@ namespace carto
 {
 	enum class RegionState { Loading, Paused, Ready, Failed };
 
-	struct RegionInfo { uint32_t id{}, tiles{}, ready{}; uint64_t bytes{}; RegionState state{}; bool fromCarto{}; Area area; std::string name; bool hasGuide{}; };
+	struct RegionInfo { uint32_t id{}, tiles{}, ready{}; uint64_t bytes{}; RegionState state{}; bool fromCarto{}; Area area; std::string name; bool hasGuide{}; uint64_t guideBytes{}; std::string source; };
 
 	// A ready-made region: the map along its border, and its towns, addresses and places.
 	struct Offer { winrt::hstring id, name, group; uint32_t day{}; uint64_t bytes{}; bool installed{}, newer{}; };

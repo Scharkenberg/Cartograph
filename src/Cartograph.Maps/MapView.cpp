@@ -220,7 +220,7 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		std::vector<OfflineRegion> list;
 		for (auto const& r : m_regions->List())
-			list.push_back({ r.id, to_hstring(r.name), r.area.south, r.area.west, r.area.north, r.area.east, r.tiles, r.ready, r.bytes, static_cast<RegionState>(r.state), r.fromCarto, r.hasGuide });
+			list.push_back({ r.id, to_hstring(r.name), r.area.south, r.area.west, r.area.north, r.area.east, r.tiles, r.ready, r.bytes, static_cast<RegionState>(r.state), r.fromCarto, r.hasGuide, r.guideBytes, to_hstring(r.source) });
 		return single_threaded_vector(std::move(list)).GetView();
 	}
 
