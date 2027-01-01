@@ -223,7 +223,17 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); });
 	m_typing.Interval(std::chrono::milliseconds(150));
 	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Along) { FindAlong(); return; } FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
-	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) { m_picksFirst = false; m_typing.Stop(); if (m_bar == Bar::Search) m_typing.Start(); });
+	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) {
+		Find(L"QueryClear").Visibility(Find<TextBox>(L"Query").Text().empty() ? Visibility::Collapsed : Visibility::Visible);
+		m_picksFirst = false;
+		m_typing.Stop();
+		if (m_bar == Bar::Search) m_typing.Start();
+	});
+	Find<Button>(L"QueryClear").Click([this](auto&&, auto&&) {
+		auto const box = Find<TextBox>(L"Query");
+		box.Text(L"");
+		box.Focus(FocusState::Programmatic);
+	});
 	Find<TextBox>(L"Query").KeyDown([this](auto&&, KeyRoutedEventArgs const& e) {
 		if (e.Key() == Windows::System::VirtualKey::Enter && PickFirst()) e.Handled(true);
 	});
@@ -495,7 +505,7 @@ void Chrome::Arrange()
 	// On a phone the search takes the whole screen, and the keyboard needs half of it.
 	bool const whole = !m_wide && m_bar == Bar::Search;
 	// A place leaves the middle of the map free, where its pin is.
-	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.6), 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
+	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.6), 200.0) + bottom : whole ? height : height - top - (m_wide ? bottom + 20 : 56));
 	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
 	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
 	m_sheet.Width(m_wide ? std::min(std::clamp(width * 0.28, 340.0, 440.0), width * 0.56) : std::nan(""));
@@ -509,7 +519,7 @@ void Chrome::Arrange()
 	sign.Width(m_sheet.Width());
 	sign.Margin(m_wide ? Thickness{ left + 12, top + 8, 0, 0 } : Thickness{});
 	m_drive.Arrange(top, m_wide);
-	m_sheet.as<Border>().Padding(m_wide ? Thickness{} : Thickness{ left, 0, right, bottom });
+	m_sheet.as<Border>().Padding(m_wide ? Thickness{} : Thickness{ left, whole ? top : 0, right, bottom });
 	Find<Grid>(L"Settings").Padding({ left, top, right, bottom });
 	// The settings fill the window: in one column, in two with the offline maps on the left, or in three.
 	double const page = width - left - right;
@@ -875,7 +885,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 		row.Click([action](auto&&, auto&&) { action(); });
 		if (!s.HasAddresses || m_street) { list.Children().Append(row); return; }
 		ContentControl sign;
-		sign.Template(m_root.Resources().Lookup(box_value(L"KindNumber")).as<ControlTemplate>());
+		sign.Template(m_root.Resources().Lookup(box_value(L"KindHouse")).as<ControlTemplate>());
 		sign.IsTabStop(false);
 		Button number;
 		number.Style(StyleOf(m_root, L"Tool"));
@@ -1333,7 +1343,7 @@ void Chrome::ListRoutes()
 		for (size_t r = 0; r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
 		length.Text(Length(route.Meters()));
 		length.FontSize(14);
-		length.Opacity(0.7);
+		length.Opacity(chosen ? 0.7 : 1); // the whole row is paler
 		auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::minutes(Minutes(route.Seconds())));
 		int const more = Minutes(route.Seconds()) - Minutes(m_route.Seconds()); // as the times are shown
 		aside.Text(chosen ? Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)
@@ -1549,11 +1559,12 @@ void Chrome::Show(double south, double west, double north, double east)
 	constexpr double pi = 3.14159265358979;
 	auto const down = [](double latitude) { return 0.5 - std::asinh(std::tan(latitude * pi / 180)) / (2 * pi); };
 	double const aside = m_wide ? m_sheet.ActualWidth() + 12 : 0, below = m_wide ? 0 : m_sheet.ActualHeight();
-	double const width = std::max(60.0, m_root.ActualWidth() - aside - 80), height = std::max(60.0, m_root.ActualHeight() - below - m_top - 90);
+	double const tools = m_right + 60; // the buttons at the right
+	double const width = std::max(60.0, m_root.ActualWidth() - aside - tools - 48), height = std::max(60.0, m_root.ActualHeight() - below - m_top - 90);
 	double const zoom = std::clamp(std::log2(std::min(width / std::max(1e-9, (east - west) / 360), height / std::max(1e-9, down(south) - down(north))) / 512), 2.0, 17.0);
 	double const world = 512 * std::exp2(zoom);
 	// The middle of the free part goes to the middle of the area.
-	double const x = (west + east) / 2 - aside / 2 / world * 360, y = (down(south) + down(north)) / 2 + (below - m_top) / 2 / world;
+	double const x = (west + east) / 2 - (aside - tools) / 2 / world * 360, y = (down(south) + down(north)) / 2 + (below - m_top) / 2 / world;
 	Go({ std::atan(std::sinh((0.5 - y) * 2 * pi)) * 180 / pi, x, zoom, 0, 0 });
 }
 

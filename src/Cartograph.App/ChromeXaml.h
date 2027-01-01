@@ -245,8 +245,9 @@ LR"(
       <Grid x:Name="SearchBar" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Button x:Name="QueryHere" Grid.Column="2" Style="{StaticResource Tool}" Visibility="Collapsed" AutomationProperties.Name="My location" ToolTipService.ToolTip="My location"><Canvas Width="24" Height="24"><Path Data="M12,5 A7,7 0 1 1 11.99,5 Z M12,1 L12,5 M12,19 L12,23 M1,12 L5,12 M19,12 L23,12" Stroke="{ThemeResource Ink}" StrokeThickness="2"/></Canvas></Button>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Button x:Name="QueryClear" Grid.Column="2" Style="{StaticResource Tool}" Visibility="Collapsed" AutomationProperties.Name="Clear" ToolTipService.ToolTip="Clear"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+          <Button x:Name="QueryHere" Grid.Column="3" Style="{StaticResource Tool}" Visibility="Collapsed" AutomationProperties.Name="My location" ToolTipService.ToolTip="My location"><Canvas Width="24" Height="24"><Path Data="M12,5 A7,7 0 1 1 11.99,5 Z M12,1 L12,5 M12,19 L12,23 M1,12 L5,12 M19,12 L23,12" Stroke="{ThemeResource Ink}" StrokeThickness="2"/></Canvas></Button>
           <Button x:Name="SearchClose" Style="{StaticResource Tool}" AutomationProperties.Name="Back"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72B;"/></Button>
           <TextBox x:Name="Query" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Search" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
         </Grid>
