@@ -1,5 +1,5 @@
 // The app around the map control: a command bar, the user's CARTO key, and frame times to read.
-// Launch arguments, for tests: "basic" draws as on the oldest phones, "log" writes the diagnostics to a file,
+// Launch arguments, for tests: "basic" draws as on the oldest phones, "light" starts light, "log" writes the diagnostics to a file,
 // "view=latitude,longitude,zoom,bearing,pitch" opens there.
 #include <unknwn.h>
 #include <winrt/Cartograph.Maps.h>
@@ -69,7 +69,8 @@ struct App : ApplicationT<App>
 		below.Height(GridLengthHelper::Auto());
 		root.RowDefinitions().Append(above);
 		root.RowDefinitions().Append(below);
-		root.RequestedTheme(ElementTheme::Dark);
+		map.IsDark(arguments.find(L"light") == arguments.npos);
+		root.RequestedTheme(map.IsDark() ? ElementTheme::Dark : ElementTheme::Light);
 		root.Children().Append(map);
 
 		stats = TextBlock();

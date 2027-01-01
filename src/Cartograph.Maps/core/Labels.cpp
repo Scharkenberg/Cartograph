@@ -40,7 +40,6 @@ namespace carto
 	{
 		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0 };
 		double const scale = camera.Scale(), dpi = camera.dpi;
-		double const turnC = std::cos(camera.bearing), turnS = std::sin(camera.bearing);
 
 		std::vector<Candidate> candidates;
 		for (auto const& tile : tiles) for (auto const& name : tile.mesh->names)
@@ -109,10 +108,10 @@ namespace carto
 				way.push_back(plane(p));
 				if (way.size() > 1) length += std::hypot(way.back().x - way[way.size() - 2].x, way.back().y - way[way.size() - 2].y);
 			}
-			if (length < size * 3) continue;
+			if (length < size * 2) continue;
 			Shape const& shape = shaper.Get(c.name->text, style.strong, false);
 			double const width = shape.width * size;
-			if (shape.glyphs.empty() || length < width + size) continue;
+			if (shape.glyphs.empty()) continue;
 
 			auto const along = [&](double d, Point& direction) {
 				for (size_t i = 1; ; ++i)
@@ -127,25 +126,34 @@ namespace carto
 					d -= l;
 				}
 			};
-			double const step = std::max(300 * dpi, width * 2), room = (length - width) / 2;
+			// How a step along the way looks on the screen: its direction, and its length there per pixel of the map's plane.
+			auto const seen = [&](Point at, Point d) {
+				Point const a = camera.ToScreen(world({ at.x - d.x * size / 2, at.y - d.y * size / 2 })), b = camera.ToScreen(world({ at.x + d.x * size / 2, at.y + d.y * size / 2 }));
+				double const l = std::max(1e-6, std::hypot(b.x - a.x, b.y - a.y));
+				return std::pair{ Point{ (b.x - a.x) / l, (b.y - a.y) / l }, l / size };
+			};
+			double const step = std::max(300 * dpi, width * 2);
 			for (int k = 0; k < 40; ++k)
 			{
 				double const shift = (k + 1) / 2 * step;
-				if (shift > room) break;
+				if (shift > length / 2) break;
 				double const middle = length / 2 + (k & 1 ? shift : -shift);
 				Point direction;
-				Point const at = camera.ToScreen(world(along(middle, direction)));
+				Point const center = along(middle, direction), at = camera.ToScreen(world(center));
 				if (!onScreen(at) || repeated(c, at)) continue;
-				// Read from left to right on the screen.
-				double const sign = direction.x * turnC + direction.y * turnS < 0 ? -1 : 1;
+				// Where a tilted map is pressed together, the letters take more of the way.
+				auto const [look, pressed] = seen(center, direction);
+				double const stretch = 1 / std::max(pressed, 0.2);
+				if (std::min(middle, length - middle) < (width + size) / 2 * stretch) continue;
+				double const sign = look.x < 0 ? -1 : 1; // reads from left to right
 				boxes.clear();
 				size_t const mark = out.vertices.size();
 				Point first{};
 				bool fits = true;
 				for (auto const& g : shape.glyphs)
 				{
-					Point const anchor = along(middle + sign * (g.x + g.width / 2) * size, direction);
-					direction = { direction.x * sign, direction.y * sign };
+					Point const anchor = along(middle + sign * (g.x + g.width / 2) * size * stretch, direction);
+					direction = seen(anchor, { direction.x * sign, direction.y * sign }).first;
 					if (boxes.empty()) first = direction;
 					Point const p = camera.ToScreen(world(anchor));
 					double const half = size * 0.55;
@@ -153,8 +161,7 @@ namespace carto
 					// No sharp bends within a name.
 					if (direction.x * first.x + direction.y * first.y < 0.8 || !taken.Free(box)) { fits = false; break; }
 					boxes.push_back(box);
-					// The screen's turn is applied here, later turns of the map in the shader.
-					corners(g, anchor, -g.width / 2, g.y, direction.x * turnC + direction.y * turnS, direction.y * turnC - direction.x * turnS, true);
+					corners(g, anchor, -g.width / 2, g.y, direction.x, direction.y, true); // later turns of the map: in the shader
 				}
 				if (!fits) { out.vertices.resize(mark); continue; }
 				for (auto const& b : boxes) taken.Take(b);

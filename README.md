@@ -1,0 +1,23 @@
+# Cartograph
+
+Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
+
+- `src/Cartograph.Maps`: the map control, a Windows Runtime component. `core` holds everything that needs no Windows: reading vector tiles, shapes, style, view and names.
+- `src/Cartograph.App`: an app around it.
+- `tests`: the tests of the core for any C++20 compiler, and the script that runs the app on the build machine.
+
+GitHub Actions builds packages for ARM32, ARM64 and x86; nothing is needed on your own computer.
+
+## The control
+
+```xml
+<maps:MapView xmlns:maps="using:Cartograph.Maps" CartoKey="..." IsDark="True" />
+```
+
+`SetView(latitude, longitude, zoom, bearing, pitch)` moves the map. With the user's own CARTO key it shows CARTO's basemap, else OpenFreeMap. Never commit a key.
+
+One finger moves the map, two zoom and turn it, two fingers side by side that slide up or down tilt it, and a double tap zooms in.
+
+## Third party
+
+[earcut.hpp](https://github.com/mapbox/earcut.hpp) (ISC), in `src/Cartograph.Maps/third_party`.

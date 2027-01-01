@@ -16,19 +16,32 @@ public static class Launcher {
   }
 }
 '@
+Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class Mouse { [DllImport("user32.dll")] public static extern void mouse_event(int flags, int dx, int dy, int data, int extra); }'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
 foreach ($case in @(
 	@{ name = 'flat'; args = 'log view=51.0504,13.7373,14.3,0,0' },
 	@{ name = 'basic'; args = 'log basic view=51.0504,13.7373,15.6,35,50' },
-	@{ name = 'far'; args = 'log basic view=51.0504,13.7373,7.5,0,0' })) {
+	@{ name = 'light'; args = 'log light basic view=51.0504,13.7373,13.2,0,0'; moves = $true })) {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $case.args)
-	Start-Sleep 14
+	Start-Sleep 9
+	if ($case.moves) {
+		# Drags the map with a flick, then zooms in with the wheel: 4 notches are two zoom levels.
+		[Windows.Forms.Cursor]::Position = '500,420'
+		[Mouse]::mouse_event(2, 0, 0, 0, 0)
+		foreach ($i in 1..30) { [Mouse]::mouse_event(1, -6, -3, 0, 0); Start-Sleep -Milliseconds 15 }
+		[Mouse]::mouse_event(4, 0, 0, 0, 0)
+		Start-Sleep -Milliseconds 2500
+		Get-Content "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)\LocalState\diagnostics.txt" -Raw
+		foreach ($i in 1..4) { [Mouse]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60 }
+		Start-Sleep 4
+	}
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
 	$log = "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)\LocalState\diagnostics.txt"
 	"== $($case.name), running: $([bool]$alive)"
 	$text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
 	$text
+	if ($case.moves -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
 	if (-not $alive -or $text -match 'Stopped' -or $text -notmatch '[1-9]\d* tiles') { $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
