@@ -319,7 +319,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	using Cartograph::Maps::RouteMode;
 	for (auto const& [name, mode] : { std::pair{ L"ByCar", RouteMode::Car }, { L"ByBike", RouteMode::Bike }, { L"OnFoot", RouteMode::Foot } })
 		Find<Primitives::ToggleButton>(name).Click([this, mode = mode](auto&&, auto&&) {
-			m_mode = mode;
+			SetMode(mode);
 			Settings().Insert(L"mode", box_value(static_cast<int32_t>(mode)));
 			FindRoute();
 		});
@@ -1522,7 +1522,7 @@ void Chrome::ShowRegions(bool again)
 			Automation::AutomationProperties::SetName(b, label);
 			return b;
 		};
-		auto const small = [] {
+		auto const soft = [] {
 			TextBlock text;
 			text.FontSize(13);
 			text.Opacity(0.7);
@@ -1569,7 +1569,7 @@ void Chrome::ShowRegions(bool again)
 				action.Click([this, id = r.Id, pauses](auto&&, auto&&) { pauses ? m_map.PauseRegion(id) : m_map.ResumeRegion(id); });
 			}
 			else if (auto const o = offer(r.Source); o != m_offers.end() && o->Newer) action = install(*o, L"\uE895", L"Update ");
-			auto const about = small();
+			auto const about = soft();
 			add(r.Name, about, action).Click([this, id = r.Id](auto&&, auto&&) {
 				m_opened = m_opened == id ? 0 : id;
 				ShowRegions(true);
@@ -1579,7 +1579,7 @@ void Chrome::ShowRegions(bool again)
 
 			StackPanel parts;
 			parts.VerticalAlignment(VerticalAlignment::Center);
-			auto const part = [&](std::wstring const& text) { auto const t = small(); t.Text(text); parts.Children().Append(t); };
+			auto const part = [&](std::wstring const& text) { auto const t = soft(); t.Text(text); parts.Children().Append(t); };
 			part(L"Map " + Megabytes(r.Bytes - r.PlacesBytes) + (r.FromCarto ? L", CARTO" : L", OpenFreeMap"));
 			if (r.PlacesBytes) part(L"Places, roads " + Megabytes(r.PlacesBytes));
 			auto const see = tool(L"\uE890", L"Show on the map");
@@ -1609,7 +1609,7 @@ void Chrome::ShowRegions(bool again)
 		for (auto const& o : m_offers)
 		{
 			if (std::any_of(m_regions.begin(), m_regions.end(), [&](auto const& r) { return r.first.Source == o.Id; })) continue;
-			auto const about = small();
+			auto const about = soft();
 			about.Text(m_installing == o.Id ? std::wstring(L"Starting") : Megabytes(o.Bytes) + L" + map");
 			add(o.Name, about, install(o, L"\uE896", L"Download ")).Click([this, id = o.Id](auto&&, auto&&) { Install(id); });
 		}
@@ -1761,6 +1761,7 @@ void Chrome::ShowSettings(bool show)
 	Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
 	Find<Button>(L"AreaChoose").IsEnabled(m_bar != Bar::Drive);
 	if (show) ShowOffers();
+	ColorBars();
 }
 
 bool Chrome::WantsDark()
@@ -1783,6 +1784,7 @@ void Chrome::ApplyLook()
 	bool const dark = m_look == Look::System && m_night ? *m_night : m_look == Look::System ? m_system.GetColorValue(Windows::UI::ViewManagement::UIColorType::Background).R < 128 : m_look == Look::Dark;
 	m_map.IsDark(dark);
 	m_root.RequestedTheme(dark ? ElementTheme::Dark : ElementTheme::Light);
+	m_drive.Look(dark);
 	ColorBars();
 }
 
@@ -1790,7 +1792,7 @@ void Chrome::ColorBars()
 {
 	bool const dark = m_root.RequestedTheme() == ElementTheme::Dark;
 	// On narrow windows the sign lies under them.
-	Color const ink = m_bar == Bar::Drive && !m_wide ? m_drive.Ink() : dark ? Color{ 255, 232, 234, 237 } : Color{ 255, 35, 39, 44 }, clear{ 0, 0, 0, 0 };
+	Color const ink = m_bar == Bar::Drive && !m_wide && Find(L"Settings").Visibility() == Visibility::Collapsed ? m_drive.Ink() : dark ? Color{ 255, 232, 234, 237 } : Color{ 255, 35, 39, 44 }, clear{ 0, 0, 0, 0 };
 	auto const bar = ApplicationView::GetForCurrentView().TitleBar();
 	bar.ButtonBackgroundColor(clear);
 	bar.ButtonInactiveBackgroundColor(clear);

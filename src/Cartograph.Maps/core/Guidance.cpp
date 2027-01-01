@@ -26,6 +26,7 @@ namespace carto
 	Guidance::Hit Guidance::Nearest(Point p, double from, double to, double heading) const
 	{
 		Hit best;
+		double least = best.cost;
 		auto const& line = m_route.line;
 		double const size = 40075016.686 / std::cosh(Pi * (1 - 2 * p.y)); // meters per world
 		size_t i = size_t(std::upper_bound(m_along.begin(), m_along.end(), from) - m_along.begin());
@@ -37,8 +38,8 @@ namespace carto
 			double const t = std::clamp((w.x * e.x + w.y * e.y) / l, 0.0, 1.0);
 			double const away = std::hypot(w.x - e.x * t, w.y - e.y * t) * size, along = m_along[i - 1] + (m_along[i] - m_along[i - 1]) * t;
 			bool const against = !std::isnan(heading) && std::abs(std::remainder(heading - std::atan2(e.x, -e.y), 2 * Pi)) > Pi * 0.55;
-			double const cost = away + (against ? 40 : 0) + std::abs(along - m_at) * 0.01; // of two passes the nearer one
-			if (cost < best.cost) best = { away, cost, along, i - 1 };
+			double const cost = away + (against ? 40 : 0), apart = std::abs(along - m_at) * 0.01; // of two passes the nearer one
+			if (cost + apart < least) least = cost + apart, best = { away, cost, along, i - 1 };
 		}
 		return best;
 	}

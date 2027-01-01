@@ -31,6 +31,7 @@ struct Drive
 
 	void Moved(double latitude, double longitude, double accuracy);
 	void Turned(double heading); // of the device
+	void Look(bool dark); // the app's
 	void SetVisible(bool visible);
 	void SwitchNorth(); // north up, or the way ahead
 	void Recenter();

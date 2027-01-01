@@ -190,7 +190,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// "along" the food along that way, and "drive=meters" tries it out from there on.
+	// by "bike" or on "foot", "along" the food along that way, and "drive=meters" tries it out from there on.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -227,6 +227,8 @@ struct App : ApplicationT<App>
 			co_await resume_foreground(dispatcher);
 			if (Has(L"pick")) chrome->PickFirst();
 			if (Has(L"measure")) chrome->StartMeasure();
+			if (Has(L"bike")) chrome->SetMode(Cartograph::Maps::RouteMode::Bike);
+			if (Has(L"foot")) chrome->SetMode(Cartograph::Maps::RouteMode::Foot);
 			if (auto const from = arguments.find(L"from="); from != arguments.npos && swscanf_s(arguments.c_str() + from, L"from=%lf,%lf", &latitude, &longitude) == 2)
 				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude }, chrome->Chosen());
 			if (Has(L"tohere")) chrome->StartRoute({}, chrome->Chosen());

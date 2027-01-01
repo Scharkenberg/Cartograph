@@ -49,6 +49,7 @@ struct Chrome
 	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from, std::optional<winrt::Cartograph::Maps::Spot> to);
 	std::optional<winrt::Cartograph::Maps::Spot> const& Chosen() const { return m_spot; }
 	void StartDrive(double skip = 0); // along the route
+	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; } // of the next route
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 

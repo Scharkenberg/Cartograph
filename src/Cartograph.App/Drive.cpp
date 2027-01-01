@@ -189,8 +189,6 @@ void Drive::Follow(double latitude, double longitude, double accuracy, double he
 		m_lit = true;
 		m_day = day;
 		night(!day);
-		m_dark = m_root.RequestedTheme() == ElementTheme::Dark; // unless the user wants it otherwise
-		m_shown = UINT32_MAX;
 	}
 	// Nothing is drawn while nobody moves.
 	bool const same = m_shown == m_state.Step && std::abs(before.Latitude - m_state.Latitude) + std::abs(before.Longitude - m_state.Longitude) < 5e-6 && std::abs(before.Bearing - m_state.Bearing) < 2 && before.IsOff == m_state.IsOff;
@@ -324,6 +322,13 @@ void Drive::Write()
 	SetText(Find<TextBlock>(L"DriveSpeed"), m_trying ? std::to_wstring(m_pace) + L"\u00D7" : std::to_wstring(int(m_speed * 3.6 + 0.5)));
 	Show(Find(L"DriveSpeedUnit"), !m_trying);
 	SetText(Find<TextBlock>(L"DriveSoundSign"), m_mute ? L"\uE74F" : L"\uE767");
+}
+
+void Drive::Look(bool dark)
+{
+	m_dark = dark;
+	m_shown = UINT32_MAX;
+	if (m_on && !m_steps.empty()) Write();
 }
 
 void Drive::SetVisible(bool visible)

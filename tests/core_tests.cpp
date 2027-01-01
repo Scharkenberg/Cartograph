@@ -496,6 +496,8 @@ int main(int argc, char** argv)
 		CHECK(!p.off);
 		for (int i = 1; i < 12; ++i) p = other.Update({ p.at.x, from.y + i * 5e-7 }, 10, Pi, 14); // turns off to the south
 		CHECK(p.off);
+		p = other.Update(end, 10, std::nan(""), 0); // back on it far ahead
+		CHECK(!p.off && p.arrived);
 	}
 
 	// Real tiles, when given.
