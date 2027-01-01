@@ -27,6 +27,12 @@ jobs:
           Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { "$($_.Name) arm-cl=$(Test-Path "$($_.FullName)\bin\Hostx64\arm\cl.exe") arm-store=$(Test-Path "$($_.FullName)\lib\arm\store")" }
           Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\um\arm\d3d11.lib") arm64=$(Test-Path "$($_.FullName)\um\arm64\d3d11.lib")" }
           Get-ChildItem "$vs\MSBuild\Microsoft\VC\v170\Application Type\Windows Store\10.0\Platforms" -Name
+      - name: Which SDK libraries export what C++/WinRT links
+        run: |
+          $dump = (Get-ChildItem "$env:VS\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
+          foreach ($sdk in '10.0.17763.0','10.0.19041.0','10.0.22621.0') { foreach ($lib in 'WindowsApp','onecoreuap','oleaut32') {
+            $f = "${env:ProgramFiles(x86)}\Windows Kits\10\Lib\$sdk\um\arm\$lib.lib"
+            if (Test-Path $f) { "$sdk $lib " + ((& $dump /exports $f | Select-String '\b(LoadLibraryExW|LoadLibraryW|SetErrorInfo|GetErrorInfo)\b' | ForEach-Object { $_.Line.Trim() }) -join ' | ') } } }
       - name: Build
         run: |
           nuget restore packages.config -PackagesDirectory packages
