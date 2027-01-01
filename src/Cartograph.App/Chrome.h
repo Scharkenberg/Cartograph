@@ -61,9 +61,11 @@ private:
 	void Measure(double latitude, double longitude);
 	void ShowMeasured();
 
+	enum class Pick { Nothing, From, To, Via };
 	void EndRoute();
-	void FindWhere(bool start); // searches for an end of the route
 	winrt::fire_and_forget FindRoute();
+	void FindWhere(Pick what); // searches for an end of the route or a stop
+	void ListVias();
 	void ListSteps();
 	void Show(double south, double west, double north, double east); // in the part of the map that is free
 
@@ -111,7 +113,8 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr };
 	winrt::Cartograph::Maps::RouteMode m_mode{};
 	int m_routes{}; // searches so far
-	enum class Pick { Nothing, From, To } m_pick{}; // what the search is for
+	std::vector<winrt::Cartograph::Maps::Spot> m_vias;
+	Pick m_pick{}; // what the search is for
 	std::vector<double> m_line; // latitude, longitude, latitude...
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;

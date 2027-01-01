@@ -200,32 +200,32 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </Grid>
 
 )" LR"(
-      <Grid x:Name="RouteBar" Visibility="Collapsed">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <ScrollViewer x:Name="RouteBar" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <Grid.RowDefinitions><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <Button x:Name="RouteFrom" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0"><Grid>
             <TextBlock Text="From" FontSize="14" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/>
             <TextBlock x:Name="RouteFromText" FontSize="15" Margin="48,0,0,0" TextTrimming="CharacterEllipsis"/></Grid></Button>
-          <Button x:Name="RouteTo" Grid.Row="1" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0"><Grid>
+          <StackPanel x:Name="RouteVias" Grid.Row="1" Grid.ColumnSpan="2"/>
+          <Button x:Name="RouteTo" Grid.Row="2" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0"><Grid>
             <TextBlock Text="To" FontSize="14" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/>
             <TextBlock x:Name="RouteToText" FontSize="15" Margin="48,0,0,0" TextTrimming="CharacterEllipsis"/></Grid></Button>
           <Button x:Name="RouteClose" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
-          <Button x:Name="RouteSwap" Grid.Row="1" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Swap start and destination"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
+          <Button x:Name="RouteSwap" Grid.Row="2" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="The other way round"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
         </Grid>
-        <Grid Grid.Row="1" BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
+        <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" Content="Car"/>
           <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" Content="Bike"/>
           <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" Content="Foot"/>
         </Grid>
-        <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
           <TextBlock x:Name="RouteTime" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,10,16,0"/>
           <TextBlock x:Name="RouteAbout" FontSize="14" Foreground="{ThemeResource Soft}" TextWrapping="Wrap" Margin="16,2,16,10"/>
+          <Button x:Name="RouteAdd" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/><TextBlock Text="Add a stop" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
           <StackPanel x:Name="RouteSteps"/>
-        </StackPanel></ScrollViewer>
-      </Grid>
+      </StackPanel></ScrollViewer>
 
       <StackPanel x:Name="MeasureBar" Visibility="Collapsed">
         <TextBlock x:Name="Measured" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,12,16,0"/>

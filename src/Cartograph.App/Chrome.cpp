@@ -308,14 +308,16 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	});
 	Find<Button>(L"SpotRoute").Click([this](auto&&, auto&&) { StartRoute({}); });
 	Find<Button>(L"RouteClose").Click([this](auto&&, auto&&) { EndRoute(); });
-	Find<Button>(L"RouteFrom").Click([this](auto&&, auto&&) { FindWhere(true); });
-	Find<Button>(L"RouteTo").Click([this](auto&&, auto&&) { FindWhere(false); });
+	Find<Button>(L"RouteFrom").Click([this](auto&&, auto&&) { FindWhere(Pick::From); });
+	Find<Button>(L"RouteTo").Click([this](auto&&, auto&&) { FindWhere(Pick::To); });
+	Find<Button>(L"RouteAdd").Click([this](auto&&, auto&&) { FindWhere(Pick::Via); });
 	Find<Button>(L"RouteSwap").Click([this](auto&&, auto&&) {
 		if (!m_spot || (!m_from && !m_here)) return;
 		auto const start = m_from ? *m_from : Spot{ L"My location", L"", m_here->first, m_here->second };
 		m_from = m_spot;
 		m_spot = start;
 		m_details = {};
+		std::reverse(m_vias.begin(), m_vias.end());
 		FindRoute();
 	});
 	using Cartograph::Maps::RouteMode;
@@ -713,7 +715,8 @@ void Chrome::Select(Spot const& spot, bool go)
 {
 	if (m_pick != Pick::Nothing)
 	{
-		(m_pick == Pick::From ? m_from : m_spot) = spot;
+		if (m_pick == Pick::Via) m_vias.push_back(spot);
+		else (m_pick == Pick::From ? m_from : m_spot) = spot;
 		if (m_pick == Pick::To) m_details = {};
 		EndSearch();
 		FindRoute();
@@ -824,6 +827,7 @@ void Chrome::StartRoute(std::optional<Spot> from)
 {
 	if (!m_spot) return;
 	m_from = std::move(from);
+	m_vias.clear();
 	m_map.IsFollowing(false);
 	if (!m_from && !m_location.IsOn()) m_location.Start();
 	ShowLocating();
@@ -844,11 +848,48 @@ void Chrome::EndRoute()
 	Write();
 }
 
-void Chrome::FindWhere(bool start)
+void Chrome::FindWhere(Pick what)
 {
 	Search(L"");
-	m_pick = start ? Pick::From : Pick::To;
+	m_pick = what;
 	FindNames(L""); // again, now with the user's own place
+}
+
+void Chrome::ListVias()
+{
+	auto const list = Find<StackPanel>(L"RouteVias");
+	list.Children().Clear();
+	for (size_t i = 0; i < m_vias.size(); ++i)
+	{
+		TextBlock via, name, cross;
+		via.Text(L"Via");
+		via.FontSize(14);
+		via.Opacity(0.7);
+		via.VerticalAlignment(VerticalAlignment::Center);
+		via.Margin({ 16, 0, 0, 0 });
+		name.Text(NameOf(m_vias[i]));
+		name.FontSize(15);
+		name.TextTrimming(TextTrimming::CharacterEllipsis);
+		name.VerticalAlignment(VerticalAlignment::Center);
+		name.Margin({ 64, 0, 52, 0 });
+		cross.Style(StyleOf(m_root, L"Glyph"));
+		cross.Text(L"\uE738"); // a minus, as the cross above closes the route
+		Button away;
+		away.Style(StyleOf(m_root, L"Tool"));
+		away.Height(44);
+		away.HorizontalAlignment(HorizontalAlignment::Right);
+		away.Content(cross);
+		Automation::AutomationProperties::SetName(away, L"Remove this stop");
+		away.Click([this, i](auto&&, auto&&) {
+			m_vias.erase(m_vias.begin() + i);
+			FindRoute();
+		});
+		Grid line;
+		line.Children().Append(via);
+		line.Children().Append(name);
+		line.Children().Append(away);
+		list.Children().Append(line);
+	}
 }
 
 fire_and_forget Chrome::FindRoute()
@@ -860,6 +901,7 @@ fire_and_forget Chrome::FindRoute()
 		Find<Primitives::ToggleButton>(name).IsChecked(mode == m_mode);
 	SetText(Find<TextBlock>(L"RouteFromText"), m_from ? NameOf(*m_from) : L"My location");
 	SetText(Find<TextBlock>(L"RouteToText"), NameOf(*m_spot));
+	ListVias();
 	m_route = nullptr;
 	m_map.ShowRoute(nullptr);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
@@ -875,8 +917,10 @@ fire_and_forget Chrome::FindRoute()
 	time.Text(L"Searching");
 	about.Text(L"");
 	Cartograph::Maps::Route route{ nullptr };
-	std::vector<double> const ends{ m_from ? m_from->Latitude : m_here->first, m_from ? m_from->Longitude : m_here->second, m_spot->Latitude, m_spot->Longitude };
-	try { route = co_await m_map.FindRouteAsync(ends, m_mode); }
+	std::vector<double> places{ m_from ? m_from->Latitude : m_here->first, m_from ? m_from->Longitude : m_here->second };
+	for (auto const& v : m_vias) places.insert(places.end(), { v.Latitude, v.Longitude });
+	places.insert(places.end(), { m_spot->Latitude, m_spot->Longitude });
+	try { route = co_await m_map.FindRouteAsync(places, m_mode); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_routes) co_return;
 	if (!route)
@@ -893,7 +937,7 @@ fire_and_forget Chrome::FindRoute()
 	auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(route.Seconds()));
 	about.Text(Length(route.Meters()) + L", there at " + std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)));
 	ListSteps();
-	Find<ScrollViewer>(L"RouteScroll").ChangeView(nullptr, 0.0, nullptr);
+	Find<ScrollViewer>(L"RouteBar").ChangeView(nullptr, 0.0, nullptr);
 	m_sheet.UpdateLayout();
 	Show(route.South(), route.West(), route.North(), route.East());
 }
