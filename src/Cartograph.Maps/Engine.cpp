@@ -445,9 +445,8 @@ namespace carto
 					auto const& now = self->m_marks.pin;
 					if (address && now && now->x == pin->x && now->y == pin->y)
 					{
-						winrt::Cartograph::Maps::Address const found{ to_hstring(address->street), to_hstring(address->quarter), to_hstring(address->town) };
-						self->m_untold = self->m_untold || found != self->m_shared.address;
-						self->m_shared.address = found;
+						self->m_untold = self->m_untold || *address != self->m_shared.address;
+						self->m_shared.address = *address;
 					}
 				}
 				if (!self->m_renderer) return;
