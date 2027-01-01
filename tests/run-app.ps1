@@ -1,5 +1,8 @@
 # A short check on the build machine: installs the bundle, opens the map twice, and prints the log and a picture of each.
-param([string] $Folder)
+# The workflow "Pictures" gives other cases.
+param([string] $Folder, [int] $Seconds = 8, [string[]] $Cases = (
+	'map log dark offline=51.03,13.70,51.07,13.78 size=360,640 layers view=51.0504,13.7373,17,0,0',
+	'map log light basic size=1000,600 view=51.0504,13.7373,17.5,0,0 find=frauenkirche pick'))
 $ErrorActionPreference = 'Stop'
 Import-Certificate -FilePath "$Folder\Cartograph.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 Add-AppxPackage -Path (Resolve-Path "$Folder\Cartograph.appxbundle")
@@ -18,15 +21,14 @@ public static class Launcher {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
-foreach ($arguments in 'map log dark offline=51.03,13.70,51.07,13.78 size=360,640 layers view=51.0504,13.7373,17,0,0',
-	'map log light basic size=1000,600 view=51.0504,13.7373,17.5,0,0 find=frauenkirche pick') {
+foreach ($arguments in $Cases) {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
-	Start-Sleep 8
+	Start-Sleep $Seconds
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"
 	$text
-	if ($arguments -match ' light ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
+	if ($arguments -match ' light basic ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
 	if (-not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles') { 'FAILED'; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)

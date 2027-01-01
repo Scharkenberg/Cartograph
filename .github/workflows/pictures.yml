@@ -1,0 +1,32 @@
+# Pictures of any screens, from a bundle that is already built. Started by hand: "cases" has the launch arguments of main.cpp,
+# one picture each, apart by semicolons; each line is a machine of its own, and the Dresden region is installed there first.
+name: Pictures
+on:
+  workflow_dispatch:
+    inputs:
+      run: { type: string, required: true, description: The Build run that made the bundle }
+      cases: { type: string, required: true, description: Launch arguments }
+permissions: { contents: read, actions: read }
+jobs:
+  split:
+    runs-on: ubuntu-latest
+    outputs: { lines: "${{ steps.s.outputs.lines }}" }
+    steps:
+      - id: s
+        env: { CASES: "${{ inputs.cases }}" }
+        run: echo "lines=$(jq -cn --arg c "$CASES" '$c | split("|")')" >> $GITHUB_OUTPUT
+  pictures:
+    needs: split
+    strategy: { fail-fast: false, matrix: { line: "${{ fromJSON(needs.split.outputs.lines) }}" } }
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download ${{ inputs.run }} -R ${{ github.repository }} -n Cartograph.appxbundle -n Cartograph.cer -D dist; Get-ChildItem dist -Recurse -File | Move-Item -Destination dist -Force -ErrorAction SilentlyContinue; Get-ChildItem dist
+      - shell: powershell
+        env: { CASES: "${{ matrix.line }}" }
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
+          tests\run-app.ps1 -Folder dist -Cases (@('map log dark region=dresden size=360,640') + $env:CASES.Split(';')) -Seconds 20
