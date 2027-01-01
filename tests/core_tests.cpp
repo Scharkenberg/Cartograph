@@ -391,6 +391,7 @@ int main(int argc, char** argv)
 		};
 		auto const cafes = find("gru caf");
 		CHECK(cafes.size() == 2 && cafes[0].name == "Caf\u00E9 Gr\u00FCn" && std::abs(cafes[0].at.x * 16384 - id.x - 1000 / 4096.0) < 1e-3);
+		CHECK(find("testville")[0].score < -7);
 		CHECK(find("test")[0].name == "Testville" && find("main street").size() == 2);
 		CHECK(find("Street 3").size() == 2 && find("zzz").empty() && find(" ").empty());
 		CHECK(find("cafe")[0].kind == "cafe" && find("toilets").empty());

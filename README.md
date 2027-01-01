@@ -4,7 +4,7 @@ Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
 
 - `src/Cartograph.Maps`: the map control, a Windows Runtime component. `core` holds everything that needs no Windows: reading vector tiles, shapes, style, view and names.
 - `src/Cartograph.App`: an app around it. `Chrome` is all that lies on the map; `ChromeXaml.h` is its look.
-- `tests`: the tests of the core for any C++20 compiler, and the script that runs the app on the build machine.
+- `tests`: `core_tests.cpp` tests the core with any C++20 compiler in a few seconds, on your own machine; `run-app.ps1` is the short start-up check on the build machine.
 
 GitHub Actions builds one `Cartograph.appxbundle` for ARM32, ARM64, x86 and x64; nothing is needed on your own computer.
 

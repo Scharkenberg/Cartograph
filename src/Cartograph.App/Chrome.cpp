@@ -528,6 +528,7 @@ void Chrome::Search(std::wstring const& text)
 	ShowBar(Bar::Search);
 	auto const box = Find<TextBox>(L"Query");
 	box.Text(text);
+	box.SelectionStart(static_cast<int32_t>(text.size()));
 	FindNames(text);
 	Open(true);
 	box.Focus(FocusState::Programmatic);

@@ -129,7 +129,7 @@ namespace carto
 			Fold(name, m_name);
 			m_kind.clear();
 			// Every word has to be somewhere: best at the start, then at the start of a word, then in what the place is.
-			double worst = 0;
+			double worst = -1;
 			bool all = true;
 			for (auto const& word : m_words)
 			{

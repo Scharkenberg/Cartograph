@@ -74,6 +74,21 @@ constexpr wchar_t ChromeXaml[] = LR"(
     <Setter Property="Background" Value="{ThemeResource Raised}"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="14,0"/>
     <Setter Property="Margin" Value="0,0,8,0"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Left"/>
   </Style>
+  <Style x:Key="Input" TargetType="TextBox">
+    <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="FontSize" Value="15"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="12,9"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+      <Grid>
+        <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal"/><VisualState x:Name="PointerOver"/><VisualState x:Name="Disabled"/>
+          <VisualState x:Name="Focused"><VisualState.Setters><Setter Target="Mark.Opacity" Value="1"/></VisualState.Setters></VisualState>
+        </VisualStateGroup></VisualStateManager.VisualStateGroups>
+        <Border Background="{ThemeResource Raised}" CornerRadius="10"/>
+        <Border x:Name="Mark" BorderBrush="{ThemeResource Accent}" BorderThickness="2" CornerRadius="10" Opacity="0"/>
+        <ScrollViewer x:Name="ContentElement" Padding="{TemplateBinding Padding}" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Hidden" ZoomMode="Disabled" IsTabStop="False"/>
+        <ContentPresenter x:Name="PlaceholderTextContentPresenter" Content="{TemplateBinding PlaceholderText}" Foreground="{ThemeResource Soft}" Padding="{TemplateBinding Padding}" IsHitTestVisible="False"/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="Chip" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
     <Setter Property="Height" Value="40"/><Setter Property="Padding" Value="14,0"/><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="FontSize" Value="14"/>
@@ -179,7 +194,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </ScrollViewer>
       <Grid x:Name="SearchBar" Grid.Row="1" Visibility="Collapsed" Margin="20,0,12,14">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBox x:Name="Query" PlaceholderText="Place, street or kind" FontSize="15" MinHeight="40" Padding="10,8" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
+        <TextBox x:Name="Query" Style="{StaticResource Input}" PlaceholderText="Place, street or kind" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
         <Button x:Name="SearchClose" Grid.Column="1" Style="{StaticResource Flat}" Height="40" Padding="12,0"><TextBlock Text="Cancel" FontSize="14" Foreground="{ThemeResource Accent}"/></Button>
       </Grid>
       <ScrollViewer x:Name="SpotBar" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,14" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
