@@ -31,10 +31,19 @@ namespace crashlog
 		HeaderFn g_header;
 		NameFn g_name;
 
+		// The SDK keeps GetModuleHandleW from apps, but the library that holds GetTickCount64 has it.
+		HMODULE Library(wchar_t const* name)
+		{
+			MEMORY_BASIC_INFORMATION about{};
+			if (!VirtualQuery(reinterpret_cast<void const*>(&GetTickCount64), &about, sizeof about)) return nullptr;
+			auto const handle = reinterpret_cast<HMODULE(WINAPI*)(LPCWSTR)>(reinterpret_cast<void*>(GetProcAddress(static_cast<HMODULE>(about.AllocationBase), "GetModuleHandleW")));
+			return handle ? handle(name) : nullptr;
+		}
+
 		template <class F> void Find(F& f, char const* name)
 		{
 			for (wchar_t const* library : { L"ntdll.dll", L"kernelbase.dll", L"kernel32.dll" })
-				if (HMODULE const m = LoadLibraryExW(library, nullptr, 0))
+				if (HMODULE const m = Library(library))
 					if ((f = reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(m, name)))) != nullptr) return;
 		}
 
