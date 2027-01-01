@@ -1,7 +1,7 @@
 // The app around the map control: its start, the user's CARTO key and the page with the log. Chrome.h has all that lies on the map.
 // Launch arguments, for tests: "basic" draws as on the oldest phones, "light" and "dark" set the look, "log" puts the
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
-// "view=latitude,longitude,zoom,bearing,pitch" opens there,
+// "view=latitude,longitude,zoom,bearing,pitch" opens there, "offline=south,west,north,east" loads that region,
 // "size=width,height", "open", "show=kind", "find=text" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
@@ -259,6 +259,9 @@ struct App : ApplicationT<App>
 			swscanf_s(arguments.c_str() + at, L"view=%lf,%lf,%lf,%lf,%lf", &v.latitude, &v.longitude, &v.zoom, &v.bearing, &v.pitch);
 		else Chrome::LastView(v);
 		map.SetView(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch);
+		double south, west, north, east;
+		if (auto const at = arguments.find(L"offline="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"offline=%lf,%lf,%lf,%lf", &south, &west, &north, &east) == 4)
+			map.DownloadRegionAsync(L"Test", south, west, north, east);
 
 		chrome = std::make_unique<Chrome>(map, Has(L"log"));
 		chrome->showLog = [this] { ShowLog(0); };

@@ -1,8 +1,10 @@
 #include "Source.h"
 #include "Log.h"
+#include "core/Region.h"
 #include <algorithm>
 #include <chrono>
 #include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Web.Http.Filters.h>
 #include <winrt/Windows.Web.Http.Headers.h>
 
 using namespace winrt;
@@ -11,10 +13,26 @@ using namespace Windows::Web::Http;
 
 namespace carto
 {
-	Source::Source(hstring key) : m_key(std::move(key)), m_carto(!m_key.empty())
+	namespace
+	{
+		HttpClient MakeClient(bool forFiles)
+		{
+			if (!forFiles) return HttpClient();
+			Filters::HttpBaseProtocolFilter filter;
+			filter.AutomaticDecompression(false);
+			filter.CacheControl().WriteBehavior(Filters::HttpCacheWriteBehavior::NoCache);
+			HttpClient client(filter);
+			client.DefaultRequestHeaders().AcceptEncoding().TryParseAdd(L"gzip");
+			return client;
+		}
+	}
+
+	Source::Source(hstring key, bool forFiles) : m_forFiles(forFiles), m_client(MakeClient(forFiles)), m_key(std::move(key)), m_carto(!m_key.empty())
 	{
 		m_client.DefaultRequestHeaders().UserAgent().TryParseAdd(L"Cartograph/0.1 (UWP map control)");
 	}
+
+	IAsyncAction Source::Learn() { co_await Address({}, m_carto); }
 
 	// The tile's address, from the server's own description, which is read once.
 	IAsyncOperation<hstring> Source::Address(TileId id, bool carto)
@@ -34,10 +52,12 @@ namespace carto
 			Log(L"source: asking %ls for its description", carto ? L"CARTO" : L"OpenFreeMap");
 			auto const response = co_await Start(Uri(about));
 			response.EnsureSuccessStatusCode();
-			auto const text = co_await response.Content().ReadAsStringAsync();
-			auto const json = Windows::Data::Json::JsonObject::Parse(text);
+			auto const packed = co_await response.Content().ReadAsBufferAsync();
+			auto const text = Unzip({ packed.data(), packed.Length() });
+			auto const json = Windows::Data::Json::JsonObject::Parse(to_hstring(std::string_view(reinterpret_cast<char const*>(text.data()), text.size())));
 			url = json.GetNamedArray(L"tiles").GetStringAt(0);
 			m_maxZoom = std::clamp(static_cast<int>(json.GetNamedNumber(L"maxzoom", 14)), 1, 16);
+			s_maxZoom[carto] = m_maxZoom.load();
 			Log(L"source: tiles to zoom %d at %ls", m_maxZoom.load(), url.substr(0, url.find(L'?')).c_str()); // what follows can hold the key
 			std::lock_guard const lock(m_lock);
 			m_template = url;
@@ -88,9 +108,9 @@ namespace carto
 			self->m_maxZoom = 14;
 			result = Result::Changed;
 		}
-		Log(L"tile %d/%d/%d: HTTP %d, %u bytes, %lld ms", id.z, id.x, id.y, answer, data ? data.Length() : 0,
+		if (!self->m_forFiles || result == Result::Retry) Log(L"tile %d/%d/%d: HTTP %d, %u bytes, %lld ms", id.z, id.x, id.y, answer, data ? data.Length() : 0,
 			static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
-		try { done(result, data); }
+		try { done(result, data ? std::span<uint8_t const>(data.data(), data.Length()) : std::span<uint8_t const>()); }
 		catch (...) { Log(L"tile %d/%d/%d: %ls", id.z, id.x, id.y, to_message().c_str()); }
 	}
 }

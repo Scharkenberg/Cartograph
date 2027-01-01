@@ -2,6 +2,7 @@
 #pragma once
 #include "Glyphs.h"
 #include "NameStore.h"
+#include "Regions.h"
 #include "Renderer.h"
 #include "Source.h"
 #include "core/Places.h"
@@ -21,7 +22,7 @@ namespace carto
 	{
 		using Panel = winrt::Windows::UI::Xaml::Controls::SwapChainPanel;
 
-		Engine(Panel panel, Settings settings, Camera camera) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_shared{ camera } {}
+		Engine(Panel panel, Settings settings, Camera camera, std::shared_ptr<Regions> regions) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_regions(std::move(regions)), m_shared{ camera } {}
 
 		void Start(); // these four from the UI thread
 		void Stop() { Post([this] { m_stop = true; }); }
@@ -74,6 +75,7 @@ namespace carto
 
 		void AskForTiles(std::vector<TileId> const& wanted);
 		void Load(TileId id);
+		winrt::fire_and_forget LoadStored(TileId id, Source::Done done);
 		void Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile);
 		void DropOldTiles();
 		void ClearTiles();
@@ -88,6 +90,7 @@ namespace carto
 		Panel m_panel;
 		Settings m_settings;
 		Camera m_camera;
+		std::shared_ptr<Regions> m_regions;
 		std::unique_ptr<Renderer> m_renderer;
 		std::shared_ptr<Source> m_source;
 		Core m_input{ nullptr };

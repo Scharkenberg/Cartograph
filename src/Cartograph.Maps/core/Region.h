@@ -1,0 +1,46 @@
+// A part of the world in one file, to use without the network: a head, one number per tile that says where it lies, and then
+// the tiles as the server sent them. A tile's place in the list follows from its number, so nothing has to be searched.
+#pragma once
+#include "Cover.h"
+#include <optional>
+#include <span>
+
+namespace carto
+{
+	struct Area { double south{}, west{}, north{}, east{}; }; // degrees
+
+	struct RegionHead
+	{
+		static constexpr uint32_t Mark = 0x314D4743; // "CGM1"
+		uint32_t mark{ Mark }, maxZoom{}, fromCarto{}, paused{};
+		Area area;
+		char name[128]{}; // UTF-8, ends with a zero
+	};
+	static_assert(sizeof(RegionHead) == 176);
+
+	// All tiles that touch an area, from the whole world down to the highest zoom.
+	struct RegionPlan
+	{
+		RegionPlan() = default;
+		RegionPlan(Area const& area, int maxZoom);
+		std::optional<uint32_t> Find(TileId t) const;
+		TileId At(uint32_t index) const;
+		uint32_t count{};
+
+	private:
+		struct Level { int x, y, width, height; uint32_t first; };
+		std::vector<Level> m_levels;
+	};
+
+	// Where a tile lies in the file. Zero: not loaded yet. Size zero: the server has none there.
+	struct Stored
+	{
+		uint64_t value{};
+		static Stored Make(uint64_t at, size_t size) { return { at << 24 | size }; }
+		uint64_t At() const { return value >> 24; }
+		uint32_t Size() const { return uint32_t(value & 0xFFFFFF); }
+	};
+
+	// Unpacks gzip; anything else comes back as it is. Throws std::runtime_error when the data is damaged.
+	std::vector<uint8_t> Unzip(std::span<uint8_t const> data);
+}

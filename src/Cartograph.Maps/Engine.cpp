@@ -70,6 +70,7 @@ namespace carto
 			}
 			Log(L"map thread: input ready; web client next");
 			m_source = std::make_shared<Source>(m_settings.key);
+			m_regions->Open();
 			Log(L"map thread: fonts next");
 			m_glyphs = std::make_shared<Glyphs>();
 			MakeRenderer();
@@ -293,7 +294,7 @@ namespace carto
 		auto const cover = FindCover(m_camera, m_source->MaxZoom(), [this](TileId t) {
 			auto const it = m_tiles.find(t.Key());
 			return it != m_tiles.end() && it->second.ready;
-		});
+		}, [this](TileId t) { return m_regions->Depth(t); });
 		std::vector<std::pair<TileId, GpuTile const*>> tiles;
 		for (auto const t : cover.shown)
 		{
@@ -443,8 +444,9 @@ namespace carto
 	{
 		for (auto const t : wanted)
 		{
-			if (m_loading >= (m_source->KnowsServer() ? 4u : 1u)) return;
+			if (m_loading >= 4) return;
 			if (m_tiles.contains(t.Key())) continue;
+			if (m_loading && !m_source->KnowsServer() && !m_regions->Has(t)) continue;
 			m_tiles[t.Key()].waiting = true;
 			++m_loading;
 			Load(t);
@@ -453,14 +455,14 @@ namespace carto
 
 	void Engine::Load(TileId id)
 	{
-		Source::Fetch(m_source, id, [self = shared_from_this(), id, generation = m_generation](Source::Result result, auto const& data) {
+		Source::Done done = [self = shared_from_this(), id, generation = m_generation](Source::Result result, std::span<uint8_t const> data) {
 			auto mesh = std::make_shared<TileMesh>();
 			if (result == Source::Result::Ready)
 			{
 				auto const begin = Clock::now();
 				try
 				{
-					*mesh = BuildTile({ data.data(), data.Length() });
+					*mesh = BuildTile(data);
 					Log(L"tile %d/%d/%d: %zu vertices, %zu names, %zu places, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), mesh->pois.size(), Seconds(Clock::now() - begin) * 1000);
 					self->m_store->Add(id, *mesh);
 				}
@@ -476,7 +478,18 @@ namespace carto
 					tile = self->m_renderer->Upload(std::move(*mesh));
 				self->Arrived(generation, id, result, std::move(tile));
 			});
-		});
+		};
+		if (m_regions->Has(id)) LoadStored(id, std::move(done));
+		else Source::Fetch(m_source, id, std::move(done));
+	}
+
+	fire_and_forget Engine::LoadStored(TileId id, Source::Done done)
+	{
+		auto const regions = m_regions;
+		auto const source = m_source;
+		co_await resume_background();
+		if (auto const data = regions->Read(id)) done(data->empty() ? Source::Result::None : Source::Result::Ready, *data);
+		else Source::Fetch(source, id, std::move(done));
 	}
 
 	void Engine::Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile)

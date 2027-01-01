@@ -11,6 +11,17 @@ namespace winrt::Cartograph::Maps::implementation
 
 		hstring CartoKey() const { return m_settings.key; }
 		void CartoKey(hstring const& value);
+		bool KeyAllowsOffline() const { return m_keyAllowsOffline; }
+		void KeyAllowsOffline(bool value);
+		uint32_t CountTiles(double south, double west, double north, double east) const;
+		uint32_t OfflineLimit() const { return m_regions->UsesCarto() ? carto::Regions::CartoTiles : carto::Regions::FreeTiles; }
+		Windows::Foundation::IAsyncAction DownloadRegionAsync(hstring name, double south, double west, double north, double east);
+		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
+		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
+		void RemoveRegion(uint32_t id) { m_regions->Remove(id); }
+		Windows::Foundation::Collections::IVectorView<OfflineRegion> Regions() const;
+		event_token RegionsChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_regionsChanged.add(handler); }
+		void RegionsChanged(event_token const& token) noexcept { m_regionsChanged.remove(token); }
 		bool IsDark() const { return m_settings.dark; }
 		void IsDark(bool value);
 		bool UseBasicGraphics() const { return m_settings.basic; }
@@ -57,18 +68,20 @@ namespace winrt::Cartograph::Maps::implementation
 		void Show();
 		void Hide();
 		void Resize();
-		void Credit(bool carto);
+		void Credit();
 
 		Windows::UI::Xaml::Controls::SwapChainPanel m_panel;
 		Windows::UI::Xaml::Controls::TextBlock m_credit;
 		Windows::UI::Xaml::Controls::Border m_creditBack;
-		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged;
+		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged, m_regionsChanged;
 		event<Windows::Foundation::EventHandler<Spot>> m_spotTapped, m_spotHeld;
 		carto::Settings m_settings;
 		carto::Marks m_marks; // to show them again with a new engine
 		bool m_follows{};
 		carto::Camera m_camera;
 		std::shared_ptr<carto::Engine> m_engine;
+		std::shared_ptr<carto::Regions> m_regions;
+		bool m_keyAllowsOffline{}, m_fromCarto{};
 		event_token m_network{}, m_suspending{};
 	};
 }
