@@ -1,0 +1,5 @@
+// The packaging step needs the app's own .winmd, which only an .idl produces.
+namespace CartographProbe
+{
+	enum ProbeState { Ready };
+}
