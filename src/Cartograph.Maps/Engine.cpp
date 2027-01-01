@@ -316,7 +316,7 @@ namespace carto
 	{
 		for (auto const t : wanted)
 		{
-			if (m_loading >= (m_source->KnowsServer() ? 4 : 1)) return;
+			if (m_loading >= (m_source->KnowsServer() ? 4u : 1u)) return;
 			if (m_tiles.contains(t.Key())) continue;
 			m_tiles[t.Key()].waiting = true;
 			++m_loading;

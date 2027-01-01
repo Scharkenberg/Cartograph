@@ -16,6 +16,7 @@
     <!-- Newer C++ libraries for ARM64 sign return addresses. Build 15254 cannot unwind such functions: on a processor that
          does sign, the first C++ exception ends the app. 14.29 is the last version here without that. -->
     <VCToolsVersion Condition="'$(Platform)' == 'ARM64'">14.29.30133</VCToolsVersion>
+    <CheckMSVCComponents Condition="'$(Platform)' == 'ARM64'">false</CheckMSVCComponents> <!-- else v143 refuses 14.29 -->
     <WindowsTargetPlatformVersion>10.0.19041.0</WindowsTargetPlatformVersion>
     <WindowsTargetPlatformMinVersion>10.0.10240.0</WindowsTargetPlatformMinVersion>
     <CppWinRT>$(MSBuildThisFileDirectory)packages\Microsoft.Windows.CppWinRT.2.0.240405.15\build\native\Microsoft.Windows.CppWinRT</CppWinRT>
