@@ -31,7 +31,7 @@ namespace carto
 		uint32_t DrawCalls() const { return m_drawCalls; }
 
 	private:
-		static constexpr size_t MostMarks = 10240; // vertices
+		static constexpr size_t MostMarks = 12288; // vertices
 		struct Constants { float rows[3][4]; Color color; float size[4], turn[4]; Color palette[size_t(MarkColor::Count)]; };
 		winrt::com_ptr<ID3D11Buffer> MakeBuffer(void const* data, size_t size, uint32_t bind) const;
 		void SetMatrix(Mat3 const& m);

@@ -35,7 +35,7 @@ namespace Cartograph.Maps
 	};
 
 	enum RouteMode { Car, Bike, Foot };
-	enum RouteTurn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive };
+	enum RouteTurn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop };
 
 	struct RouteStep
 	{
@@ -59,6 +59,16 @@ namespace Cartograph.Maps
 		Double North{ get; };
 		Double East{ get; };
 	}
+
+	// A place along a route and what it costs to go there, compared with the route as it is.
+	struct AlongSpot
+	{
+		Spot Spot;
+		Double DetourMeters;
+		Double DetourSeconds;
+		Double MetersFromStart; // of the route, to the place
+		UInt32 Leg; // it fits best between this place of the route and the next: 0 is right after the start
+	};
 
 	// What is near a place, guessed from the names around it. Any of them may be empty.
 	struct Address
@@ -167,7 +177,13 @@ namespace Cartograph.Maps
 		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
 		// device and without the network. Null when there is none. A later search ends one that still runs, with null.
 		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode);
-		void ShowRoute(Route route); // null takes it away
+		// With a dot at its start and its stops. Null takes it away.
+		void ShowRoute(Route route);
+		// Places of a kind, or with these words in their name or kind (None: any kind), that the route can visit with at most so
+		// many more meters on the road, in the order in which it comes by. A later search ends one that still runs, with nothing.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<AlongSpot> > FindAlongAsync(Route route, String text, Highlight kind, Double maxDetourMeters);
+		// A dot for each, which raises SpotTapped with that place. An empty list takes them away.
+		void ShowDots(Spot[] spots);
 
 		// Keeps the names of the map's makers clear of what the app puts over the map.
 		Windows.UI.Xaml.Thickness CreditMargin;

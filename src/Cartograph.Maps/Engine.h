@@ -36,7 +36,8 @@ namespace carto
 		void SetPin(std::optional<Point> at);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
-		void SetRoute(std::vector<Point> route) { Post([this, route = std::move(route)]() mutable { m_marks.route = std::move(route); m_dirty = true; }); }
+		void SetRoute(std::vector<Point> route, std::vector<Point> stops) { Post([this, route = std::move(route), stops = std::move(stops)]() mutable { m_marks.route = std::move(route); m_marks.stops = std::move(stops); m_dirty = true; }); }
+		void SetDots(std::vector<Spot> dots) { Post([this, dots = std::move(dots)]() mutable { m_dots = std::move(dots); m_marks.dots.clear(); for (auto const& d : m_dots) m_marks.dots.push_back(d.at); m_dirty = true; }); }
 		void SetHere(std::optional<Point> at, double accuracy);
 		void SetHeading(double radians);
 		void Follow(bool follow);
@@ -112,6 +113,7 @@ namespace carto
 		std::shared_ptr<Glyphs> m_glyphs;
 		std::shared_ptr<NameStore> m_store;
 		std::vector<Spot> m_spots;
+		std::vector<Spot> m_dots; // places that were found, with what a tap on them says
 		Marks m_marks;
 		std::vector<LabelVertex> m_markVertices;
 		bool m_follows{};

@@ -199,6 +199,14 @@ namespace carto
 		return Any("toilets", { a.cls, a.subclass }) ? Category::Toilets : Category::Other;
 	}
 
+	Category CategoryOf(std::string_view kind)
+	{
+		if (Any(kind, { "restaurant", "fast_food", "cafe", "bar", "pub", "biergarten", "ice_cream", "bakery", "food_court" })) return Category::Food;
+		if (Any(kind, { "fuel", "charging_station" })) return Category::Fuel;
+		if (Any(kind, { "bus_stop", "tram_stop", "station", "halt", "bus_station", "ferry_terminal" })) return Category::Stops;
+		return kind == "toilets" ? Category::Toilets : Category::Other;
+	}
+
 	std::string_view KindName(Text kind)
 	{
 		static constexpr std::array<std::string_view, size_t(Text::Count)> names{ "", "country", "state", "city", "town", "village", "suburb", "neighborhood", "water", "road", "road", "place" };

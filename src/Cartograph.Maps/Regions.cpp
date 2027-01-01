@@ -348,21 +348,44 @@ namespace carto
 		return {};
 	}
 
-	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by)
+	std::vector<std::shared_ptr<Roads>> Regions::OpenRoads()
 	{
-		uint32_t const now = ++m_ways;
 		std::vector<std::wstring> paths;
 		{
 			std::lock_guard const lock(m_lock);
 			for (auto const& [id, r] : m_regions) if (r->hasGuide) paths.push_back(GuidePath(id));
 		}
+		std::vector<std::shared_ptr<Roads>> roads;
+		for (auto const& path : paths) if (auto r = Roads::Open(ReaderOf(path))) roads.push_back(std::move(r));
+		return roads;
+	}
+
+	std::vector<Detour> Regions::Along(Route const& route, Category category, std::string const& query, double most)
+	{
+		uint32_t const now = ++m_alongs;
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		auto const start = std::chrono::steady_clock::now();
+		std::vector<Detour> found;
+		try { found = FindAlong(OpenRoads(), guides, route.through, route.by, category, query, most, [&] { return now != m_alongs; }); }
+		catch (std::exception const& e) { Log(L"along the route: %hs", e.what()); }
+		Log(L"along the route: %ls%zu found within %.1f km, %lld ms", now != m_alongs ? L"given up, " : L"", found.size(), most / 1000,
+			static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return found;
+	}
+
+	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by)
+	{
+		uint32_t const now = ++m_ways;
 		auto const start = std::chrono::steady_clock::now();
 		std::optional<Route> route;
 		size_t count = 0;
 		try
 		{
-			std::vector<std::shared_ptr<Roads>> roads;
-			for (auto const& path : paths) if (auto r = Roads::Open(ReaderOf(path))) roads.push_back(std::move(r));
+			auto const roads = OpenRoads();
 			count = roads.size();
 			if (count) route = FindRoute(roads, through, by, [&] { return now != m_ways; });
 		}

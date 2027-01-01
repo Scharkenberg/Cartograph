@@ -275,8 +275,9 @@ namespace carto
 	{
 		double best = 14 * m_camera.dpi;
 		Spot const* found = nullptr;
-		for (auto const& s : m_spots)
+		for (auto const* const list : { &m_dots, &m_spots }) for (auto const& s : *list)
 		{
+			if (found && list == &m_spots && found >= m_dots.data() && found < m_dots.data() + m_dots.size()) break; // a dot lies above the names
 			Point const p = m_camera.ToScreen(s.at);
 			double const x = screen.x - p.x, y = screen.y - p.y;
 			double const away = std::hypot(std::max({ s.left - x, 0.0, x - s.right }), std::max({ s.top - y, 0.0, y - s.bottom })) + std::hypot(x, y) / 1000;

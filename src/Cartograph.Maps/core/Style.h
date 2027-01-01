@@ -47,5 +47,6 @@ namespace carto
 	Line LineFor(std::string_view layer, Attributes const& a);
 	Text TextFor(std::string_view layer, Attributes const& a);
 	Category CategoryFor(Attributes const& a);
+	Category CategoryOf(std::string_view kind); // of a place in a region, in OpenStreetMap's words
 	std::string_view KindName(Text kind); // "city", "road"
 }

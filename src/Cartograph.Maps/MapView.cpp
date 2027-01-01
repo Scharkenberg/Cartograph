@@ -129,7 +129,8 @@ namespace winrt::Cartograph::Maps::implementation
 		};
 		m_engine->SetPin(m_marks.pin);
 		m_engine->SetLine(m_marks.line);
-		m_engine->SetRoute(m_marks.route);
+		m_engine->SetRoute(m_marks.route, m_marks.stops);
+		m_engine->SetDots(m_dots);
 		m_engine->SetHere(m_marks.here, m_marks.accuracy);
 		m_engine->SetHeading(m_marks.heading);
 		m_engine->Follow(m_follows);
@@ -336,8 +337,37 @@ namespace winrt::Cartograph::Maps::implementation
 
 	void MapView::ShowRoute(Cartograph::Maps::Route const& route)
 	{
-		m_marks.route = route ? get_self<implementation::Route>(route)->Line() : std::vector<carto::Point>{};
-		if (m_engine) m_engine->SetRoute(m_marks.route);
+		m_marks.route.clear();
+		m_marks.stops.clear();
+		if (route)
+		{
+			auto const& r = get_self<implementation::Route>(route)->Get();
+			m_marks.route = r.line;
+			for (auto const& s : r.steps) if (s.turn == carto::Turn::Start || s.turn == carto::Turn::Stop) m_marks.stops.push_back(r.line.at(s.point));
+		}
+		if (m_engine) m_engine->SetRoute(m_marks.route, m_marks.stops);
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> MapView::FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters)
+	{
+		auto const regions = m_regions;
+		co_await resume_background();
+		std::vector<AlongSpot> found;
+		if (route) for (auto const& d : regions->Along(get_self<implementation::Route>(route)->Get(), static_cast<carto::Category>(kind), to_string(text), std::clamp(maxDetourMeters, 0., 50'000.)))
+		{
+			auto spot = ToSpot(d.place.at, d.place.name, d.place.kind);
+			spot.Town = to_hstring(d.place.town);
+			found.push_back({ spot, d.meters, d.seconds, d.from, static_cast<uint32_t>(d.stop) });
+		}
+		co_return single_threaded_vector(std::move(found)).GetView();
+	}
+
+	void MapView::ShowDots(array_view<Spot const> spots)
+	{
+		m_dots.clear();
+		for (auto const& s : spots) m_dots.push_back({ carto::FromLatLon(s.Latitude, s.Longitude), 0, 0, 0, 0, to_string(s.Name), to_string(s.Kind) });
+		if (m_dots.size() > 300) m_dots.resize(300);
+		if (m_engine) m_engine->SetDots(m_dots);
 	}
 
 	double MapView::Latitude() const

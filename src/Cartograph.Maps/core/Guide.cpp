@@ -267,6 +267,33 @@ namespace carto
 		return kept;
 	}
 
+	std::vector<Found> Guide::Along(Corridor const& corridor, Category category, std::string_view query) const
+	{
+		std::string folded;
+		Fold(query, folded);
+		auto const wanted = Words(folded);
+		std::vector<Found> found;
+		if (category == Category::Other && wanted.empty()) return found;
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			auto const& b = m_items[i];
+			if (!corridor.Touches(b.x / Steps, b.y / Steps, (double(b.x) + b.width) / Steps, (double(b.y) + b.height) / Steps)) continue;
+			for (auto& item : Items(i))
+			{
+				auto const& kind = m_kinds[item.kind];
+				if (!item.kind || (category != Category::Other && CategoryOf(kind) != category)) continue;
+				if (!wanted.empty())
+				{
+					Fold(item.name + " " + kind, folded);
+					auto const words = Words(folded);
+					if (!std::all_of(wanted.begin(), wanted.end(), [&](std::string const& w) { return std::any_of(words.begin(), words.end(), [&](std::string const& x) { return Starts(x, w); }); })) continue;
+				}
+				if (auto const near = corridor.Find(item.at)) found.push_back({ item.at, std::move(item.name), kind, near->meters, true, item.town ? m_towns[item.town - 1].name : std::string() });
+			}
+		}
+		return found;
+	}
+
 	std::optional<Details> Guide::Lookup(Point at, std::string_view name) const
 	{
 		constexpr double Near = 200; // meters: the map may put a large place elsewhere

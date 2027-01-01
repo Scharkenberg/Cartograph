@@ -112,6 +112,8 @@ namespace carto
 				last = p;
 			}
 		}
+		for (auto const& p : stops) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Text);
+		for (auto const& p : dots) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Accent);
 		if (here)
 		{
 			Point const at = plane(*here);

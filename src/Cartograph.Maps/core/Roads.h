@@ -21,7 +21,7 @@ namespace carto
 {
 	enum class Travel { Car, Bike, Foot };
 	enum class RoadKind : uint8_t { Motorway, Trunk, Primary, Secondary, Tertiary, Minor, Residential, Service, Track, Path, Steps, Ferry, Link };
-	enum class Turn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive };
+	enum class Turn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop };
 
 	struct Instruction
 	{
@@ -32,7 +32,7 @@ namespace carto
 		size_t point{}; // where, in the line
 	};
 
-	struct Route { std::vector<Point> line; std::vector<Instruction> steps; double meters{}, seconds{}; };
+	struct Route { std::vector<Point> line; std::vector<Instruction> steps; double meters{}, seconds{}; std::vector<Point> through; Travel by{}; };
 
 	struct Roads
 	{
@@ -70,6 +70,20 @@ namespace carto
 		std::unordered_map<size_t, std::shared_ptr<std::vector<Shape> const>> m_shapes;
 	};
 
+	// A place along a route and what it costs to go there, compared with the route as it is.
+	struct Detour
+	{
+		Found place;
+		size_t stop{}; // it lies best between this point of the route and the next one
+		double meters{}, seconds{};
+		double from{}; // meters from the start of the route to the place
+	};
+
 	// The fastest way through these points, over all the regions. Nothing when there is none, or when `stop` says so.
 	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop = {});
+
+	// Places of a category, or with these words, that the route through these points can visit with at most so many more meters,
+	// in the order in which it comes by. Nothing when there is no way, or when `stop` says so.
+	std::vector<Detour> FindAlong(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<std::shared_ptr<Guide>> const& guides, std::vector<Point> const& through, Travel by,
+		Category category, std::string_view query, double most, std::function<bool()> const& stop = {});
 }

@@ -141,10 +141,13 @@ struct Reader : osmium::handler::Handler
 		d.number = Tag(t, { "addr:housenumber" });
 		d.postcode = Tag(t, { "addr:postcode" });
 		if (!d.street.empty() && !d.number.empty()) numbers.push_back({ at, d.street, d.number, d.postcode });
-		auto const name = t["name"];
-		if (!name) return;
 		auto kind = KindOf(t);
-		if (kind.empty()) return;
+		auto const category = CategoryOf(kind);
+		// Filling and charging stations often have only a brand, and toilets mostly have nothing: they count without a name too.
+		bool const useful = category == Category::Fuel || category == Category::Toilets;
+		auto name = Tag(t, { "name" });
+		if (name.empty() && category == Category::Fuel) name = Tag(t, { "brand", "operator" });
+		if (kind.empty() || (name.empty() && !useful) || (useful && (!std::strcmp(t.get_value_by_key("access", ""), "private") || !std::strcmp(t.get_value_by_key("access", ""), "no")))) return;
 		d.hours = Tag(t, { "opening_hours" });
 		d.phone = Tag(t, { "phone", "contact:phone", "contact:mobile" });
 		d.website = Tag(t, { "website", "contact:website", "url" });
@@ -410,7 +413,7 @@ static void Drive(std::vector<std::shared_ptr<Roads>> const& regions, string con
 	printf("%s: %.0f ms, %zu KB read", way.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), (bytes - before) >> 10);
 	if (!route) { printf(", no way\n"); return; }
 	printf(", %.1f km, %.1f s, %zu points, %zu steps\n", route->meters / 1000, route->seconds, route->line.size(), route->steps.size());
-	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive" };
+	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive", "stop" };
 	for (size_t i = 0; i < route->steps.size(); ++i)
 		if (auto const& s = route->steps[i]; i < 14 || i + 6 > route->steps.size()) printf("    %s%s %s, %.1f km\n", turns[int(s.turn)], s.exit ? (" " + std::to_string(s.exit)).c_str() : "", s.name.c_str(), s.meters / 1000);
 }

@@ -12,6 +12,7 @@
 //   words:     sorted; letters shared with the word before, the other letters, how many items, their size, and each item as
 //              step << 4 | first word of the name << 3 | weight.
 #pragma once
+#include "Corridor.h"
 #include "Index.h"
 #include "Region.h"
 #include <functional>
@@ -45,6 +46,9 @@ namespace carto
 		std::vector<Found> Find(std::string_view query, Point center, size_t most) const;
 		// The place of this name right there.
 		std::optional<Details> Lookup(Point at, std::string_view name) const;
+
+		// The places along a line, of a category or with all these words in their name or kind.
+		std::vector<Found> Along(Corridor const& corridor, Category category, std::string_view query) const;
 
 	private:
 		struct Town { std::string name; std::vector<std::string> words; Point at; };

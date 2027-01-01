@@ -15,7 +15,7 @@ namespace winrt::Cartograph::Maps::implementation
 		double West() const { return m_west; }
 		double North() const { return m_north; }
 		double East() const { return m_east; }
-		std::vector<carto::Point> const& Line() const { return m_route.line; }
+		carto::Route const& Get() const { return m_route; }
 
 	private:
 		carto::Route m_route;
@@ -40,6 +40,8 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode);
 		void ShowRoute(Cartograph::Maps::Route const& route);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters);
+		void ShowDots(array_view<Spot const> spots);
 		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
 		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
 		void RemoveRegion(uint32_t id) { m_regions->Remove(id); }
@@ -106,6 +108,7 @@ namespace winrt::Cartograph::Maps::implementation
 		event<Windows::Foundation::EventHandler<Spot>> m_spotTapped, m_spotHeld;
 		carto::Settings m_settings;
 		carto::Marks m_marks; // to show them again with a new engine
+		std::vector<carto::Spot> m_dots;
 		bool m_follows{};
 		carto::Camera m_camera;
 		std::shared_ptr<carto::Engine> m_engine;
