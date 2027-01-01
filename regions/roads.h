@@ -92,6 +92,7 @@ struct Network
 		string name = Tag(t, { "name" });
 		auto ref = Tag(t, { "ref" });
 		for (size_t i; (i = ref.find(';')) != string::npos;) ref.replace(i, 1, ref[i + 1] == ' ' ? "," : ", ");
+		if (ref.rfind("K ", 0) == 0) ref.clear(); // the numbers of district roads are on no sign
 		if (!path && p.kind != RoadKind::Track && !ref.empty()) name = name.empty() || p.kind == RoadKind::Motorway ? ref : name + " (" + ref + ")";
 		if (name.empty() && p.kind == RoadKind::Link) { name = Tag(t, { "destination" }); for (size_t i; (i = name.find(';')) != string::npos;) name.replace(i, 1, ", "); }
 		auto const [n, fresh] = nameIndex.try_emplace(name, uint32_t(names.size()));

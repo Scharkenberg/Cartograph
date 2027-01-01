@@ -26,7 +26,7 @@ foreach ($arguments in 'map log dark region=dresden size=360,640 settings here=5
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"
 	$text
-	if ($arguments -match ' light ' -and $text -notmatch 'region 1: here, \d+ of') { 'FAILED: the region is not complete'; $failed = $true }
+	if ($arguments -match ' light ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
 	if (-not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles') { 'FAILED'; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
