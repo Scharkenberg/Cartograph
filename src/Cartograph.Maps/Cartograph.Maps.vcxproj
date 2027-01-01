@@ -26,7 +26,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="*.h;core\*.h" />
-    <ClCompile Include="*.cpp;core\*.cpp" />
+    <ClCompile Include="..\pch.cpp"><PrecompiledHeader>Create</PrecompiledHeader></ClCompile>
+    <ClCompile Include="*.cpp" />
+    <ClCompile Include="core\*.cpp"><PrecompiledHeader>NotUsing</PrecompiledHeader><ForcedIncludeFiles></ForcedIncludeFiles></ClCompile>
     <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
     <Midl Include="MapView.idl" />
     <None Include="Cartograph.Maps.def;shaders\Map.hlsli" />
