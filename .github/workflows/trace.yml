@@ -14,7 +14,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           mkdir dist | Out-Null
-          foreach ($f in @{ 'Cartograph.appxbundle' = 18411260563; 'Cartograph.cer' = 18411315994 }.GetEnumerator()) {
+          foreach ($f in @{ 'Cartograph.appxbundle' = 18410878914; 'Cartograph.cer' = 18411079930 }.GetEnumerator()) {
             curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o "dist\$($f.Key)" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($f.Value)/zip"
           }
           tests\run-app.ps1 -Folder dist
