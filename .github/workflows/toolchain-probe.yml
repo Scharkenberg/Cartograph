@@ -1,0 +1,56 @@
+name: Toolchain probe
+on:
+  push:
+    paths: ['probe/**', '.github/workflows/toolchain-probe.yml']
+permissions:
+  contents: read
+jobs:
+  arm32-uwp:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the image has
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -format json -include packages | ConvertFrom-Json
+          "VS $($vs.installationVersion)"
+          $vs.packages.id | Select-String 'Tools.ARM$|UWP.VC|Windows1\dSDK\.\d+$|Workload.Universal|v141' | Sort-Object -Unique
+          Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\um\arm\d3d11.lib")" }
+      - name: Add the ARM32 compiler
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $a = "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.Tools.ARM --add Microsoft.VisualStudio.Component.UWP.VC.ARM --add Microsoft.VisualStudio.ComponentGroup.UWP.VC --quiet --norestart --nocache"
+          $p = Start-Process "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" $a -Wait -PassThru
+          "exit $($p.ExitCode)"
+          Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\bin\Hostx64\arm\cl.exe") store=$(Test-Path "$($_.FullName)\lib\arm\store")" }
+      - name: Add Windows SDK 17763, which still has ARM32 libraries
+        run: |
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkID=2033908' -OutFile $env:RUNNER_TEMP\sdk.exe
+          if ((Get-AuthenticodeSignature $env:RUNNER_TEMP\sdk.exe).Status -ne 'Valid') { throw 'bad signature' }
+          $p = Start-Process $env:RUNNER_TEMP\sdk.exe '/features OptionId.UWPCPP OptionId.UWPManaged OptionId.DesktopCPParm /quiet /norestart' -Wait -PassThru
+          "exit $($p.ExitCode)"
+          Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Lib\10.0.17763.0\um\arm\d3d11.lib"
+      - name: Build
+        working-directory: probe
+        run: |
+          nuget restore packages.config -PackagesDirectory packages
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          & "$vs\MSBuild\Current\Bin\MSBuild.exe" CartographProbe.vcxproj /p:Configuration=Release /p:Platform=ARM /v:m /nologo
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Inspect the package
+        working-directory: probe
+        run: |
+          $appx = Get-ChildItem -Recurse -Include *.appx,*.msix | Where-Object FullName -notmatch 'packages\\|Dependencies'
+          if (-not $appx) { throw 'no package' }
+          $appx | ForEach-Object { "$($_.Name) $($_.Length)" }
+          Expand-Archive -Path $appx[0].FullName -DestinationPath $env:RUNNER_TEMP\x -Force
+          Get-Content $env:RUNNER_TEMP\x\AppxManifest.xml
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dump = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
+          $exe = (Get-ChildItem $env:RUNNER_TEMP\x\*.exe)[0].FullName
+          & $dump /headers $exe | Select-String 'machine|subsystem version'
+          & $dump /dependents $exe | Select-String '\.dll'
+          Get-ChildItem -Recurse -Include *VCLibs*ARM*.appx | ForEach-Object { Expand-Archive $_.FullName $env:RUNNER_TEMP\v -Force; Get-Content $env:RUNNER_TEMP\v\AppxManifest.xml | Select-String 'Identity|TargetDeviceFamily' }
+      - uses: actions/upload-artifact@v4
+        with: { name: probe-arm32, path: 'probe/**/*.appx', if-no-files-found: warn }
