@@ -1398,6 +1398,7 @@ void Chrome::ListSteps()
 	auto const list = Find<StackPanel>(L"RouteSteps");
 	list.Children().Clear();
 	if (!m_route || !Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value()) return;
+	size_t stop = 0;
 	for (auto const& s : m_route.Steps())
 	{
 		using Cartograph::Maps::RouteTurn;
@@ -1409,7 +1410,9 @@ void Chrome::ListSteps()
 		icon.HorizontalAlignment(HorizontalAlignment::Left);
 		icon.Margin({ -4, 0, 0, 0 });
 		TextBlock name, toward, length;
-		name.Text(s.Road);
+		// A stop and the destination go by their own names.
+		if (s.Turn == RouteTurn::Stop && stop < m_vias.size()) name.Text(NameOf(m_vias[stop++]));
+		else name.Text(s.Turn == RouteTurn::Arrive && m_to ? hstring(NameOf(*m_to)) : s.Road);
 		name.FontSize(15);
 		name.TextTrimming(TextTrimming::CharacterEllipsis);
 		name.VerticalAlignment(VerticalAlignment::Center);
