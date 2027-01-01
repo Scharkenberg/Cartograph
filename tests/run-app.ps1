@@ -27,7 +27,9 @@ foreach ($case in @(
 	@{ name = 'light'; args = 'map log light basic view=51.0504,13.7373,13.2,0,0'; moves = $true },
 	@{ name = 'crash'; args = 'map crash'; crashes = $true },
 	@{ name = 'report'; args = ''; reports = $true })) {
-	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $case.args)
+	$id = 0
+	# An app that ends during its launch gives an error here.
+	try { $id = [Launcher]::Start("$($app.PackageFamilyName)!App", $case.args) } catch { if (-not $case.crashes) { throw } }
 	Start-Sleep $(if ($case.crashes -or $case.reports) { 5 } else { 8 })
 	if ($case.moves) {
 		# Drags the map with a flick, then zooms in with the wheel: 4 notches are two zoom levels.
@@ -39,7 +41,7 @@ foreach ($case in @(
 		foreach ($i in 1..4) { [Mouse]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60 }
 		Start-Sleep 4
 	}
-	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
+	$alive = if ($id) { Get-Process -Id $id -ErrorAction SilentlyContinue }
 	"== $($case.name), running: $([bool]$alive)"
 	$text = if (Test-Path $log) { Get-Content $log -Raw -Encoding UTF8 } else { '' }
 	$text
