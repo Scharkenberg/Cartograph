@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{3b7f2f0a-6c1e-4b52-9a77-51f0c7c1d202}</ProjectGuid>
+    <RootNamespace>Cartograph</RootNamespace>
+    <ProjectName>Cartograph.App</ProjectName>
+  </PropertyGroup>
+  <Import Project="..\Cartograph.props" />
+  <Import Project="$(CppWinRT).props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration"><ConfigurationType>Application</ConfigurationType></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <TargetName>Cartograph</TargetName>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <ClCompile Include="main.cpp" />
+    <Midl Include="App.idl" />
+    <AppxManifest Include="Package.appxmanifest" />
+    <Image Include="Assets\*.png" />
+    <ProjectReference Include="..\Cartograph.Maps\Cartograph.Maps.vcxproj"><Project>{3b7f2f0a-6c1e-4b52-9a77-51f0c7c1d201}</Project></ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(CppWinRT).targets" />
+</Project>

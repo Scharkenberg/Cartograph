@@ -1,0 +1,109 @@
+// The map's own thread: takes the touches, moves the view, asks for tiles and draws. It sleeps while nothing changes.
+#pragma once
+#include "Glyphs.h"
+#include "Renderer.h"
+#include "Source.h"
+#include <chrono>
+#include <deque>
+#include <mutex>
+#include <optional>
+#include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Input.h>
+#include <winrt/Windows.UI.Xaml.Controls.h>
+
+namespace carto
+{
+	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; };
+
+	struct Engine : std::enable_shared_from_this<Engine>
+	{
+		using Panel = winrt::Windows::UI::Xaml::Controls::SwapChainPanel;
+
+		Engine(Panel panel, Settings settings, Camera camera) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_shared{ camera } {}
+
+		void Start(); // these four from the UI thread
+		void Stop() { Post([this] { m_stop = true; }); }
+		void Resize(double width, double height, float scaleX, float scaleY);
+		std::function<void(bool carto)> sourceChanged; // called on the map's thread
+
+		void SetKey(winrt::hstring key);
+		void SetDark(bool dark) { Post([this, dark] { m_settings.dark = dark; m_dirty = true; }); }
+		void SetView(Point center, double zoom, double bearing, double pitch);
+		void Retry(); // the network is back
+		void Trim() { Post([this] { if (m_renderer) m_renderer->Trim(); }); }
+
+		Camera View() const { std::lock_guard const lock(m_sharedLock); return m_shared.camera; }
+		std::wstring Diagnostics() const;
+
+	private:
+		using Clock = std::chrono::steady_clock;
+		using Core = winrt::Windows::UI::Core::CoreIndependentInputSource;
+
+		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; uint64_t used{}; };
+		struct Finger { Point at; };
+		struct Motion { bool on{}; double t{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}; Point world, screen; };
+
+		void Post(std::function<void()> work);
+		void Run();
+		void RunQueue();
+		void MakeRenderer();
+		void Frame(double seconds);
+		void Advance(double seconds);
+		bool Moving() const { return m_motion.on || std::hypot(m_speed.x, m_speed.y) > 0; }
+
+		void AskForTiles(std::vector<TileId> const& wanted);
+		void Load(TileId id);
+		void Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile);
+		void DropOldTiles();
+		void ClearTiles();
+		void PlaceNames(std::vector<NamedTile> tiles);
+
+		void Pressed(winrt::Windows::UI::Input::PointerPoint const& p);
+		void Moved(winrt::Windows::UI::Input::PointerPoint const& p);
+		void Released(uint32_t id);
+		void Wheel(winrt::Windows::UI::Input::PointerPoint const& p);
+		void ZoomTo(double zoom, double bearing, Point screen);
+
+		Panel m_panel;
+		Settings m_settings;
+		Camera m_camera;
+		std::unique_ptr<Renderer> m_renderer;
+		std::shared_ptr<Source> m_source;
+		Core m_input{ nullptr };
+		bool m_stop{}, m_dirty{ true };
+		uint32_t m_resizeWidth{}, m_resizeHeight{};
+		float m_scaleX{ 1 }, m_scaleY{ 1 };
+
+		std::mutex m_queueLock;
+		std::deque<std::function<void()>> m_queue;
+		winrt::Windows::UI::Core::CoreDispatcher m_wake{ nullptr };
+
+		std::unordered_map<uint64_t, Entry> m_tiles;
+		uint32_t m_generation{}, m_loading{};
+		uint64_t m_frame{};
+		size_t m_bytes{};
+
+		std::shared_ptr<Glyphs> m_glyphs;
+		bool m_placing{}, m_namesStale{ true }, m_newAtlas{ true };
+		Clock::time_point m_placedAt{};
+
+		std::map<uint32_t, Finger> m_fingers;
+		enum class Gesture { None, Pan, Pinch, Tilt } m_gesture{};
+		bool m_turning{};
+		double m_turned{}, m_spread{}, m_slid{};
+		Point m_speed, m_speedAt;
+		Clock::time_point m_movedAt{}, m_tappedAt{}, m_pressedAt{};
+		Point m_pressedPoint, m_tappedPoint;
+		bool m_wasTap{};
+		Motion m_motion;
+		Clock::time_point m_powerChecked{};
+		bool m_saving{};
+
+		struct Shared { Camera camera; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; };
+		mutable std::mutex m_sharedLock;
+		Shared m_shared;
+		size_t m_nameCount{};
+		double m_work{}, m_worst{}, m_busy{};
+		int m_counted{};
+	};
+}

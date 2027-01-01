@@ -1,0 +1,24 @@
+// Which tiles to show: a walk down the tile tree that stops where a tile is large enough on the screen.
+#pragma once
+#include "Camera.h"
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+namespace carto
+{
+	struct TileId
+	{
+		int z{}, x{}, y{};
+		bool operator==(TileId const&) const = default;
+		uint64_t Key() const { return uint64_t(z) << 58 | uint64_t(x) << 29 | uint64_t(y); }
+	};
+
+	struct Cover
+	{
+		std::vector<TileId> wanted; // what this view needs, nearest to the center first
+		std::vector<TileId> shown;  // what to draw now from the tiles that are ready; they never overlap
+	};
+
+	Cover FindCover(Camera const& camera, int maxTileZoom, std::function<bool(TileId)> const& ready);
+}

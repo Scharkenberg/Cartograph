@@ -1,0 +1,443 @@
+#include "Tile.h"
+#ifdef _MSC_VER
+#pragma warning(push, 0)
+#endif
+#include "../third_party/earcut/earcut.hpp"
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace carto
+{
+	namespace
+	{
+		struct Reader
+		{
+			uint8_t const* p;
+			uint8_t const* end;
+			uint32_t field{}, wire{};
+
+			explicit Reader(std::span<uint8_t const> s) : p(s.data()), end(s.data() + s.size()) {}
+
+			uint64_t Varint()
+			{
+				uint64_t v = 0;
+				for (int shift = 0; shift < 70; shift += 7)
+				{
+					if (p == end) break;
+					uint8_t const b = *p++;
+					v |= uint64_t(b & 127) << std::min(shift, 63);
+					if (b < 128) return v;
+				}
+				throw std::runtime_error("tile: bad number");
+			}
+			bool Next()
+			{
+				if (p == end) return false;
+				uint64_t const key = Varint();
+				field = uint32_t(key >> 3);
+				wire = uint32_t(key & 7);
+				return true;
+			}
+			std::span<uint8_t const> Bytes()
+			{
+				uint64_t const n = Varint();
+				if (wire != 2 || n > uint64_t(end - p)) throw std::runtime_error("tile: bad length");
+				auto const s = std::span(p, size_t(n));
+				p += n;
+				return s;
+			}
+			std::string_view String() { auto const s = Bytes(); return { reinterpret_cast<char const*>(s.data()), s.size() }; }
+			void Skip()
+			{
+				if (wire == 0) Varint();
+				else if (wire == 2) Bytes();
+				else
+				{
+					ptrdiff_t const n = wire == 1 ? 8 : wire == 5 ? 4 : -1;
+					if (n < 0 || n > end - p) throw std::runtime_error("tile: bad field");
+					p += n;
+				}
+			}
+		};
+
+		int64_t ZigZag(uint64_t v) { return int64_t(v >> 1) ^ -int64_t(v & 1); }
+
+		struct Value { std::string_view text; int64_t number{}; };
+
+		Value ReadValue(Reader r)
+		{
+			Value v;
+			while (r.Next())
+			{
+				if (r.field == 1) v.text = r.String();
+				else if (r.field >= 4 && r.field <= 7 && r.wire == 0)
+				{
+					uint64_t const n = r.Varint();
+					v.number = r.field == 6 ? ZigZag(n) : int64_t(n);
+				}
+				else r.Skip();
+			}
+			return v;
+		}
+
+		using Ring = std::vector<std::array<int32_t, 2>>;
+
+		// The parts of a feature, in tile units.
+		void ReadGeometry(std::span<uint8_t const> data, int extent, std::vector<Ring>& parts, bool points)
+		{
+			parts.clear();
+			Reader r(data);
+			int64_t x = 0, y = 0;
+			while (r.p != r.end)
+			{
+				uint64_t const command = r.Varint();
+				uint32_t const id = command & 7;
+				if (id == 7) continue;
+				if (id != 1 && id != 2) throw std::runtime_error("tile: bad geometry");
+				for (uint64_t n = (command & 0xFFFFFFFF) >> 3; n; --n)
+				{
+					x += ZigZag(r.Varint());
+					y += ZigZag(r.Varint());
+					if (id == 1 && (!points || parts.empty())) parts.emplace_back();
+					if (parts.empty()) throw std::runtime_error("tile: bad geometry");
+					// Far outside a tile nothing is drawn; the limit keeps later sums within range.
+					auto const unit = [&](int64_t v) { return int32_t(std::clamp<int64_t>(extent == TileExtent ? v : std::clamp<int64_t>(v, -(1 << 30), 1 << 30) * TileExtent / extent, -100000, 100000)); };
+					parts.back().push_back({ unit(x), unit(y) });
+				}
+			}
+		}
+
+		int64_t Area(Ring const& r)
+		{
+			int64_t a = 0;
+			for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++) a += int64_t(r[j][0]) * r[i][1] - int64_t(r[i][0]) * r[j][1];
+			return a;
+		}
+
+		// Cuts a ring to the tile, so that neighbors never overlap.
+		void ClipRing(Ring& ring, Ring& scratch)
+		{
+			bool inside = true;
+			for (auto const& p : ring) inside = inside && p[0] >= 0 && p[0] <= TileExtent && p[1] >= 0 && p[1] <= TileExtent;
+			if (inside) return;
+			for (int side = 0; side < 4 && !ring.empty(); ++side)
+			{
+				int const axis = side & 1, limit = side < 2 ? 0 : TileExtent;
+				auto const in = [&](auto const& p) { return side < 2 ? p[axis] >= limit : p[axis] <= limit; };
+				scratch.clear();
+				for (size_t i = 0, j = ring.size() - 1; i < ring.size(); j = i++)
+				{
+					auto const a = ring[j], b = ring[i];
+					if (in(a) != in(b))
+					{
+						std::array<int32_t, 2> cut;
+						cut[axis] = limit;
+						cut[1 - axis] = int32_t(a[1 - axis] + std::lround(double(b[1 - axis] - a[1 - axis]) * (limit - a[axis]) / (b[axis] - a[axis])));
+						scratch.push_back(cut);
+					}
+					if (in(b)) scratch.push_back(b);
+				}
+				ring.swap(scratch);
+			}
+		}
+
+		struct Builder
+		{
+			struct Part { std::vector<Vertex> vertices; std::vector<uint32_t> indices; std::vector<std::pair<uint32_t, uint32_t>> cuts; };
+
+			// Each part is cut into pieces whose vertices a 16-bit index can name.
+			std::array<Part, size_t(Line::Count)> parts;
+			std::array<std::vector<std::vector<Ring>>, size_t(Fill::Count)> fills; // kept until the end, to be drawn in order
+			TileMesh mesh;
+
+			// Call before a shape of n vertices; returns the number of its first vertex within the piece.
+			uint32_t Begin(Part& part, size_t n)
+			{
+				if (part.cuts.empty() || part.vertices.size() + n - part.cuts.back().first > 65535)
+					part.cuts.emplace_back(uint32_t(part.vertices.size()), uint32_t(part.indices.size()));
+				return uint32_t(part.vertices.size()) - part.cuts.back().first;
+			}
+
+			void AddFill(Fill fill, std::vector<Ring> const& rings)
+			{
+				size_t n = 0;
+				for (auto const& r : rings) n += r.size();
+				if (n < 3 || n > 65535) return;
+				Part& part = parts[0];
+				uint32_t const base = Begin(part, n);
+				for (auto const& r : rings) for (auto const& p : r)
+					part.vertices.push_back({ int16_t(p[0]), int16_t(p[1]), uint8_t(fill), 0, 0, 0 });
+				for (uint32_t const i : mapbox::earcut<uint32_t>(rings)) part.indices.push_back(base + i);
+			}
+
+			static uint8_t Pack(double v) { return uint8_t(std::clamp(std::lround(v * 63) + 128L, 0L, 255L)); }
+
+			// A strip along the points. Sharp bends end in two round ends, which together make a round corner.
+			void AddLine(Line line, std::array<int32_t, 2> const* p, size_t n, bool closed, bool round)
+			{
+				Part& part = parts[size_t(line)];
+				struct Dir { double x, y; };
+				auto const dir = [&](size_t i, size_t j) {
+					double const dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1], l = std::hypot(dx, dy);
+					return Dir{ dx / l, dy / l };
+				};
+				uint32_t last = 0; // the newest pair
+				auto const pair = [&](size_t i, double ox, double oy, double ax, double ay, int along) {
+					uint32_t const at = Begin(part, 2);
+					auto const x = int16_t(p[i][0]), y = int16_t(p[i][1]);
+					uint8_t const u = Pack(along);
+					part.vertices.push_back({ x, y, Pack(ox + ax), Pack(oy + ay), u, Pack(1) });
+					part.vertices.push_back({ x, y, Pack(ax - ox), Pack(ay - oy), u, Pack(-1) });
+					last = at;
+				};
+				auto const join = [&](uint32_t a) { for (uint32_t const i : { a, a + 1, last, last, a + 1, last + 1 }) part.indices.push_back(i); };
+				auto const cap = [&](size_t i, Dir d, bool start) {
+					if (start && round) { pair(i, -d.y, d.x, -d.x, -d.y, -1); uint32_t const a = last; pair(i, -d.y, d.x, 0, 0, 0); join(a); }
+					else if (start) pair(i, -d.y, d.x, 0, 0, 0);
+					else
+					{
+						uint32_t a = last;
+						pair(i, -d.y, d.x, 0, 0, 0);
+						join(a);
+						if (round) { a = last; pair(i, -d.y, d.x, d.x, d.y, 1); join(a); }
+					}
+				};
+				auto const miter = [&](size_t i, Dir a, Dir b, double limit) {
+					double nx = -a.y - b.y, ny = a.x + b.x;
+					double const l = std::hypot(nx, ny);
+					if (l < 2 / limit && round) return false;
+					double const k = l < 1e-6 ? 0 : std::min(2 / l, limit) / l;
+					pair(i, nx * k, ny * k, 0, 0, 0);
+					return true;
+				};
+
+				if (n * 8 > 65535) return;
+				Begin(part, n * 8); // keeps the line within one piece
+				if (closed)
+				{
+					miter(0, dir(n - 1, 0), dir(0, 1), 1.6);
+					for (size_t i = 1; i <= n; ++i)
+					{
+						uint32_t const a = last;
+						size_t const at = i % n;
+						miter(at, dir(i - 1, at), dir(at, (at + 1) % n), 1.6);
+						join(a);
+					}
+					return;
+				}
+				cap(0, dir(0, 1), true);
+				for (size_t i = 1; i + 1 < n; ++i)
+				{
+					Dir const a = dir(i - 1, i), b = dir(i, i + 1);
+					uint32_t const before = last;
+					if (miter(i, a, b, 1.3)) join(before);
+					else { cap(i, a, false); cap(i, b, true); }
+				}
+				cap(n - 1, dir(n - 2, n - 1), false);
+			}
+
+			// The outline of a cut ring, without the sides that lie on the tile's edge.
+			void AddEdge(Line line, Ring const& r)
+			{
+				auto const border = [&](size_t i, size_t j) {
+					for (int axis = 0; axis < 2; ++axis)
+						if (r[i][axis] == r[j][axis] && (r[i][axis] == 0 || r[i][axis] == TileExtent)) return true;
+					return false;
+				};
+				size_t const n = r.size();
+				size_t first = n;
+				for (size_t i = 0; i < n; ++i) if (border(i, (i + 1) % n)) { first = i; break; }
+				if (first == n) { AddLine(line, r.data(), n, true, false); return; }
+				Ring run;
+				for (size_t k = 1; k <= n; ++k)
+				{
+					size_t const i = (first + k) % n;
+					run.push_back(r[i]);
+					if (border(i, (i + 1) % n))
+					{
+						if (run.size() > 1) AddLine(line, run.data(), run.size(), false, false);
+						run.clear();
+					}
+				}
+			}
+
+			// The pieces of a way that lie in the tile or just beside it.
+			void AddWay(Line line, Ring const& way)
+			{
+				constexpr double lo = -64, hi = TileExtent + 64;
+				Ring run;
+				auto const flush = [&] { if (run.size() > 1) AddLine(line, run.data(), run.size(), false, true); run.clear(); };
+				for (size_t i = 0; i + 1 < way.size(); ++i)
+				{
+					auto const a = way[i], b = way[i + 1];
+					double t0 = 0, t1 = 1;
+					for (int axis = 0; axis < 2 && t0 <= t1; ++axis)
+					{
+						double const d = b[axis] - a[axis];
+						if (d == 0) { if (a[axis] < lo || a[axis] > hi) t1 = -1; continue; }
+						double u = (lo - a[axis]) / d, v = (hi - a[axis]) / d;
+						if (u > v) std::swap(u, v);
+						t0 = std::max(t0, u);
+						t1 = std::min(t1, v);
+					}
+					if (t0 > t1) { flush(); continue; }
+					auto const at = [&](double t) { return std::array<int32_t, 2>{ int32_t(std::lround(a[0] + (b[0] - a[0]) * t)), int32_t(std::lround(a[1] + (b[1] - a[1]) * t)) }; };
+					auto const from = at(t0), to = at(t1);
+					if (t0 > 0) flush();
+					if (run.empty()) run.push_back(from);
+					if (to != run.back()) run.push_back(to);
+					if (t1 < 1) flush();
+				}
+				flush();
+			}
+
+			TileMesh Finish()
+			{
+				for (size_t k = 0; k < fills.size(); ++k) for (auto const& polygon : fills[k]) AddFill(Fill(k), polygon);
+				size_t vertices = 0, indices = 0;
+				for (auto const& p : parts) { vertices += p.vertices.size(); indices += p.indices.size(); }
+				mesh.vertices.reserve(vertices);
+				mesh.indices.reserve(indices);
+				for (size_t k = 0; k < parts.size(); ++k)
+				{
+					Part const& p = parts[k];
+					for (size_t c = 0; c < p.cuts.size(); ++c)
+					{
+						uint32_t const from = p.cuts[c].second, to = c + 1 < p.cuts.size() ? p.cuts[c + 1].second : uint32_t(p.indices.size());
+						if (to > from) mesh.batches.push_back({ Line(k), uint32_t(mesh.indices.size()) + from, to - from, uint32_t(mesh.vertices.size()) + p.cuts[c].first });
+					}
+					mesh.vertices.insert(mesh.vertices.end(), p.vertices.begin(), p.vertices.end());
+					for (uint32_t const i : p.indices) mesh.indices.push_back(uint16_t(i));
+				}
+				return std::move(mesh);
+			}
+		};
+
+		void DropRepeats(Ring& r, bool closed)
+		{
+			r.erase(std::unique(r.begin(), r.end()), r.end());
+			while (closed && r.size() > 1 && r.front() == r.back()) r.pop_back();
+		}
+
+		void ReadLayer(std::span<uint8_t const> data, Builder& out)
+		{
+			std::string_view layer;
+			std::vector<std::string_view> keys;
+			std::vector<Value> values;
+			std::vector<std::span<uint8_t const>> features;
+			int extent = TileExtent;
+			for (Reader r(data); r.Next();)
+			{
+				if (r.field == 1) layer = r.String();
+				else if (r.field == 2) features.push_back(r.Bytes());
+				else if (r.field == 3) keys.push_back(r.String());
+				else if (r.field == 4) values.push_back(ReadValue(Reader(r.Bytes())));
+				else if (r.field == 5 && r.wire == 0) extent = int(std::clamp<uint64_t>(r.Varint(), 1, 65536));
+				else r.Skip();
+			}
+			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place" };
+			if (std::find(std::begin(used), std::end(used), layer) == std::end(used)) return;
+
+			std::vector<Ring> parts, polygon;
+			Ring scratch;
+			for (auto const& feature : features)
+			{
+				Attributes a;
+				std::string_view name;
+				int rank = 50;
+				uint64_t type = 0;
+				std::span<uint8_t const> geometry;
+				for (Reader r(feature); r.Next();)
+				{
+					if (r.field == 2)
+					{
+						for (Reader t(r.Bytes()); t.p != t.end;)
+						{
+							uint64_t const k = t.Varint(), v = t.Varint();
+							if (k >= keys.size() || v >= values.size()) throw std::runtime_error("tile: bad tag");
+							auto const key = keys[size_t(k)];
+							auto const& value = values[size_t(v)];
+							if (key == "class") a.cls = value.text;
+							else if (key == "subclass") a.subclass = value.text;
+							else if (key == "brunnel") a.brunnel = value.text;
+							else if (key == "admin_level") a.adminLevel = int(value.number);
+							else if (key == "maritime") a.maritime = value.number != 0;
+							else if (key == "intermittent") a.intermittent = value.number != 0;
+							else if (key == "rank") rank = int(std::clamp<int64_t>(value.number, 0, 99));
+							else if (key == "name") name = value.text;
+						}
+					}
+					else if (r.field == 3 && r.wire == 0) type = r.Varint();
+					else if (r.field == 4) geometry = r.Bytes();
+					else r.Skip();
+				}
+
+				if (Text const text = TextFor(layer, a); text != Text::None)
+				{
+					if (name.empty() || type == 3) continue;
+					ReadGeometry(geometry, extent, parts, type == 1);
+					for (auto& way : parts)
+					{
+						DropRepeats(way, false);
+						if (way.empty() || (type == 2 && way.size() < 2)) continue;
+						if (type == 1)
+						{
+							way.resize(1);
+							// The tile that holds the point names it; the neighbors carry a copy.
+							if (way[0][0] < 0 || way[0][0] >= TileExtent || way[0][1] < 0 || way[0][1] >= TileExtent) continue;
+						}
+						Name n{ text, rank, std::string(name), {} };
+						for (auto const& p : way) n.line.push_back({ float(p[0]), float(p[1]) });
+						out.mesh.names.push_back(std::move(n));
+					}
+				}
+				else if (type == 2)
+				{
+					Line const line = LineFor(layer, a);
+					if (line == Line::None) continue;
+					ReadGeometry(geometry, extent, parts, false);
+					for (auto& way : parts) { DropRepeats(way, false); out.AddWay(line, way); }
+				}
+				else if (type == 3)
+				{
+					Fill const fill = FillFor(layer, a);
+					if (fill == Fill::None) continue;
+					ReadGeometry(geometry, extent, parts, false);
+					Line const edge = fill == Fill::Water ? Line::WaterEdge : fill == Fill::Building ? Line::BuildingEdge : Line::None;
+					polygon.clear();
+					bool skip = true; // the holes of a ring that was cut away go with it
+					for (auto& ring : parts)
+					{
+						if (ring.size() < 3) continue;
+						bool const outer = Area(ring) > 0;
+						if (outer && !polygon.empty()) { out.fills[size_t(fill)].push_back(std::move(polygon)); polygon.clear(); }
+						if (outer) skip = false;
+						if (skip) continue;
+						ClipRing(ring, scratch);
+						DropRepeats(ring, true);
+						if (ring.size() < 3 || Area(ring) == 0) { if (outer) skip = true; continue; }
+						if (edge != Line::None) out.AddEdge(edge, ring);
+						polygon.push_back(std::move(ring));
+					}
+					if (!polygon.empty()) out.fills[size_t(fill)].push_back(std::move(polygon));
+				}
+			}
+		}
+	}
+
+	TileMesh BuildTile(std::span<uint8_t const> data)
+	{
+		Builder builder;
+		std::vector<std::span<uint8_t const>> layers;
+		for (Reader r(data); r.Next();)
+		{
+			if (r.field == 3) ReadLayer(r.Bytes(), builder);
+			else r.Skip();
+		}
+		return builder.Finish();
+	}
+}

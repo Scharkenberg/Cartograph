@@ -1,0 +1,38 @@
+// Fetches vector tiles: from CARTO when there is a key, else from OpenFreeMap. Windows' own HTTP cache keeps them on
+// disk for as long as each server allows.
+#pragma once
+#include "Common.h"
+#include "core/Cover.h"
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <winrt/Windows.Storage.Streams.h>
+#include <winrt/Windows.Web.Http.h>
+
+namespace carto
+{
+	struct Source
+	{
+		enum class Result { Ready, None, Retry, Changed }; // None: the server has no such tile. Changed: another server now
+
+		explicit Source(winrt::hstring key);
+
+		// Calls back from any thread, with the unzipped tile.
+		using Done = std::function<void(Result, winrt::Windows::Storage::Streams::IBuffer const&)>;
+		static winrt::fire_and_forget Fetch(std::shared_ptr<Source> self, TileId id, Done done);
+
+		bool IsCarto() const { return m_carto; }
+		static constexpr int MaxZoom = 14;
+
+	private:
+		winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> Address(TileId id, bool carto);
+
+		winrt::Windows::Web::Http::HttpClient m_client;
+		winrt::hstring m_key;
+		std::atomic<bool> m_carto;
+		std::mutex m_lock;
+		std::wstring m_template;
+		bool m_templateIsCarto{};
+	};
+}

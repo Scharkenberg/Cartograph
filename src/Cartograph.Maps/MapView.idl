@@ -1,0 +1,27 @@
+namespace Cartograph.Maps
+{
+	// A vector map. Needs the internetClient capability.
+	[default_interface]
+	runtimeclass MapView : Windows.UI.Xaml.Controls.Grid
+	{
+		MapView();
+
+		// The user's own CARTO key. Without one, or when CARTO refuses it, the map comes from OpenFreeMap.
+		String CartoKey;
+		Boolean IsDark;
+
+		// Degrees; the bearing turns clockwise from north, the pitch goes from 0 to 60.
+		void SetView(Double latitude, Double longitude, Double zoom, Double bearing, Double pitch);
+		Double Latitude{ get; };
+		Double Longitude{ get; };
+		Double Zoom{ get; };
+		Double Bearing{ get; };
+		Double Pitch{ get; };
+
+		// Frame times, memory and the graphics adapter, to read.
+		String Diagnostics{ get; };
+
+		// For tests: draw as on the oldest phones. Set it before the map is shown.
+		Boolean UseBasicGraphics;
+	}
+}

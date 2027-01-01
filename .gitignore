@@ -3,3 +3,13 @@ AppPackages/
 Generated Files/
 ARM/
 Release/
+src/packages/
+src/**/AppPackages/
+src/**/Generated Files/
+src/**/Release/
+src/ARM/
+src/ARM64/
+src/Release/
+src/**/ARM/
+src/**/ARM64/
+src/**/BundleArtifacts/

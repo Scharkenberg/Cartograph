@@ -1,0 +1,5 @@
+// The packaging step wants a .winmd of the app itself.
+namespace Cartograph
+{
+	enum AppKind { Map };
+}

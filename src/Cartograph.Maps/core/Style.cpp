@@ -1,0 +1,134 @@
+#include "Style.h"
+#include <algorithm>
+#include <cmath>
+
+namespace carto
+{
+	namespace
+	{
+		constexpr Color Rgb(uint32_t v) { return { (v >> 16 & 255) / 255.f, (v >> 8 & 255) / 255.f, (v & 255) / 255.f, 1 }; }
+
+		constexpr Theme Dark{
+			Rgb(0x0B0D10), Rgb(0xE8EAED), Rgb(0xA3A9B1), Rgb(0x7FA3BF), Rgb(0x0B0D10),
+			{ Rgb(0), Rgb(0x111418), Rgb(0x122018), Rgb(0x14283A), Rgb(0x1B1F25), Rgb(0x1A1E24) },
+			Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x1D2229), Rgb(0x2A3038), Rgb(0x3A414B), Rgb(0x0B0D10),
+			Rgb(0x23282F), Rgb(0x2B3139), Rgb(0x363D47), Rgb(0x454E5A), Rgb(0x5B6573)
+		};
+		constexpr Theme Light{
+			Rgb(0xF6F5F2), Rgb(0x23272C), Rgb(0x5F666E), Rgb(0x3F6F92), Rgb(0xFFFFFF),
+			{ Rgb(0), Rgb(0xEFEDE8), Rgb(0xDCEBD3), Rgb(0xB5D3E7), Rgb(0xE3E2DF), Rgb(0xE6E2DB) },
+			Rgb(0xB5D3E7), Rgb(0xD5D0C7), Rgb(0x9A9FA6), Rgb(0xE8E6E1), Rgb(0xDAD6CE), Rgb(0xB9BCC0), Rgb(0xD3CFC7),
+			Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFF3CF), Rgb(0xFFDF9E)
+		};
+
+		// A width that grows by the same factor with every zoom step between two zooms.
+		float Grow(double zoom, double z0, double w0, double z1, double w1)
+		{
+			if (zoom < z0) return 0;
+			double const t = std::min(1.0, (zoom - z0) / (z1 - z0));
+			double const beyond = zoom > z1 ? std::exp2(zoom - z1) : 1;
+			return float(w0 * std::pow(w1 / w0, t) * beyond);
+		}
+
+		bool Any(std::string_view v, std::initializer_list<std::string_view> list) { return std::find(list.begin(), list.end(), v) != list.end(); }
+	}
+
+	Theme const& GetTheme(bool dark) { return dark ? Dark : Light; }
+
+	size_t GetLinePasses(Theme const& t, double z, LinePasses& out)
+	{
+		size_t n = 0;
+		auto const add = [&](Line line, Color color, float width) { if (width > 0.05f) out[n++] = { line, color, width }; };
+		auto const road = [&](Line line, Color color, float width, bool casing) {
+			if (casing) { if (width > 2.5f) add(line, t.casing, width + 1.6f); }
+			else add(line, color, width);
+		};
+		float const service = Grow(z, 14, 0.6, 18, 7), minor = Grow(z, 12.5, 0.5, 18, 13), medium = Grow(z, 9.5, 0.5, 18, 18);
+		float const major = Grow(z, 7, 0.5, 18, 22), motorway = Grow(z, 5, 0.5, 18, 24);
+
+		add(Line::WaterEdge, t.fills[size_t(Fill::Water)], 1);
+		add(Line::Waterway, t.waterway, Grow(z, 9, 0.6, 18, 10));
+		add(Line::BuildingEdge, t.buildingEdge, z >= 15 ? 0.8f : 0);
+		add(Line::Tunnel, t.tunnel, Grow(z, 12, 0.6, 18, 13));
+		add(Line::Path, t.path, Grow(z, 14.5, 0.6, 18, 2.5));
+		for (bool const casing : { true, false })
+		{
+			road(Line::Service, t.service, service, casing);
+			road(Line::Minor, t.minor, minor, casing);
+			road(Line::Medium, t.medium, medium, casing);
+			road(Line::Major, t.major, major, casing);
+			road(Line::Motorway, t.motorway, motorway, casing);
+		}
+		add(Line::Rail, t.rail, Grow(z, 10, 0.5, 18, 3));
+		add(Line::Boundary, t.boundary, z < 6 ? 0.8f : 1.2f);
+		return n;
+	}
+
+	TextStyle const& GetTextStyle(Text kind)
+	{
+		static constexpr std::array<TextStyle, size_t(Text::Count)> styles{ {
+			{ 0, 99, 0, false, false },
+			{ 15, 1, 7, true, false },   // Country
+			{ 12, 4, 9, false, false },  // State
+			{ 17, 3, 14, true, false },  // City
+			{ 15, 7, 15.5, true, false },// Town
+			{ 13, 10, 17, false, false },// Village
+			{ 13, 11, 17, false, false },// Suburb
+			{ 12, 13, 18, false, false },// Quarter
+			{ 12, 3, 20, false, true },  // Water
+			{ 12, 12, 20, false, false },// MajorRoad
+			{ 11.5f, 14.5, 20, false, false } // Road
+		} };
+		return styles[size_t(kind)];
+	}
+
+	Fill FillFor(std::string_view layer, Attributes const& a)
+	{
+		if (layer == "water") return Fill::Water;
+		if (layer == "building") return Fill::Building;
+		if (layer == "park") return Fill::Green;
+		if (layer == "landcover") return Any(a.cls, { "wood", "grass", "wetland" }) ? Fill::Green : Fill::None;
+		if (layer == "landuse")
+		{
+			if (Any(a.cls, { "cemetery", "pitch", "park", "golf", "zoo", "theme_park" })) return Fill::Green;
+			if (Any(a.cls, { "residential", "suburb", "neighbourhood", "commercial", "industrial", "retail", "hospital", "school", "university", "college", "railway", "military" })) return Fill::Built;
+		}
+		if (layer == "aeroway") return Fill::Runway;
+		return Fill::None;
+	}
+
+	Line LineFor(std::string_view layer, Attributes const& a)
+	{
+		if (layer == "waterway") return a.brunnel == "tunnel" || a.intermittent ? Line::None : Line::Waterway;
+		if (layer == "boundary") return a.maritime || a.adminLevel > 4 ? Line::None : Line::Boundary;
+		if (layer == "aeroway") return Line::Minor;
+		if (layer != "transportation") return Line::None;
+		if (Any(a.cls, { "rail", "transit" })) return a.brunnel == "tunnel" ? Line::None : Line::Rail;
+		if (Any(a.cls, { "path", "track" })) return a.brunnel == "tunnel" ? Line::None : Line::Path;
+		bool const known = Any(a.cls, { "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "raceway", "busway" });
+		if (!known) return Line::None; // ferries, piers, roads under construction
+		if (a.brunnel == "tunnel") return Line::Tunnel;
+		if (a.cls == "motorway") return Line::Motorway;
+		if (Any(a.cls, { "trunk", "primary" })) return Line::Major;
+		if (Any(a.cls, { "secondary", "tertiary" })) return Line::Medium;
+		return a.cls == "service" ? Line::Service : Line::Minor;
+	}
+
+	Text TextFor(std::string_view layer, Attributes const& a)
+	{
+		if (layer == "water_name") return Text::Water;
+		if (layer == "transportation_name")
+		{
+			if (Any(a.cls, { "motorway", "trunk", "primary", "secondary" })) return Text::MajorRoad;
+			return Any(a.cls, { "tertiary", "minor", "service" }) ? Text::Road : Text::None;
+		}
+		if (layer != "place") return Text::None;
+		if (a.cls == "country") return Text::Country;
+		if (Any(a.cls, { "state", "province" })) return Text::State;
+		if (a.cls == "city") return Text::City;
+		if (a.cls == "town") return Text::Town;
+		if (a.cls == "village") return Text::Village;
+		if (a.cls == "suburb") return Text::Suburb;
+		return Any(a.cls, { "quarter", "neighbourhood", "hamlet" }) ? Text::Quarter : Text::None;
+	}
+}

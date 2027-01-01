@@ -1,0 +1,511 @@
+#include "Engine.h"
+#include <d3d11.h>
+#include <windows.ui.xaml.media.dxinterop.h>
+#include <winrt/Windows.Devices.Input.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.System.Power.h>
+#include <winrt/Windows.System.Threading.h>
+
+using namespace winrt;
+using namespace Windows::UI::Core;
+using namespace Windows::UI::Input;
+using namespace std::chrono_literals;
+
+namespace carto
+{
+	namespace
+	{
+		double Seconds(std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); }
+		double Length(Point p) { return std::hypot(p.x, p.y); }
+	}
+
+	void Engine::Start()
+	{
+		using namespace Windows::System::Threading;
+		ThreadPool::RunAsync([self = shared_from_this()](auto&&) { self->Run(); }, WorkItemPriority::High, WorkItemOptions::TimeSliced);
+	}
+
+	void Engine::Post(std::function<void()> work)
+	{
+		std::lock_guard const lock(m_queueLock);
+		m_queue.push_back(std::move(work));
+		if (m_wake) m_wake.RunAsync(CoreDispatcherPriority::Normal, [] {}); // ends the wait in Run
+	}
+
+	void Engine::RunQueue()
+	{
+		for (;;)
+		{
+			std::function<void()> work;
+			{
+				std::lock_guard const lock(m_queueLock);
+				if (m_queue.empty()) return;
+				work = std::move(m_queue.front());
+				m_queue.pop_front();
+			}
+			work();
+		}
+	}
+
+	void Engine::Run()
+	{
+		try
+		{
+			using Types = CoreInputDeviceTypes;
+			m_input = m_panel.CreateCoreIndependentInputSource(Types::Touch | Types::Mouse | Types::Pen);
+			m_input.PointerPressed([this](auto&&, PointerEventArgs const& e) { Pressed(e.CurrentPoint()); });
+			m_input.PointerMoved([this](auto&&, PointerEventArgs const& e) { Moved(e.CurrentPoint()); });
+			m_input.PointerReleased([this](auto&&, PointerEventArgs const& e) { Released(e.CurrentPoint().PointerId()); });
+			m_input.PointerCaptureLost([this](auto&&, PointerEventArgs const& e) { Released(e.CurrentPoint().PointerId()); });
+			m_input.PointerWheelChanged([this](auto&&, PointerEventArgs const& e) { Wheel(e.CurrentPoint()); });
+			auto const dispatcher = m_input.Dispatcher();
+			{
+				std::lock_guard const lock(m_queueLock);
+				m_wake = dispatcher;
+			}
+			m_source = std::make_shared<Source>(m_settings.key);
+			m_glyphs = std::make_shared<Glyphs>();
+			MakeRenderer();
+			if (sourceChanged) sourceChanged(m_source->IsCarto());
+
+			auto last = Clock::now();
+			bool resting = true;
+			while (!m_stop)
+			{
+				RunQueue();
+				if (m_stop) break;
+				if (!(m_dirty || Moving()) || !m_resizeWidth)
+				{
+					resting = true;
+					dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
+					continue;
+				}
+				dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
+				auto const now = Clock::now();
+				double const step = resting ? 1 / 60.0 : std::min(0.1, Seconds(now - last));
+				last = now;
+				if (resting) { m_work = m_worst = m_busy = 0; m_counted = 0; }
+				Frame(step);
+				if (!resting) m_busy += step;
+				resting = false;
+			}
+		}
+		catch (...)
+		{
+			std::lock_guard const lock(m_sharedLock);
+			m_shared.error = to_message().c_str();
+		}
+		{
+			std::lock_guard const lock(m_queueLock);
+			m_wake = nullptr;
+			m_queue.clear();
+		}
+		++m_generation;
+		m_input = nullptr;
+		m_renderer = nullptr;
+		m_tiles.clear();
+	}
+
+	void Engine::MakeRenderer()
+	{
+		m_renderer = std::make_unique<Renderer>(m_settings.basic);
+		m_newAtlas = m_namesStale = m_dirty = true;
+		if (m_resizeWidth) m_renderer->Resize(m_resizeWidth, m_resizeHeight, m_scaleX, m_scaleY);
+		com_ptr<IDXGISwapChain1> chain;
+		chain.copy_from(m_renderer->Chain());
+		m_panel.Dispatcher().RunAsync(CoreDispatcherPriority::Normal, [panel = m_panel, chain] {
+			panel.as<ISwapChainPanelNative>()->SetSwapChain(chain.get());
+		});
+		std::lock_guard const lock(m_sharedLock);
+		m_shared.adapter = m_renderer->Adapter();
+	}
+
+	void Engine::Resize(double width, double height, float scaleX, float scaleY)
+	{
+		Post([=, this] {
+			m_scaleX = scaleX;
+			m_scaleY = scaleY;
+			m_resizeWidth = uint32_t(std::lround(width * scaleX));
+			m_resizeHeight = uint32_t(std::lround(height * scaleY));
+			if (!m_resizeWidth || !m_resizeHeight) { m_resizeWidth = 0; return; }
+			m_camera.width = m_resizeWidth;
+			m_camera.height = m_resizeHeight;
+			m_camera.dpi = scaleX;
+			if (m_renderer) m_renderer->Resize(m_resizeWidth, m_resizeHeight, scaleX, scaleY);
+			m_dirty = m_namesStale = true;
+		});
+	}
+
+	void Engine::SetKey(hstring key)
+	{
+		Post([this, key = std::move(key)] {
+			if (key == m_settings.key) return;
+			m_settings.key = key;
+			m_source = std::make_shared<Source>(key);
+			ClearTiles();
+			if (sourceChanged) sourceChanged(m_source->IsCarto());
+		});
+	}
+
+	void Engine::SetView(Point center, double zoom, double bearing, double pitch)
+	{
+		Post([=, this] {
+			m_motion.on = false;
+			m_speed = {};
+			m_camera.center = center;
+			m_camera.zoom = zoom;
+			m_camera.bearing = bearing;
+			m_camera.pitch = pitch;
+			m_camera.Clamp();
+			m_dirty = m_namesStale = true;
+		});
+	}
+
+	void Engine::Retry()
+	{
+		Post([this] {
+			std::erase_if(m_tiles, [](auto const& e) { return !e.second.ready && !e.second.waiting; });
+			m_dirty = true;
+		});
+	}
+
+	// ---- drawing ----
+
+	void Engine::Frame(double seconds)
+	{
+		auto const start = Clock::now();
+		m_dirty = false;
+		Advance(seconds);
+
+		++m_frame;
+		auto const cover = FindCover(m_camera, Source::MaxZoom, [this](TileId t) {
+			auto const it = m_tiles.find(t.Key());
+			return it != m_tiles.end() && it->second.ready;
+		});
+		std::vector<std::pair<TileId, GpuTile const*>> tiles;
+		for (auto const t : cover.shown)
+		{
+			auto& entry = m_tiles[t.Key()];
+			entry.used = m_frame;
+			tiles.emplace_back(t, &entry.tile);
+		}
+		AskForTiles(cover.wanted);
+		DropOldTiles();
+
+		// Names are chosen again on another thread: a few times a second while the map moves, and once when it rests.
+		if (m_namesStale && !m_placing && ((!Moving() && m_fingers.empty()) || start - m_placedAt > 250ms))
+		{
+			std::vector<NamedTile> named;
+			for (auto const& [id, tile] : tiles) named.push_back({ id, tile->mesh });
+			PlaceNames(std::move(named));
+		}
+
+		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark));
+		double const work = Seconds(Clock::now() - start) * 1000;
+
+		if (start - m_powerChecked > 2s)
+		{
+			m_powerChecked = start;
+			using namespace Windows::System::Power;
+			m_saving = PowerManager::EnergySaverStatus() == EnergySaverStatus::On;
+		}
+		HRESULT const hr = m_renderer->Present(m_saving ? 2 : 1);
+		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+		{
+			ClearTiles();
+			MakeRenderer();
+		}
+		else check_hresult(hr);
+
+		m_work += work;
+		m_worst = std::max(m_worst, work);
+		++m_counted;
+		std::lock_guard const lock(m_sharedLock);
+		m_shared.camera = m_camera;
+		m_shared.workMs = m_work / m_counted;
+		m_shared.worstMs = m_worst;
+		if (m_busy > 0.2) m_shared.fps = (m_counted - 1) / m_busy;
+		m_shared.drawCalls = m_renderer->DrawCalls();
+		m_shared.tiles = tiles.size();
+		m_shared.bytes = m_bytes;
+		m_shared.names = m_nameCount;
+		m_shared.frames = m_frame;
+	}
+
+	void Engine::Advance(double seconds)
+	{
+		if (m_motion.on)
+		{
+			m_motion.t = std::min(1.0, m_motion.t + seconds / 0.3);
+			double const k = 1 - std::pow(1 - m_motion.t, 3);
+			m_camera.zoom = m_motion.zoom0 + (m_motion.zoom1 - m_motion.zoom0) * k;
+			m_camera.bearing = m_motion.bearing0 + (m_motion.bearing1 - m_motion.bearing0) * k;
+			m_camera.Clamp();
+			m_camera.Hold(m_motion.world, m_motion.screen);
+			m_namesStale = true;
+			if (m_motion.t >= 1) m_motion.on = false;
+			m_dirty = true;
+		}
+		else if (Length(m_speed) > 0)
+		{
+			Point const world = m_camera.ToWorld(m_speedAt);
+			m_camera.Hold(world, { m_speedAt.x + m_speed.x * seconds, m_speedAt.y + m_speed.y * seconds });
+			double const keep = std::exp(-seconds * 4);
+			m_speed = { m_speed.x * keep, m_speed.y * keep };
+			if (Length(m_speed) < 12 * m_camera.dpi) m_speed = {};
+			m_namesStale = m_dirty = true;
+		}
+	}
+
+	void Engine::PlaceNames(std::vector<NamedTile> tiles)
+	{
+		m_placing = true;
+		m_namesStale = false;
+		m_placedAt = Clock::now();
+		bool const whole = std::exchange(m_newAtlas, false);
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, camera = m_camera, tiles = std::move(tiles), whole](auto&&) {
+			LabelSet set;
+			std::vector<uint8_t> rows;
+			std::pair<int, int> changed{};
+			try
+			{
+				glyphs->MakeRoom();
+				set = PlaceLabels(camera, tiles, *glyphs);
+				changed = glyphs->TakeChanged();
+				if (whole) changed = { 0, Glyphs::AtlasSize };
+				auto const at = glyphs->Pixels().begin();
+				rows.assign(at + ptrdiff_t(changed.first) * Glyphs::AtlasSize, at + ptrdiff_t(changed.second) * Glyphs::AtlasSize);
+			}
+			catch (...) {} // a map without names is better than none
+			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed]() mutable {
+				self->m_placing = false;
+				self->m_dirty = true;
+				if (!self->m_renderer) return;
+				if (!rows.empty()) self->m_renderer->SetAtlas(rows, changed.first, changed.second);
+				self->m_nameCount = set.names;
+				self->m_renderer->SetLabels(std::move(set));
+			});
+		});
+	}
+
+	// ---- tiles ----
+
+	void Engine::AskForTiles(std::vector<TileId> const& wanted)
+	{
+		for (auto const t : wanted)
+		{
+			if (m_loading >= 4) return;
+			if (m_tiles.contains(t.Key())) continue;
+			m_tiles[t.Key()].waiting = true;
+			++m_loading;
+			Load(t);
+		}
+	}
+
+	void Engine::Load(TileId id)
+	{
+		Source::Fetch(m_source, id, [self = shared_from_this(), id, generation = m_generation](Source::Result result, auto const& data) {
+			auto mesh = std::make_shared<TileMesh>();
+			if (result == Source::Result::Ready)
+			{
+				try { *mesh = BuildTile({ data.data(), data.Length() }); }
+				catch (...) { result = Source::Result::None; }
+			}
+			self->Post([self = self.get(), id, generation, result, mesh] {
+				std::optional<GpuTile> tile;
+				if (self->m_renderer && generation == self->m_generation && (result == Source::Result::Ready || result == Source::Result::None))
+					tile = self->m_renderer->Upload(std::move(*mesh));
+				self->Arrived(generation, id, result, std::move(tile));
+			});
+		});
+	}
+
+	void Engine::Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile)
+	{
+		if (generation != m_generation) return;
+		--m_loading;
+		m_dirty = true;
+		if (result == Source::Result::Changed)
+		{
+			ClearTiles();
+			if (sourceChanged) sourceChanged(m_source->IsCarto());
+			return;
+		}
+		auto& entry = m_tiles[id.Key()];
+		entry.waiting = false;
+		if (tile)
+		{
+			entry.tile = std::move(*tile);
+			entry.ready = true;
+			entry.used = m_frame;
+			m_bytes += entry.tile.bytes;
+			m_namesStale = true;
+			return;
+		}
+		// Asks again after 2, 4 and 8 seconds, then waits for the network to change.
+		if (++entry.attempts > 3) return;
+		entry.waiting = true;
+		using namespace Windows::System::Threading;
+		ThreadPoolTimer::CreateTimer([self = shared_from_this(), generation, id](auto&&) {
+			self->Post([self = self.get(), generation, id] {
+				if (generation != self->m_generation) return;
+				++self->m_loading;
+				self->Load(id);
+			});
+		}, std::chrono::seconds(1 << entry.attempts));
+	}
+
+	void Engine::DropOldTiles()
+	{
+		static auto const limit = size_t(std::clamp<uint64_t>(Windows::System::MemoryManager::AppMemoryUsageLimit() / 8, 12 << 20, 64 << 20));
+		while (m_bytes > limit)
+		{
+			auto oldest = m_tiles.end();
+			for (auto it = m_tiles.begin(); it != m_tiles.end(); ++it)
+				if (it->second.ready && it->second.used + 2 < m_frame && (oldest == m_tiles.end() || it->second.used < oldest->second.used)) oldest = it;
+			if (oldest == m_tiles.end()) return;
+			m_bytes -= oldest->second.tile.bytes;
+			m_tiles.erase(oldest);
+		}
+	}
+
+	void Engine::ClearTiles()
+	{
+		++m_generation;
+		m_loading = 0;
+		m_bytes = 0;
+		m_tiles.clear();
+		m_dirty = m_namesStale = true;
+	}
+
+	// ---- touch ----
+
+	void Engine::Pressed(PointerPoint const& p)
+	{
+		auto const now = Clock::now();
+		Point const at{ p.Position().X * m_scaleX, p.Position().Y * m_scaleY };
+		m_input.SetPointerCapture();
+		m_motion.on = false;
+		m_speed = m_speedAt = {};
+		m_fingers[p.PointerId()] = { at };
+		m_gesture = m_fingers.size() == 1 ? Gesture::Pan : Gesture::None;
+		m_wasTap = m_fingers.size() == 1;
+		m_pressedAt = m_movedAt = now;
+		m_pressedPoint = at;
+		m_turning = false;
+		m_turned = m_spread = m_slid = 0;
+	}
+
+	void Engine::Moved(PointerPoint const& p)
+	{
+		auto const it = m_fingers.find(p.PointerId());
+		if (it == m_fingers.end()) return;
+		auto const now = Clock::now();
+		Point const at{ p.Position().X * m_scaleX, p.Position().Y * m_scaleY }, was = it->second.at;
+		double const slack = 8 * m_camera.dpi;
+		if (at.x == was.x && at.y == was.y) return;
+
+		if (m_fingers.size() == 1)
+		{
+			if (m_wasTap && std::hypot(at.x - m_pressedPoint.x, at.y - m_pressedPoint.y) < slack) return; // not yet a movement
+			m_wasTap = false;
+			it->second.at = at;
+			m_camera.Hold(m_camera.ToWorld(was), at);
+			double const dt = std::max(0.001, Seconds(now - m_movedAt)), k = std::min(1.0, dt / 0.04);
+			m_speedAt = { (at.x - was.x) / dt * k + m_speedAt.x * (1 - k), (at.y - was.y) / dt * k + m_speedAt.y * (1 - k) };
+			m_movedAt = now;
+		}
+		else if (m_fingers.size() == 2)
+		{
+			m_wasTap = false;
+			Point const other = (it == m_fingers.begin() ? std::next(it) : m_fingers.begin())->second.at;
+			it->second.at = at;
+			Point const from{ was.x - other.x, was.y - other.y }, to{ at.x - other.x, at.y - other.y };
+			double const spread = std::log2(std::max(1.0, Length(to)) / std::max(1.0, Length(from)));
+			double const turn = std::remainder(std::atan2(to.y, to.x) - std::atan2(from.y, from.x), 2 * Pi);
+			m_spread += Length(to) - Length(from);
+			m_turned += turn;
+			m_slid += at.y - was.y;
+			if (m_gesture == Gesture::None)
+			{
+				// Two fingers side by side that slide up or down together tilt the map; anything else zooms and turns it.
+				bool const level = std::abs(to.y) < std::abs(to.x);
+				if (std::abs(m_spread) > slack || std::abs(m_turned) > 0.12) m_gesture = Gesture::Pinch;
+				else if (std::abs(m_slid) > slack * 2) m_gesture = level ? Gesture::Tilt : Gesture::Pinch;
+				else return;
+			}
+			if (m_gesture == Gesture::Tilt) m_camera.pitch -= (at.y - was.y) / 2 / m_camera.dpi * 0.006;
+			else
+			{
+				Point const before{ (was.x + other.x) / 2, (was.y + other.y) / 2 }, middle{ (at.x + other.x) / 2, (at.y + other.y) / 2 };
+				Point const world = m_camera.ToWorld(before);
+				m_camera.zoom += spread;
+				m_turning = m_turning || std::abs(m_turned) > 0.15;
+				if (m_turning) m_camera.bearing -= turn;
+				m_camera.Clamp();
+				m_camera.Hold(world, middle);
+			}
+			m_camera.Clamp();
+		}
+		m_dirty = m_namesStale = true;
+	}
+
+	void Engine::Released(uint32_t id)
+	{
+		auto const it = m_fingers.find(id);
+		if (it == m_fingers.end()) return;
+		Point const at = it->second.at;
+		m_fingers.erase(it);
+		auto const now = Clock::now();
+		m_dirty = true;
+		if (!m_fingers.empty())
+		{
+			m_speedAt = {};
+			m_movedAt = now;
+			return;
+		}
+		Point const speed = std::exchange(m_speedAt, {});
+		if (m_wasTap && now - m_pressedAt < 300ms)
+		{
+			if (now - m_tappedAt < 400ms && std::hypot(at.x - m_tappedPoint.x, at.y - m_tappedPoint.y) < 40 * m_camera.dpi)
+			{
+				m_tappedAt = {};
+				ZoomTo(m_camera.zoom + 1, m_camera.bearing, at);
+			}
+			else { m_tappedAt = now; m_tappedPoint = at; }
+		}
+		else if (m_gesture == Gesture::Pan && now - m_movedAt < 60ms && Length(speed) > 80 * m_camera.dpi)
+		{
+			double const k = std::min(1.0, 4000 * m_camera.dpi / Length(speed));
+			m_speed = { speed.x * k, speed.y * k };
+			m_speedAt = at;
+		}
+		else if (m_turning && std::abs(m_camera.bearing) < 0.12) ZoomTo(m_camera.zoom, 0, { m_camera.width / 2, m_camera.height / 2 });
+		m_gesture = Gesture::None;
+	}
+
+	void Engine::Wheel(PointerPoint const& p)
+	{
+		double const from = m_motion.on ? m_motion.zoom1 : m_camera.zoom;
+		ZoomTo(from + p.Properties().MouseWheelDelta() / 240.0, m_camera.bearing, { p.Position().X * m_scaleX, p.Position().Y * m_scaleY });
+	}
+
+	void Engine::ZoomTo(double zoom, double bearing, Point screen)
+	{
+		m_speed = {};
+		m_motion = { true, 0, m_camera.zoom, std::clamp(zoom, Camera::MinZoom, Camera::MaxZoom), m_camera.bearing, bearing, m_camera.ToWorld(screen), screen };
+		m_dirty = true;
+	}
+
+	std::wstring Engine::Diagnostics() const
+	{
+		std::lock_guard const lock(m_sharedLock);
+		auto const& s = m_shared;
+		if (!s.error.empty()) return L"Stopped: " + s.error;
+		wchar_t text[400];
+		swprintf_s(text, L"%ls\n%.0f fps, %.1f ms work, worst %.1f ms\n%u draws, %zu tiles, %zu names\n%.1f MB shapes, %.0f MB app\nzoom %.2f, frame %llu",
+			s.adapter.c_str(), s.fps, s.workMs, s.worstMs, s.drawCalls, s.tiles, s.names, s.bytes / 1048576.0,
+			Windows::System::MemoryManager::AppMemoryUsage() / 1048576.0, s.camera.zoom, static_cast<unsigned long long>(s.frames));
+		return text;
+	}
+}

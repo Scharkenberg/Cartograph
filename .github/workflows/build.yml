@@ -1,0 +1,57 @@
+name: Build
+on:
+  push:
+    paths: ['src/**', 'tests/**', '.github/workflows/build.yml']
+permissions:
+  contents: read
+concurrency: { group: build, cancel-in-progress: true }
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the map core, with memory checks
+        run: |
+          g++ -std=c++20 -Wall -Wextra -O1 -g -fsanitize=address,undefined tests/core_tests.cpp src/Cartograph.Maps/core/*.cpp -o core_tests
+          # Two real tiles: the middle of Dresden, near and far.
+          url=$(curl -sf https://tiles.openfreemap.org/planet | python3 -c 'import json,sys; print(json.load(sys.stdin)["tiles"][0])')
+          for t in 14/8817/5486 9/275/171; do IFS=/ read z x y <<< "$t"; curl -sf --compressed -o "tile$z.pbf" "$(sed "s/{z}/$z/;s/{x}/$x/;s/{y}/$y/" <<< "$url")"; done
+          mkdir pictures && ./core_tests pictures tile14.pbf tile9.pbf
+  package:
+    # This image still has the ARM32 compiler and Windows SDK 19041.
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: ARM, for: phones }
+          - { platform: Win32, for: emulators }
+          - { platform: ARM64, for: windroid }
+    defaults: { run: { shell: pwsh, working-directory: src } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          nuget restore packages.config -PackagesDirectory packages
+          & "$vs\MSBuild\Current\Bin\MSBuild.exe" Cartograph.App\Cartograph.App.vcxproj /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:SolutionDir=$PWD\ /v:m /nologo
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Sign with a throwaway certificate
+        run: |
+          $appx = @(Get-ChildItem . -Recurse -Include *.appx,*.msix | Where-Object FullName -match 'AppPackages' | Where-Object FullName -notmatch 'Dependencies')
+          if ($appx.Count -ne 1) { throw "packages: $($appx.Count)" }
+          "APPX=$($appx[0].FullName)" >> $env:GITHUB_ENV
+          "OUT=$($appx[0].DirectoryName)" >> $env:GITHUB_ENV
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Cartograph' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}'
+          Export-Certificate -Cert $cert -FilePath "$($appx[0].DirectoryName)\Cartograph.cer" | Out-Null
+          & "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.19041.0\x64\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $appx[0].FullName
+          if ($LASTEXITCODE) { exit 1 }
+          "$($appx[0].Name) $($appx[0].Length) bytes"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'cartograph-${{ matrix.for }}', path: 'src/**/AppPackages/**' }
+      - name: Run it here
+        if: matrix.platform == 'Win32'
+        timeout-minutes: 6
+        run: ..\tests\run-app.ps1 -Package $env:APPX -Folder $env:OUT

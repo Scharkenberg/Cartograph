@@ -1,0 +1,321 @@
+// Tests of the map core, for any compiler: a tile made here is read, turned into shapes, and drawn in software with the
+// same arithmetic as the shaders. With a path as argument the pictures are written there.
+#include "../src/Cartograph.Maps/core/Cover.h"
+#include "../src/Cartograph.Maps/core/Labels.h"
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <random>
+
+using namespace carto;
+
+#define CHECK(x) do { if (!(x)) { std::cerr << __FILE__ << ":" << __LINE__ << " failed: " #x "\n"; std::exit(1); } } while (0)
+
+// ---- writing tiles ----
+using Bytes = std::vector<uint8_t>;
+void Num(Bytes& b, uint64_t v) { while (v > 127) { b.push_back(uint8_t(v | 128)); v >>= 7; } b.push_back(uint8_t(v)); }
+void Field(Bytes& b, int f, Bytes const& v) { Num(b, uint64_t(f) << 3 | 2); Num(b, v.size()); b.insert(b.end(), v.begin(), v.end()); }
+void Field(Bytes& b, int f, std::string const& v) { Field(b, f, Bytes(v.begin(), v.end())); }
+uint64_t Zig(int v) { return uint64_t(uint32_t(v << 1) ^ uint32_t(v >> 31)); }
+using Path = std::vector<std::array<int, 2>>;
+
+struct Layer
+{
+	Bytes features;
+	std::vector<std::string> keys, values;
+	static size_t Index(std::vector<std::string>& list, std::string const& v)
+	{
+		auto it = std::find(list.begin(), list.end(), v);
+		return it == list.end() ? (list.push_back(v), list.size() - 1) : size_t(it - list.begin());
+	}
+	void Add(int type, std::vector<Path> const& parts, std::vector<std::pair<std::string, std::string>> const& tags)
+	{
+		Bytes f, t, g;
+		for (auto const& [k, v] : tags) { Num(t, Index(keys, k)); Num(t, Index(values, v)); }
+		int x = 0, y = 0;
+		auto const to = [&](auto const& p) { Num(g, Zig(p[0] - x)); Num(g, Zig(p[1] - y)); x = p[0]; y = p[1]; };
+		for (auto const& p : parts)
+		{
+			Num(g, 1 | 1 << 3);
+			to(p[0]);
+			if (p.size() > 1) { Num(g, 2 | (p.size() - 1) << 3); for (size_t i = 1; i < p.size(); ++i) to(p[i]); }
+			if (type == 3) Num(g, 7 | 1 << 3);
+		}
+		Field(f, 2, t); Num(f, 3 << 3); Num(f, uint64_t(type)); Field(f, 4, g);
+		Field(features, 2, f);
+	}
+	void Write(Bytes& tile, std::string const& name)
+	{
+		Bytes b;
+		Field(b, 1, name);
+		b.insert(b.end(), features.begin(), features.end());
+		for (auto const& k : keys) Field(b, 3, k);
+		for (auto const& v : values) { Bytes s; Field(s, 1, v); Field(b, 4, s); }
+		Num(b, 5 << 3); Num(b, 4096);
+		Field(tile, 3, b);
+	}
+};
+
+Path Rect(int x0, int y0, int x1, int y1, bool hole = false)
+{
+	Path p{ { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } };
+	if (hole) std::reverse(p.begin(), p.end());
+	return p;
+}
+
+Bytes City()
+{
+	Bytes tile;
+	Layer water, green, building, road, name, place;
+	Path bank{ { -80, 2300 }, { 900, 2100 }, { 1800, 2500 }, { 2900, 2450 }, { 4200, 2000 }, { 4200, 2400 }, { 2900, 2850 }, { 1800, 2900 }, { 900, 2500 }, { -80, 2700 } };
+	water.Add(3, { bank, Rect(2000, 2600, 2400, 2750, true) }, { { "class", "river" } });
+	green.Add(3, { Rect(300, 300, 1100, 1000) }, { { "class", "grass" } });
+	for (int y = 100; y < 4000; y += 220) for (int x = 1300; x < 4000; x += 220)
+		if (y < 1700 || y > 3100) building.Add(3, { Rect(x, y, x + 120, y + 140), Rect(x + 40, y + 40, x + 80, y + 90, true) }, {});
+	for (int i = 0; i < 8; ++i)
+	{
+		Path const way{ { -80, 60 + i * 560 }, { 2000, 80 + i * 560 }, { 4180, 40 + i * 560 } };
+		road.Add(2, { way }, { { "class", "minor" } });
+		name.Add(2, { way }, { { "class", "minor" }, { "name", "Street " + std::to_string(i) } });
+	}
+	Path const main{ { 600, -80 }, { 700, 1500 }, { 1500, 2400 }, { 1500, 4180 } };
+	road.Add(2, { main, { { 700, 1500 }, { 4180, 1400 } } }, { { "class", "primary" } });
+	road.Add(2, { { { 3600, -80 }, { 3600, 2000 }, { 2600, 2100 }, { 3600, 2300 }, { 3600, 4180 } } }, { { "class", "motorway" } });
+	name.Add(2, { main }, { { "class", "primary" }, { "name", "Main Street" } });
+	place.Add(1, { { { 2048, 2048 } } }, { { "class", "city" }, { "name", "Testville" } });
+	place.Add(1, { { { 4096, 10 } } }, { { "class", "town" }, { "name", "Elsewhere" } });
+	water.Write(tile, "water"); building.Write(tile, "building"); green.Write(tile, "landcover");
+	road.Write(tile, "transportation"); name.Write(tile, "transportation_name"); place.Write(tile, "place");
+	return tile;
+}
+
+// ---- drawing ----
+struct Picture
+{
+	int w, h;
+	std::vector<Color> px;
+	Picture(int w, int h, Color c) : w(w), h(h), px(size_t(w * h), c) {}
+
+	struct Corner { double x, y, w, u, v; };
+	template <class F> void Triangle(Corner a, Corner b, Corner c, F const& shade)
+	{
+		if (a.w <= 0 || b.w <= 0 || c.w <= 0) return;
+		for (auto* p : { &a, &b, &c }) { p->x = (p->x / p->w + 1) * w / 2; p->y = (1 - p->y / p->w) * h / 2; }
+		double const area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+		if (std::abs(area) < 1e-9) return;
+		auto const weights = [&](double x, double y) {
+			double const k = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / area, l = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / area;
+			return std::array<double, 3>{ 1 - k - l, k, l };
+		};
+		auto const uv = [&](double x, double y) {
+			auto const k = weights(x, y);
+			double const q = k[0] / a.w + k[1] / b.w + k[2] / c.w;
+			return Point{ (k[0] * a.u / a.w + k[1] * b.u / b.w + k[2] * c.u / c.w) / q, (k[0] * a.v / a.w + k[1] * b.v / b.w + k[2] * c.v / c.w) / q };
+		};
+		int const x0 = int(std::max(0.0, std::min({ a.x, b.x, c.x }))), x1 = int(std::min(w - 1.0, std::max({ a.x, b.x, c.x })));
+		int const y0 = int(std::max(0.0, std::min({ a.y, b.y, c.y }))), y1 = int(std::min(h - 1.0, std::max({ a.y, b.y, c.y })));
+		for (int y = y0; y <= y1; ++y) for (int x = x0; x <= x1; ++x)
+		{
+			auto const k = weights(x + 0.5, y + 0.5);
+			if (k[0] < 0 || k[1] < 0 || k[2] < 0) continue;
+			Color const s = shade(uv, x + 0.5, y + 0.5);
+			Color& d = px[size_t(y * w + x)];
+			d = { d.r + (s.r - d.r) * s.a, d.g + (s.g - d.g) * s.a, d.b + (s.b - d.b) * s.a, 1 };
+		}
+	}
+	void Save(std::string const& path) const
+	{
+		std::ofstream f(path, std::ios::binary);
+		f << "P6\n" << w << " " << h << "\n255\n";
+		for (auto const& c : px) for (float const v : { c.r, c.g, c.b }) f.put(char(uint8_t(v * 255 + 0.5f)));
+	}
+};
+
+struct Boxes : Shaper
+{
+	std::unordered_map<std::string, Shape> shapes;
+	Shape const& Get(std::string const& text, bool, bool) override
+	{
+		auto& s = shapes[text];
+		if (s.glyphs.empty())
+		{
+			s.width = 0.55f * text.size(); s.height = 1.2f;
+			for (size_t i = 0; i < text.size(); ++i) s.glyphs.push_back({ 0.55f * i - s.width / 2, -0.35f, 0.45f, 0.7f, 0, 0, 1, 1 });
+		}
+		return s;
+	}
+};
+
+Picture Draw(Camera const& cam, std::vector<NamedTile> const& tiles, bool dark, LabelSet const& labels)
+{
+	Theme const& theme = GetTheme(dark);
+	Picture pic(int(cam.width), int(cam.height), theme.land);
+	auto const corner = [](Mat3 const& m, double x, double y, double u, double v) {
+		return Picture::Corner{ m.m[0] * x + m.m[1] * y + m.m[2], m.m[3] * x + m.m[4] * y + m.m[5], m.m[6] * x + m.m[7] * y + m.m[8], u, v };
+	};
+	auto const pass = [&](Line line, Color color, double width) {
+		for (auto const& t : tiles)
+		{
+			Mat3 const m = cam.TileToClip(t.id.z, t.id.x, t.id.y);
+			double const half = width * cam.dpi / 2 * 4096 * std::exp2(t.id.z) / cam.Scale();
+			for (auto const& b : t.mesh->batches)
+			{
+				if (b.line != line) continue;
+				for (uint32_t i = 0; i < b.indexCount; i += 3)
+				{
+					Picture::Corner c[3];
+					Vertex const* v{};
+					for (int k = 0; k < 3; ++k)
+					{
+						v = &t.mesh->vertices[b.baseVertex + t.mesh->indices[b.firstIndex + i + k]];
+						auto const un = [](uint8_t q) { return (q - 128) / 63.0; };
+						c[k] = line == Line::None ? corner(m, v->x, v->y, 0, 0) : corner(m, v->x + un(v->a) * half, v->y + un(v->b) * half, un(v->c), un(v->d));
+					}
+					if (line == Line::None) { Color const f = theme.fills[v->a]; pic.Triangle(c[0], c[1], c[2], [&](auto const&, double, double) { return f; }); }
+					else pic.Triangle(c[0], c[1], c[2], [&](auto const& uv, double x, double y) {
+						auto const d = [&](double px, double py) { Point const p = uv(px, py); return std::hypot(p.x, p.y); };
+						double const at = d(x, y), step = std::abs(d(x + 1, y) - at) + std::abs(d(x, y + 1) - at);
+						Color s = color;
+						s.a = float(std::clamp((1 - at) / std::max(step, 1e-6), 0.0, 1.0));
+						return s;
+					});
+				}
+			}
+		}
+	};
+	pass(Line::None, {}, 0);
+	LinePasses passes;
+	for (size_t i = 0, n = GetLinePasses(theme, cam.zoom, passes); i < n; ++i) pass(passes[i].line, passes[i].color, passes[i].width);
+
+	Mat3 m = cam.PlaneToClip();
+	double const k = std::exp2(cam.zoom - labels.zoom), turn = cam.bearing - labels.bearing;
+	for (size_t i = 0; i + 3 < labels.vertices.size(); i += 4)
+	{
+		Picture::Corner c[4];
+		for (int q = 0; q < 4; ++q)
+		{
+			auto const& v = labels.vertices[i + q];
+			double const cs = v.turns ? std::cos(turn) : 1, sn = v.turns ? -std::sin(turn) : 0;
+			c[q] = corner(m, v.ax * k + (labels.center.x - cam.center.x) * cam.Scale(), v.ay * k + (labels.center.y - cam.center.y) * cam.Scale(), 0, 0);
+			c[q].x += (v.ox * cs - v.oy * sn) * 2 / cam.width * c[q].w;
+			c[q].y -= (v.ox * sn + v.oy * cs) * 2 / cam.height * c[q].w;
+		}
+		Color const color = theme.text;
+		auto const ink = [&](auto const&, double, double) { return color; };
+		pic.Triangle(c[0], c[1], c[2], ink);
+		pic.Triangle(c[2], c[1], c[3], ink);
+	}
+	return pic;
+}
+
+double FillArea(TileMesh const& m, Fill fill)
+{
+	double a = 0;
+	for (auto const& b : m.batches) if (b.line == Line::None) for (uint32_t i = 0; i < b.indexCount; i += 3)
+	{
+		Vertex const* v[3];
+		for (int k = 0; k < 3; ++k) v[k] = &m.vertices[b.baseVertex + m.indices[b.firstIndex + i + k]];
+		if (v[0]->a == uint8_t(fill)) a += std::abs(double(v[1]->x - v[0]->x) * (v[2]->y - v[0]->y) - double(v[2]->x - v[0]->x) * (v[1]->y - v[0]->y)) / 2;
+	}
+	return a;
+}
+
+int main(int argc, char** argv)
+{
+	std::string const out = argc > 1 ? argv[1] : "";
+
+	// The camera's two directions agree, also turned and tilted, and holding a point keeps it in place.
+	Camera cam;
+	cam.width = 480; cam.height = 800; cam.dpi = 1.25; cam.zoom = 14.6; cam.bearing = 0.7; cam.pitch = 0.9;
+	cam.center = FromLatLon(51.05, 13.74);
+	CHECK(std::abs(cam.center.x - 0.538167) < 1e-5 && std::abs(cam.center.y - 0.3349) < 1e-3);
+	for (Point const s : { Point{ 0, 0 }, Point{ 479, 3 }, Point{ 240, 400 }, Point{ 100, 790 } })
+	{
+		Point const back = cam.ToScreen(cam.ToWorld(s));
+		CHECK(std::hypot(back.x - s.x, back.y - s.y) < 1e-4);
+	}
+	{
+		Point const held = cam.ToWorld({ 100, 600 });
+		Camera moved = cam;
+		moved.zoom += 1.3; moved.bearing -= 0.4;
+		for (int i = 0; i < 3; ++i) moved.Hold(held, { 100, 600 });
+		Point const s = moved.ToScreen(held);
+		CHECK(std::hypot(s.x - 100, s.y - 600) < 0.01);
+		// The matrix for the GPU says the same as ToScreen.
+		Mat3 const m = cam.TileToClip(0, 0, 0);
+		double const x = held.x * 4096, y = held.y * 4096, w = m.m[6] * x + m.m[7] * y + m.m[8];
+		CHECK(std::abs(((m.m[0] * x + m.m[1] * y + m.m[2]) / w + 1) * 240 - 100) < 0.01);
+		CHECK(std::abs((1 - (m.m[3] * x + m.m[4] * y + m.m[5]) / w) * 400 - 600) < 0.01);
+	}
+
+	// The tiles shown fill the view once, whatever is ready.
+	std::mt19937 random(7);
+	for (int round = 0; round < 300; ++round)
+	{
+		auto const pick = [&](double a, double b) { return std::uniform_real_distribution<>(a, b)(random); };
+		Camera c = cam;
+		c.zoom = pick(3, 19); c.bearing = pick(-3, 3); c.pitch = pick(0, Camera::MaxPitch);
+		auto const all = FindCover(c, 14, [](TileId) { return true; });
+		CHECK(all.wanted.size() == all.shown.size() && !all.wanted.empty() && all.wanted.size() < 60);
+		auto const some = FindCover(c, 14, [&](TileId t) { return t.z == 0 || (t.Key() * 2654435761u >> 7) % 3 == 0; });
+		for (auto const* cover : { &all, &some }) for (int i = 0; i < 40; ++i)
+		{
+			Point const p = c.ToWorld({ pick(1, 479), pick(1, 799) });
+			int hits = 0;
+			for (auto const t : cover->shown) { double const n = std::exp2(t.z); hits += int(p.x * n) == t.x && int(p.y * n) == t.y; }
+			CHECK(hits == 1);
+		}
+	}
+
+	// Shapes: areas survive cutting and triangulation, and every index is valid.
+	Bytes const data = City();
+	auto const mesh = std::make_shared<TileMesh>(BuildTile(data));
+	CHECK(FillArea(*mesh, Fill::Green) == 800 * 700);
+	int buildings = 0;
+	for (int y = 100; y < 4000; y += 220) for (int x = 1300; x < 4000; x += 220) buildings += y < 1700 || y > 3100;
+	CHECK(FillArea(*mesh, Fill::Building) == buildings * (120 * 140 - 40 * 50));
+	for (auto const& b : mesh->batches) for (uint32_t i = 0; i < b.indexCount; ++i) CHECK(b.baseVertex + mesh->indices[b.firstIndex + i] < mesh->vertices.size());
+	for (auto const& v : mesh->vertices) CHECK(v.x >= -64 && v.x <= 4160 && v.y >= -64 && v.y <= 4160);
+	CHECK(std::count_if(mesh->names.begin(), mesh->names.end(), [](auto const& n) { return n.kind == Text::Town; }) == 0);
+
+	// Damaged data is refused, never read past its end.
+	for (int round = 0; round < 4000; ++round)
+	{
+		Bytes bad = data;
+		if (round & 1) bad.resize(random() % bad.size());
+		for (int i = 0; i < 4 && !bad.empty(); ++i) bad[random() % bad.size()] = uint8_t(random());
+		try { BuildTile(bad); } catch (std::runtime_error const&) {}
+	}
+
+	// Names stay apart and read from left to right, whichever way the map is turned.
+	Boxes shaper;
+	TileId const id{ 14, 8817, 5486 };
+	std::vector<NamedTile> const tiles{ { id, mesh }, { { 14, id.x + 1, id.y }, mesh }, { { 14, id.x, id.y + 1 }, mesh }, { { 14, id.x + 1, id.y + 1 }, mesh } };
+	cam.center = { (id.x + 0.9) / 16384.0, (id.y + 0.7) / 16384.0 };
+	for (int i = 0; i < 24; ++i)
+	{
+		cam.bearing = i * Pi / 12; cam.pitch = i % 3 * 0.5; cam.zoom = 14.6;
+		LabelSet const set = PlaceLabels(cam, tiles, shaper);
+		CHECK(set.names >= 3);
+		for (size_t v = 0; v < set.vertices.size(); v += 4) 
+		{
+			// Within a bent name a letter may lean past upright a little, as far as names may bend.
+			double const dx = set.vertices[v + 1].ox - set.vertices[v].ox, dy = set.vertices[v + 1].oy - set.vertices[v].oy;
+			CHECK(dx > -0.62 * std::hypot(dx, dy));
+		}
+		if (!out.empty() && (i == 0 || i == 1 || i == 14)) Draw(cam, tiles, i != 1, set).Save(out + "/view" + std::to_string(i) + ".ppm");
+	}
+
+	// Real tiles, when given.
+	for (int i = 2; i < argc; ++i)
+	{
+		std::ifstream f(argv[i], std::ios::binary);
+		Bytes const real{ std::istreambuf_iterator<char>(f), {} };
+		TileMesh const m = BuildTile(real);
+		std::cout << argv[i] << ": " << real.size() << " bytes, " << m.vertices.size() << " vertices, " << m.indices.size() / 3 << " triangles, " << m.batches.size() << " batches, " << m.names.size() << " names\n";
+		CHECK(!m.vertices.empty() && !m.names.empty());
+	}
+	std::cout << "all passed\n";
+}

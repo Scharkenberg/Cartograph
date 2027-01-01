@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{3b7f2f0a-6c1e-4b52-9a77-51f0c7c1d201}</ProjectGuid>
+    <RootNamespace>Cartograph.Maps</RootNamespace>
+    <ProjectName>Cartograph.Maps</ProjectName>
+  </PropertyGroup>
+  <Import Project="..\Cartograph.props" />
+  <Import Project="$(CppWinRT).props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration"><ConfigurationType>DynamicLibrary</ConfigurationType></PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(IntDir)shaders;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_WINRT_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link><ModuleDefinitionFile>Cartograph.Maps.def</ModuleDefinitionFile></Link>
+    <FxCompile>
+      <ShaderModel>4.0_level_9_3</ShaderModel>
+      <VariableName>g_%(Filename)</VariableName>
+      <HeaderFileOutput>$(IntDir)shaders\%(Filename).h</HeaderFileOutput>
+      <ObjectFileOutput></ObjectFileOutput>
+    </FxCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="*.h;core\*.h" />
+    <ClCompile Include="*.cpp;core\*.cpp" />
+    <ClCompile Include="$(GeneratedFilesDir)module.g.cpp" />
+    <Midl Include="MapView.idl" />
+    <None Include="Cartograph.Maps.def;shaders\Map.hlsli" />
+    <FxCompile Include="shaders\*VS.hlsl"><ShaderType>Vertex</ShaderType></FxCompile>
+    <FxCompile Include="shaders\*PS.hlsl"><ShaderType>Pixel</ShaderType></FxCompile>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="$(CppWinRT).targets" />
+</Project>
