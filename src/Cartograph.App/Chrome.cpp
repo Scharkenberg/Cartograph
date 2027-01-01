@@ -82,11 +82,14 @@ namespace
 		return text;
 	}
 
-	std::wstring Duration(double seconds)
+	std::wstring TimeText(double seconds)
 	{
 		int const minutes = std::max(1, int(seconds / 60 + 0.5));
 		return minutes < 60 ? std::to_wstring(minutes) + L" min" : std::to_wstring(minutes / 60) + L" h " + std::to_wstring(minutes % 60) + L" min";
 	}
+
+	constexpr double Detours[]{ 500, 1000, 2000, 5000, 10000, 20000, 50000 }; // meters, for the steps of the slider
+	std::wstring DetourText(double step) { return (step < 1 ? std::wstring(L"500 m") : std::to_wstring(int(Detours[size_t(step)] / 1000)) + L" km") + L" detour at most"; }
 
 	// What to do, and how far the arrow for it is turned from straight on.
 	std::pair<std::wstring, double> Turn(Cartograph::Maps::RouteStep const& s)
@@ -104,6 +107,7 @@ namespace
 		case RouteTurn::Back: return { L"Turn back", 180 };
 		case RouteTurn::Roundabout: return { s.Exit > 0 ? L"Roundabout, exit " + std::to_wstring(s.Exit) : L"Roundabout", 0 };
 		case RouteTurn::Ferry: return { L"Ferry", 0 };
+		case RouteTurn::Stop: return { L"Stop", 0 };
 		case RouteTurn::Arrive: return { L"Arrive", 0 };
 		default: return { L"Straight on", 0 };
 		}
@@ -235,7 +239,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"SearchOpen").Click([this](auto&&, auto&&) { Search(L""); });
 	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); });
 	m_typing.Interval(std::chrono::milliseconds(150));
-	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
+	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Along) { FindAlong(); return; } FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
 	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Search) m_typing.Start(); });
 	Find<TextBox>(L"Query").KeyDown([this](auto&&, KeyRoutedEventArgs const& e) {
 		if (e.Key() == Windows::System::VirtualKey::Enter && PickFirst()) e.Handled(true);
@@ -255,13 +259,18 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_map.SpotTapped([this](auto&&, Spot const& s) {
 		if (m_bar == Bar::Measure) Measure(s.Latitude, s.Longitude);
 		else if (m_bar == Bar::Area) return;
+		else if (m_bar == Bar::Along)
+		{
+			auto const it = std::find_if(m_found.begin(), m_found.end(), [&](auto const& f) { return Same(f.Spot.Latitude, s.Latitude) && Same(f.Spot.Longitude, s.Longitude); });
+			if (it != m_found.end()) AddVia(Cartograph::Maps::AlongSpot(*it));
+		}
 		else if (m_bar == Bar::Route) { if (!m_from && !m_here) { m_from = s; FindRoute(); } }
 		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
 		else if (m_spot) Deselect();
 	});
 	m_map.SpotHeld([this](auto&&, Spot s) {
 		if (m_bar == Bar::Measure) { Measure(s.Latitude, s.Longitude); return; }
-		if (m_bar == Bar::Area || m_bar == Bar::Route) return;
+		if (m_bar == Bar::Area || m_bar == Bar::Route || m_bar == Bar::Along) return;
 		crashlog::Write(L"app: a pin dropped");
 		Select(s, false);
 	});
@@ -312,6 +321,20 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"RouteFrom").Click([this](auto&&, auto&&) { FindWhere(Pick::From); });
 	Find<Button>(L"RouteTo").Click([this](auto&&, auto&&) { FindWhere(Pick::To); });
 	Find<Button>(L"RouteAdd").Click([this](auto&&, auto&&) { FindWhere(Pick::Via); });
+	Find<Button>(L"RouteAlong").Click([this](auto&&, auto&&) { SearchAlong(m_along); });
+	Find<Button>(L"AlongClose").Click([this](auto&&, auto&&) { Back(); });
+	Find<TextBox>(L"AlongQuery").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Along) m_typing.Start(); });
+	for (auto const& [name, kind] : { std::pair{ L"AlongFood", Highlight::Food }, { L"AlongFuel", Highlight::Fuel }, { L"AlongStops", Highlight::Stops }, { L"AlongToilets", Highlight::Toilets } })
+		Find<Primitives::ToggleButton>(name).Click([this, kind = kind](auto&&, auto&&) { m_along = m_along == kind ? Highlight::None : kind; FindAlong(); });
+	auto const detour = Find<Slider>(L"Detour");
+	detour.Value(std::clamp(unbox_value_or<int32_t>(Settings().TryLookup(L"detour"), 2), 0, 6));
+	detour.ValueChanged([this](auto&&, Primitives::RangeBaseValueChangedEventArgs const& e) {
+		Settings().Insert(L"detour", box_value(static_cast<int32_t>(e.NewValue())));
+		SetText(Find<TextBlock>(L"DetourText"), DetourText(e.NewValue()));
+		m_typing.Stop();
+		if (m_bar == Bar::Along) m_typing.Start(); // once the finger rests
+	});
+	SetText(Find<TextBlock>(L"DetourText"), DetourText(detour.Value()));
 	Find<Button>(L"RouteSwap").Click([this](auto&&, auto&&) {
 		if (!m_spot || (!m_from && !m_here)) return;
 		auto const start = m_from ? *m_from : Spot{ L"My location", L"", m_here->first, m_here->second };
@@ -422,7 +445,7 @@ void Chrome::Arrange()
 	// On a phone the search takes the whole screen, and the keyboard needs half of it.
 	bool const whole = !m_wide && m_bar == Bar::Search;
 	// A place leaves the middle of the map free, where its pin is.
-	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route) ? std::max(height * (m_bar == Bar::Route ? 0.55 : 0.46), 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
+	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.55), 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
 	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
 	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
 	m_sheet.Width(m_wide ? std::min(340.0, width * 0.56) : std::nan(""));
@@ -480,7 +503,7 @@ void Chrome::Write()
 		SetText(Find<TextBlock>(L"Measured"), Length(meters));
 	}
 	else if (m_bar == Bar::Area) WriteArea();
-	else if (m_bar == Bar::Route) {} // written when it changes
+	else if (m_bar == Bar::Route || m_bar == Bar::Along) {} // written when they change
 	else if (m_spot) WriteSpot();
 
 	// The longest round distance that fits into 76 DIPs.
@@ -561,7 +584,7 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	using Windows::System::VirtualKey;
 	// Not while a dialog or the log is in front.
 	if (Window::Current().Content() != m_root || VisualTreeHelper::GetOpenPopups(Window::Current()).Size()) return;
-	bool const typing = Find<TextBox>(L"Query").FocusState() != FocusState::Unfocused;
+	bool const typing = Find<TextBox>(L"Query").FocusState() != FocusState::Unfocused || Find<TextBox>(L"AlongQuery").FocusState() != FocusState::Unfocused;
 	if (typing && e.VirtualKey() != VirtualKey::Escape) return;
 	if (Find(L"Settings").Visibility() == Visibility::Visible && e.VirtualKey() != VirtualKey::Escape) return;
 	switch (e.VirtualKey())
@@ -579,6 +602,7 @@ bool Chrome::Back()
 {
 	if (Find(L"Settings").Visibility() == Visibility::Visible) ShowSettings(false);
 	else if (m_bar == Bar::Search) EndSearch();
+	else if (m_bar == Bar::Along) { ++m_alongs; ShowBar(Bar::Route); }
 	else if (m_bar == Bar::Route) EndRoute();
 	else if (m_bar == Bar::Area) { ShowBar(Bar::Home); ShowSettings(true); }
 	else if (m_bar == Bar::Measure || m_spot) Deselect();
@@ -591,6 +615,7 @@ bool Chrome::Back()
 
 void Chrome::ShowBar(Bar bar)
 {
+	if (m_bar == Bar::Along && bar != Bar::Along) m_map.ShowDots({});
 	m_bar = bar;
 	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
 	show(L"HomeBar", bar == Bar::Home);
@@ -599,6 +624,7 @@ void Chrome::ShowBar(Bar bar)
 	show(L"MeasureBar", bar == Bar::Measure);
 	show(L"AreaBar", bar == Bar::Area);
 	show(L"RouteBar", bar == Bar::Route);
+	show(L"AlongBar", bar == Bar::Along);
 	show(L"Frame", bar == Bar::Area);
 	show(L"Scale", bar != Bar::Area); // the frame lies there
 	Arrange();
@@ -723,7 +749,7 @@ void Chrome::Select(Spot const& spot, bool go)
 		FindRoute();
 		return;
 	}
-	if (m_bar == Bar::Route) EndRoute(); // a link from another app
+	if (m_bar == Bar::Route || m_bar == Bar::Along) EndRoute(); // a link from another app
 	ShowSettings(false);
 	m_spot = spot;
 	m_details = {};
@@ -906,8 +932,7 @@ fire_and_forget Chrome::FindRoute()
 	m_route = nullptr;
 	m_map.ShowRoute(nullptr);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
-	if (m_from) m_map.ShowLine({ m_from->Latitude, m_from->Longitude }); // a dot where it starts
-	else m_map.ShowLine({});
+	m_map.ShowLine({});
 	ListSteps();
 	if (!m_from && !m_here)
 	{
@@ -934,7 +959,7 @@ fire_and_forget Chrome::FindRoute()
 	}
 	m_route = route;
 	m_map.ShowRoute(route);
-	time.Text(::Duration(route.Seconds())); // not the Duration of XAML
+	time.Text(TimeText(route.Seconds()));
 	auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(route.Seconds()));
 	about.Text(Length(route.Meters()) + L", there at " + std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)));
 	ListSteps();
@@ -954,7 +979,7 @@ void Chrome::ListSteps()
 		auto const [words, angle] = Turn(s);
 		TextBlock sign, text, length;
 		sign.Style(StyleOf(m_root, L"Glyph"));
-		sign.Text(s.Turn == RouteTurn::Arrive ? L"\uE707" : s.Turn == RouteTurn::Roundabout ? L"\uE72C" : L"\uE74A");
+		sign.Text(s.Turn == RouteTurn::Arrive || s.Turn == RouteTurn::Stop ? L"\uE707" : s.Turn == RouteTurn::Roundabout ? L"\uE72C" : L"\uE74A");
 		sign.HorizontalAlignment(HorizontalAlignment::Left);
 		RotateTransform turned;
 		turned.Angle(angle);
@@ -981,6 +1006,76 @@ void Chrome::ListSteps()
 		row.Click([this, s](auto&&, auto&&) { Show(s.Latitude, s.Longitude, s.Latitude, s.Longitude); });
 		list.Children().Append(row);
 	}
+}
+
+void Chrome::SearchAlong(Cartograph::Maps::Highlight kind)
+{
+	if (!m_route) return;
+	m_along = kind;
+	ShowBar(Bar::Along);
+	FindAlong();
+}
+
+fire_and_forget Chrome::FindAlong()
+{
+	using Cartograph::Maps::Highlight;
+	int const mine = ++m_alongs;
+	for (auto const& [name, kind] : { std::pair{ L"AlongFood", Highlight::Food }, { L"AlongFuel", Highlight::Fuel }, { L"AlongStops", Highlight::Stops }, { L"AlongToilets", Highlight::Toilets } })
+		Find<Primitives::ToggleButton>(name).IsChecked(kind == m_along);
+	auto const list = Find<StackPanel>(L"AlongResults");
+	list.Children().Clear();
+	auto const say = [&](wchar_t const* words) {
+		TextBlock block;
+		block.Text(words);
+		block.TextWrapping(TextWrapping::Wrap);
+		block.FontSize(14);
+		block.Opacity(0.7);
+		block.Margin({ 16, 8, 16, 12 });
+		list.Children().Append(block);
+	};
+	auto const text = Find<TextBox>(L"AlongQuery").Text();
+	if (!m_route || (text.empty() && m_along == Highlight::None)) { say(L"Choose a kind or type a name."); co_return; }
+	say(L"Searching");
+	auto const step = static_cast<size_t>(Find<Slider>(L"Detour").Value());
+	Windows::Foundation::Collections::IVectorView<Cartograph::Maps::AlongSpot> found{ nullptr };
+	try { found = co_await m_map.FindAlongAsync(m_route, text, m_along, Detours[step]); }
+	catch (hresult_error const&) {} // already in the log
+	if (mine != m_alongs || m_bar != Bar::Along) co_return;
+	list.Children().Clear();
+	m_found.clear();
+	std::vector<Spot> dots;
+	if (found) for (auto const& f : found) { m_found.push_back(f); if (dots.size() < 300) dots.push_back(f.Spot); }
+	m_map.ShowDots(dots);
+	if (m_found.empty()) { say(L"Nothing found. Allow a longer detour, or search for something else."); co_return; }
+	for (auto const& f : m_found)
+	{
+		TextBlock name, about;
+		name.Text(NameOf(f.Spot));
+		name.FontSize(15);
+		name.TextTrimming(TextTrimming::CharacterEllipsis);
+		std::wstring line = L"After " + Length(f.MetersFromStart);
+		line += f.DetourMeters < 50 ? L", on the way" : L", " + Length(f.DetourMeters) + L" and " + TimeText(f.DetourSeconds) + L" more";
+		about.Text(line);
+		about.FontSize(13);
+		about.Opacity(0.7);
+		about.TextTrimming(TextTrimming::CharacterEllipsis);
+		StackPanel both;
+		both.Children().Append(name);
+		both.Children().Append(about);
+		Button row;
+		row.Style(StyleOf(m_root, L"Row"));
+		row.Content(both);
+		row.Click([this, f](auto&&, auto&&) { AddVia(f); });
+		list.Children().Append(row);
+	}
+}
+
+void Chrome::AddVia(Cartograph::Maps::AlongSpot const& found)
+{
+	m_vias.insert(m_vias.begin() + std::min<size_t>(found.Leg, m_vias.size()), found.Spot);
+	++m_alongs;
+	ShowBar(Bar::Route);
+	FindRoute();
 }
 
 void Chrome::Show(double south, double west, double north, double east)

@@ -224,8 +224,34 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <TextBlock x:Name="RouteAbout" FontSize="14" Foreground="{ThemeResource Soft}" TextWrapping="Wrap" Margin="16,2,16,10"/>
           <Button x:Name="RouteAdd" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/><TextBlock Text="Add a stop" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
+          <Button x:Name="RouteAlong" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
+            <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/><TextBlock Text="Search along the way" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
           <StackPanel x:Name="RouteSteps"/>
       </StackPanel></ScrollViewer>
+
+      <Grid x:Name="AlongBar" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+        <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button x:Name="AlongClose" Style="{StaticResource Tool}" AutomationProperties.Name="Back"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72B;"/></Button>
+          <TextBox x:Name="AlongQuery" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Name or kind along the way" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
+        </Grid>
+        <StackPanel Grid.Row="1">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <ToggleButton x:Name="AlongFood" Style="{StaticResource Filter}" Content="Food"/>
+            <ToggleButton x:Name="AlongFuel" Grid.Column="1" Style="{StaticResource Filter}" Content="Fuel"/>
+            <ToggleButton x:Name="AlongStops" Grid.Column="2" Style="{StaticResource Filter}" Content="Stops"/>
+            <ToggleButton x:Name="AlongToilets" Grid.Column="3" Style="{StaticResource Filter}" Content="Toilets"/>
+          </Grid>
+          <Grid Margin="16,4,16,0">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="130"/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <TextBlock x:Name="DetourText" FontSize="14" VerticalAlignment="Center"/>
+            <Slider x:Name="Detour" Grid.Column="1" Minimum="0" Maximum="6" StepFrequency="1" IsThumbToolTipEnabled="False" AutomationProperties.Name="Longest detour"/>
+          </Grid>
+        </StackPanel>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel x:Name="AlongResults"/></ScrollViewer>
+      </Grid>
 
       <StackPanel x:Name="MeasureBar" Visibility="Collapsed">
         <TextBlock x:Name="Measured" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,12,16,0"/>

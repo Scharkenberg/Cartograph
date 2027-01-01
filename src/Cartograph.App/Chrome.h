@@ -38,6 +38,7 @@ struct Chrome
 	void Search(std::wstring const& text); // opens the search
 	bool PickFirst(); // of what was found
 	void ChooseArea(); // to download
+	void SearchAlong(winrt::Cartograph::Maps::Highlight kind); // along the route
 	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from); // to the chosen place; from nowhere: from the user
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
@@ -51,7 +52,7 @@ private:
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
 
-	enum class Bar { Home, Search, Spot, Measure, Area, Route };
+	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along };
 	void ShowBar(Bar bar);
 	void EndSearch();
 	winrt::fire_and_forget FindNames(std::wstring text);
@@ -66,6 +67,8 @@ private:
 	winrt::fire_and_forget FindRoute();
 	void FindWhere(Pick what); // searches for an end of the route or a stop
 	void ListVias();
+	winrt::fire_and_forget FindAlong();
+	void AddVia(winrt::Cartograph::Maps::AlongSpot const& found);
 	void ListSteps();
 	void Show(double south, double west, double north, double east); // in the part of the map that is free
 
@@ -112,7 +115,9 @@ private:
 	std::optional<winrt::Cartograph::Maps::Spot> m_from; // of the route; none: the user's place. The spot is its end.
 	winrt::Cartograph::Maps::Route m_route{ nullptr };
 	winrt::Cartograph::Maps::RouteMode m_mode{};
-	int m_routes{}; // searches so far
+	int m_routes{}, m_alongs{}; // searches so far
+	winrt::Cartograph::Maps::Highlight m_along{}; // the kind to find along the way
+	std::vector<winrt::Cartograph::Maps::AlongSpot> m_found; // along the way
 	std::vector<winrt::Cartograph::Maps::Spot> m_vias;
 	Pick m_pick{}; // what the search is for
 	std::vector<double> m_line; // latitude, longitude, latitude...
