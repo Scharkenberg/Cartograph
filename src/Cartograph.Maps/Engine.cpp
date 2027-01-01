@@ -74,26 +74,34 @@ namespace carto
 
 			Log(L"map thread: running");
 			auto last = Clock::now();
-			bool resting = true;
+			bool resting = true, unreported = false;
 			while (!m_stop)
 			{
 				RunQueue();
 				if (m_stop) break;
 				if (!(m_dirty || Moving()) || !m_resizeWidth)
 				{
-					if (!resting) Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_tiles.size(), m_bytes >> 10);
+					// With a finger down the map only waits for its next move.
+					if (unreported && m_fingers.empty())
+					{
+						unreported = false;
+						Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_tiles.size(), m_bytes >> 10);
+					}
 					resting = true;
 					dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
 					continue;
 				}
 				dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
 				auto const now = Clock::now();
-				double const step = resting ? 1 / 60.0 : std::min(0.1, Seconds(now - last));
+				double const since = Seconds(now - last);
+				double const step = resting ? 1 / 60.0 : std::min(0.1, since);
+				bool const begins = resting && since > 0.25; // a new movement, not a pause within one
 				last = now;
-				if (resting) { m_work = m_worst = m_busy = 0; m_counted = 0; }
+				if (begins) { m_work = m_worst = m_busy = 0; m_counted = 0; }
 				Frame(step);
-				if (!resting) m_busy += step;
+				if (!begins) m_busy += since;
 				resting = false;
+				unreported = true;
 			}
 		}
 		catch (...)
@@ -308,7 +316,7 @@ namespace carto
 	{
 		for (auto const t : wanted)
 		{
-			if (m_loading >= 4) return;
+			if (m_loading >= (m_source->KnowsServer() ? 4 : 1)) return;
 			if (m_tiles.contains(t.Key())) continue;
 			m_tiles[t.Key()].waiting = true;
 			++m_loading;

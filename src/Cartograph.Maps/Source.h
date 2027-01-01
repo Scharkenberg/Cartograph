@@ -23,15 +23,28 @@ namespace carto
 		static winrt::fire_and_forget Fetch(std::shared_ptr<Source> self, TileId id, Done done);
 
 		bool IsCarto() const { return m_carto; }
+
+		// False until the server's description has been read: one request at a time then, or each would ask for it.
+		bool KnowsServer()
+		{
+			std::lock_guard const lock(m_lock);
+			return !m_template.empty() && m_templateIsCarto == m_carto;
+		}
 		static constexpr int MaxZoom = 14;
 
 	private:
+		auto Start(winrt::Windows::Foundation::Uri const& uri)
+		{
+			std::lock_guard const lock(m_startLock);
+			return m_client.GetAsync(uri);
+		}
 		winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> Address(TileId id, bool carto);
 
 		winrt::Windows::Web::Http::HttpClient m_client;
 		winrt::hstring m_key;
 		std::atomic<bool> m_carto;
 		std::mutex m_lock;
+		std::mutex m_startLock; // HttpClient fails with E_CHANGED_STATE when two threads start a request at the same time
 		std::wstring m_template;
 		bool m_templateIsCarto{};
 	};

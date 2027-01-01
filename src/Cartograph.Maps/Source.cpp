@@ -31,7 +31,9 @@ namespace carto
 		{
 			auto const about = withKey(carto ? L"https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json" : L"https://tiles.openfreemap.org/planet");
 			Log(L"source: asking %ls for its description", carto ? L"CARTO" : L"OpenFreeMap");
-			auto const text = co_await m_client.GetStringAsync(Uri(about));
+			auto const response = co_await Start(Uri(about));
+			response.EnsureSuccessStatusCode();
+			auto const text = co_await response.Content().ReadAsStringAsync();
 			url = Windows::Data::Json::JsonObject::Parse(text).GetNamedArray(L"tiles").GetStringAt(0);
 			Log(L"source: tiles at %ls", url.substr(0, url.find(L'?')).c_str()); // what follows can hold the key
 			std::lock_guard const lock(m_lock);
@@ -59,7 +61,7 @@ namespace carto
 		try
 		{
 			auto const url = co_await self->Address(id, carto);
-			auto const response = co_await self->m_client.GetAsync(Uri(url));
+			auto const response = co_await self->Start(Uri(url));
 			auto const status = response.StatusCode();
 			answer = static_cast<int>(status);
 			if (status == HttpStatusCode::NoContent || status == HttpStatusCode::NotFound) result = Result::None;

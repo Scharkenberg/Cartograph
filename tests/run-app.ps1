@@ -48,7 +48,7 @@ foreach ($case in @(
 	if ($case.moves -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
 	$bad = if ($case.crashes) { $alive -or $text -notmatch 'CRASH: exception 0xC0000005, writing' -or $text -notmatch 'in \S+ Cartograph.exe\+' }
 		elseif ($case.reports) { -not $alive -or $text -match 'making the map' }
-		else { -not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles' }
+		else { -not $alive -or $text -match 'STOPPED|CRASH|0x8000000C' -or ($text -split 'for its description').Count -ne 2 -or $text -notmatch 'stats: .*[1-9]\d* tiles' }
 	if ($bad) { "FAILED: $($case.name)"; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
