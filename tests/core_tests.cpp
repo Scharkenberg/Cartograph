@@ -405,6 +405,13 @@ int main(int argc, char** argv)
 		CHECK(PlaceLabels(c, {}, shaper, Category::Other, Layers::Usual, houses).names == 2 && PlaceLabels(c, {}, shaper, Category::Other, Layers::Paths, houses).names == 0);
 		LinePasses passes;
 		for (size_t i = 0, n = GetLinePasses(GetTheme(true), 17, passes, Layers::Food); i < n; ++i) CHECK(passes[i].line != Line::Path && passes[i].line != Line::BuildingEdge);
+		float road{}, tunnel{};
+		for (size_t i = 0, n = GetLinePasses(GetTheme(true), 12, passes); i < n; ++i)
+		{
+			if (passes[i].line == Line::Motorway) road = passes[i].width;
+			if (passes[i].line == LineFor("transportation", { "motorway", {}, "tunnel" })) tunnel = passes[i].width;
+		}
+		CHECK(road > 0 && road == tunnel);
 		for (auto const& s : set.spots) if (s.kind == "cafe") CHECK(Meters(s.at, c.center) < 1);
 
 		// The marks stand where they should, and the distance fields are whole.

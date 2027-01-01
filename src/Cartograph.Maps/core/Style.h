@@ -9,7 +9,7 @@ namespace carto
 {
 	// In drawing order. Buildings: the fills of houses, apart from the others so that they can be hidden.
 	enum class Fill : uint8_t { None, Built, Green, Water, Runway, Building, Count };
-	enum class Line : uint8_t { None, Buildings, WaterEdge, Waterway, BuildingEdge, Boundary, Tunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
+	enum class Line : uint8_t { None, Buildings, WaterEdge, Waterway, BuildingEdge, Boundary, RailTunnel, ServiceTunnel, MinorTunnel, MediumTunnel, MajorTunnel, MotorwayTunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
 	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Number, Count };
 	// Kinds of places. The map can highlight those up to Toilets, each in its own color.
 	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets, Shops, Sights };
@@ -36,7 +36,7 @@ namespace carto
 	{
 		Color land, text, mutedText, waterText, halo;
 		std::array<Color, size_t(Fill::Count)> fills;
-		Color waterway, buildingEdge, boundary, tunnel, path, rail, casing, service, minor, medium, major, motorway;
+		Color waterway, buildingEdge, boundary, path, rail, casing, service, minor, medium, major, motorway;
 		Color accent, here; // what the user marks, and where the user is
 		std::array<Color, 4> kinds; // dots: food, fuel, stops, toilets
 	};
@@ -44,7 +44,7 @@ namespace carto
 	Theme const& GetTheme(bool dark);
 
 	// The line passes in drawing order, at this zoom; those too thin to see or hidden are left out. Returns how many.
-	using LinePasses = std::array<LinePass, 20>;
+	using LinePasses = std::array<LinePass, 28>;
 	size_t GetLinePasses(Theme const& theme, double zoom, LinePasses& out, uint32_t layers = Layers::All);
 
 	TextStyle const& GetTextStyle(Text kind);
