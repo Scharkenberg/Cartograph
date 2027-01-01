@@ -152,6 +152,7 @@ namespace
 				out += L'\n';
 				while (at + 1 < text.size() && text[at + 1] == L' ') ++at;
 			}
+			else if (text[at] == L',' && at + 1 < text.size() && text[at + 1] != L' ') out += L", ";
 			else out += text[at];
 			++at;
 		}
@@ -1171,14 +1172,14 @@ fire_and_forget Chrome::ShowOffers()
 	try { for (auto const& o : co_await m_map.GetRegionOffersAsync()) if (!o.Installed || o.Newer) offers.push_back(o); }
 	catch (hresult_error const&) { reached = false; }
 	auto const about = Find<TextBlock>(L"OffersAbout");
-	about.Text(reached ? L"Ready-made regions, with every address and with the hours, phone and website of places:" : L"Ready-made regions are listed here when there is a connection.");
+	about.Text(reached ? L"Ready-made regions to download, with roads, addresses and details of places. Their map comes on top of the size shown." : L"Ready-made regions are listed here when there is a connection.");
 	about.Visibility(reached && offers.empty() ? Visibility::Collapsed : Visibility::Visible);
 	auto const list = Find<StackPanel>(L"Offers");
 	list.Children().Clear();
 	for (auto const& o : offers)
 	{
 		wchar_t text[160];
-		swprintf_s(text, L"%ls %ls, %.0f MB%ls", o.Installed ? L"Update" : L"Download", o.Name.c_str(), std::max(1.0, o.Bytes / 1e6), o.Installed ? L"" : L" and the map");
+		swprintf_s(text, L"%ls%ls, %.0f MB", o.Installed ? L"Update " : L"", o.Name.c_str(), std::max(1.0, o.Bytes / 1e6));
 		Button b;
 		b.Content(box_value(text));
 		b.Margin({ 0, 8, 0, 0 });
