@@ -1,6 +1,6 @@
 # The regions that people can load, one per line:
 #   id | name | group | Geofabrik's file, from https://download.geofabrik.de | districts as OpenStreetMap names them (admin_level 6)
 # Regions of one file are made from one download. Start "Regions" under Actions after a change.
-dresden  | Dresden (Ostsachsen)   | Sachsen | europe/germany/sachsen | Dresden; Bautzen; Görlitz; Meißen; Sächsische Schweiz-Osterzgebirge
+dresden  | Dresden (Ostsachsen)   | Sachsen | europe/germany/sachsen | Dresden; Bautzen - Budyšin; Görlitz; Meißen; Sächsische Schweiz-Osterzgebirge
 leipzig  | Leipzig (Nordsachsen)  | Sachsen | europe/germany/sachsen | Leipzig; Landkreis Leipzig; Nordsachsen
 chemnitz | Chemnitz (Westsachsen) | Sachsen | europe/germany/sachsen | Chemnitz; Erzgebirgskreis; Mittelsachsen; Vogtlandkreis; Zwickau
