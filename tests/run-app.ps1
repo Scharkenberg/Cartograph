@@ -1,10 +1,12 @@
-# Installs the x86 package on this computer, opens the map a few times, and prints its diagnostics and a small picture.
-param([string] $Package, [string] $Folder)
+# Installs the bundle on this computer, opens the map a few times, and prints its log and a small picture. The last run
+# crashes on purpose, and the one after it must show the log of that.
+param([string] $Folder)
 $ErrorActionPreference = 'Stop'
 Import-Certificate -FilePath "$Folder\Cartograph.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
-$dependencies = Get-ChildItem "$Folder\Dependencies\x86" -Filter *.appx | ForEach-Object FullName
-Add-AppxPackage -Path $Package -DependencyPath $dependencies
+Add-AppxPackage -Path (Resolve-Path "$Folder\Cartograph.appxbundle")
 $app = Get-AppxPackage Cartograph.App
+"installed $($app.PackageFullName)"
+$log = "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)\LocalState\log.txt"
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -20,11 +22,13 @@ Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static cl
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
 foreach ($case in @(
-	@{ name = 'flat'; args = 'log view=51.0504,13.7373,14.3,0,0' },
-	@{ name = 'basic'; args = 'log basic view=51.0504,13.7373,15.6,35,50' },
-	@{ name = 'light'; args = 'log light basic view=51.0504,13.7373,13.2,0,0'; moves = $true })) {
+	@{ name = 'flat'; args = 'map log view=51.0504,13.7373,14.3,0,0' },
+	@{ name = 'basic'; args = 'map log basic view=51.0504,13.7373,15.6,35,50' },
+	@{ name = 'light'; args = 'map log light basic view=51.0504,13.7373,13.2,0,0'; moves = $true },
+	@{ name = 'crash'; args = 'map crash'; crashes = $true },
+	@{ name = 'report'; args = ''; reports = $true })) {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $case.args)
-	Start-Sleep 9
+	Start-Sleep $(if ($case.crashes -or $case.reports) { 5 } else { 8 })
 	if ($case.moves) {
 		# Drags the map with a flick, then zooms in with the wheel: 4 notches are two zoom levels.
 		[Windows.Forms.Cursor]::Position = '500,420'
@@ -32,17 +36,18 @@ foreach ($case in @(
 		foreach ($i in 1..30) { [Mouse]::mouse_event(1, -6, -3, 0, 0); Start-Sleep -Milliseconds 15 }
 		[Mouse]::mouse_event(4, 0, 0, 0, 0)
 		Start-Sleep -Milliseconds 2500
-		Get-Content "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)\LocalState\diagnostics.txt" -Raw
 		foreach ($i in 1..4) { [Mouse]::mouse_event(0x800, 0, 0, 120, 0); Start-Sleep -Milliseconds 60 }
 		Start-Sleep 4
 	}
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
-	$log = "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)\LocalState\diagnostics.txt"
 	"== $($case.name), running: $([bool]$alive)"
-	$text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
+	$text = if (Test-Path $log) { Get-Content $log -Raw -Encoding UTF8 } else { '' }
 	$text
 	if ($case.moves -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
-	if (-not $alive -or $text -match 'Stopped' -or $text -notmatch '[1-9]\d* tiles') { $failed = $true }
+	$bad = if ($case.crashes) { $alive -or $text -notmatch 'CRASH: exception 0xC0000005, writing' -or $text -notmatch 'in \S+ Cartograph.exe\+' }
+		elseif ($case.reports) { -not $alive -or $text -match 'making the map' }
+		else { -not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles' }
+	if ($bad) { "FAILED: $($case.name)"; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
 	[Drawing.Graphics]::FromImage($shot).CopyFromScreen(0, 0, 0, 0, $shot.Size)
@@ -53,7 +58,7 @@ foreach ($case in @(
 	$shot.Save($stream, $codec, $quality)
 	"PICTURE $($case.name) $([Convert]::ToBase64String($stream.ToArray()))"
 	if ($alive) { Stop-Process -Id $id -Force }
-	Remove-Item $log -ErrorAction SilentlyContinue
+	if (-not $case.crashes) { Remove-Item $log -ErrorAction SilentlyContinue }
 	Start-Sleep 2
 }
 if (-not $app) { $failed = $true }

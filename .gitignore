@@ -13,3 +13,5 @@ src/Release/
 src/**/ARM/
 src/**/ARM64/
 src/**/BundleArtifacts/
+out/
+dist/

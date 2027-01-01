@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include "Glyphs.h"
+#include "Log.h"
 #include "FillVS.h"
 #include "FillPS.h"
 #include "LineVS.h"
@@ -19,7 +20,12 @@ namespace carto
 			return D3D11CreateDevice(nullptr, type, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, levels + skip, ARRAYSIZE(levels) - skip,
 				D3D11_SDK_VERSION, m_device.put(), nullptr, m_context.put());
 		};
-		if (FAILED(create(D3D_DRIVER_TYPE_HARDWARE))) check_hresult(create(D3D_DRIVER_TYPE_WARP));
+		Log(L"graphics: making the device");
+		if (HRESULT const hr = create(D3D_DRIVER_TYPE_HARDWARE); FAILED(hr))
+		{
+			Log(L"graphics: no hardware device, 0x%08X; using software", static_cast<uint32_t>(hr));
+			check_hresult(create(D3D_DRIVER_TYPE_WARP));
+		}
 
 		auto const dxgi = m_device.as<IDXGIDevice1>();
 		check_hresult(dxgi->SetMaximumFrameLatency(1));
@@ -29,6 +35,8 @@ namespace carto
 		check_hresult(adapter->GetDesc(&about));
 		uint32_t const level = m_device->GetFeatureLevel();
 		m_adapter = std::wstring(about.Description) + L", level " + std::to_wstring(level >> 12) + L"_" + std::to_wstring(level >> 8 & 15);
+
+		Log(L"graphics: %ls, %zu MB own memory, %zu MB shared", m_adapter.c_str(), about.DedicatedVideoMemory >> 20, about.SharedSystemMemory >> 20);
 
 		winrt::com_ptr<IDXGIFactory2> factory;
 		check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));
@@ -43,6 +51,7 @@ namespace carto
 		chain.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
 		check_hresult(factory->CreateSwapChainForComposition(m_device.get(), &chain, nullptr, m_chain.put()));
 
+		Log(L"graphics: swap chain made; shaders next");
 		check_hresult(m_device->CreateVertexShader(g_FillVS, sizeof g_FillVS, nullptr, m_fillVS.put()));
 		check_hresult(m_device->CreatePixelShader(g_FillPS, sizeof g_FillPS, nullptr, m_fillPS.put()));
 		check_hresult(m_device->CreateVertexShader(g_LineVS, sizeof g_LineVS, nullptr, m_lineVS.put()));
@@ -63,6 +72,7 @@ namespace carto
 		};
 		check_hresult(m_device->CreateInputLayout(name, ARRAYSIZE(name), g_NameVS, sizeof g_NameVS, m_nameLayout.put()));
 
+		Log(L"graphics: shaders made; states and textures next");
 		CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
 		blend.RenderTarget[0].BlendEnable = TRUE;
 		blend.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
@@ -84,6 +94,7 @@ namespace carto
 		std::vector<uint16_t> quads;
 		for (uint32_t i = 0; i + 3 < 65535; i += 4) for (uint32_t const k : { 0, 1, 2, 2, 1, 3 }) quads.push_back(uint16_t(i + k));
 		m_quadIndices = MakeBuffer(quads.data(), quads.size() * 2, D3D11_BIND_INDEX_BUFFER);
+		Log(L"graphics: ready");
 	}
 
 	winrt::com_ptr<ID3D11Buffer> Renderer::MakeBuffer(void const* data, size_t size, uint32_t bind) const
@@ -128,6 +139,7 @@ namespace carto
 	{
 		m_width = std::max(1u, width);
 		m_height = std::max(1u, height);
+		Log(L"graphics: %ux%u pixels, scale %.2f %.2f", m_width, m_height, scaleX, scaleY);
 		m_context->OMSetRenderTargets(0, nullptr, nullptr);
 		m_target = nullptr;
 		m_context->Flush();

@@ -21,6 +21,9 @@ namespace Cartograph.Maps
 		// Frame times, memory and the graphics adapter, to read.
 		String Diagnostics{ get; };
 
+		// Everything the map does, one line at a time, on whichever thread does it. Handlers must be quick.
+		static event Windows.Foundation.EventHandler<String> Logged;
+
 		// For tests: draw as on the oldest phones. Set it before the map is shown.
 		Boolean UseBasicGraphics;
 	}

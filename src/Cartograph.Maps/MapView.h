@@ -16,6 +16,9 @@ namespace winrt::Cartograph::Maps::implementation
 		bool UseBasicGraphics() const { return m_settings.basic; }
 		void UseBasicGraphics(bool value) { m_settings.basic = value; }
 
+		static event_token Logged(Windows::Foundation::EventHandler<hstring> const& handler);
+		static void Logged(event_token const& token) noexcept;
+
 		void SetView(double latitude, double longitude, double zoom, double bearing, double pitch);
 		double Latitude() const;
 		double Longitude() const { return (View().center.x - 0.5) * 360; }

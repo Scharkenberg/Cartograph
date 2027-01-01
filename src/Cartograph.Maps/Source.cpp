@@ -1,4 +1,6 @@
 #include "Source.h"
+#include "Log.h"
+#include <chrono>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Web.Http.Headers.h>
 
@@ -28,8 +30,10 @@ namespace carto
 		if (url.empty())
 		{
 			auto const about = withKey(carto ? L"https://tiles.basemaps.cartocdn.com/vector/carto.streets/v1/tiles.json" : L"https://tiles.openfreemap.org/planet");
+			Log(L"source: asking %ls for its description", carto ? L"CARTO" : L"OpenFreeMap");
 			auto const text = co_await m_client.GetStringAsync(Uri(about));
 			url = Windows::Data::Json::JsonObject::Parse(text).GetNamedArray(L"tiles").GetStringAt(0);
+			Log(L"source: tiles at %ls", url.c_str());
 			std::lock_guard const lock(m_lock);
 			m_template = url;
 			m_templateIsCarto = carto;
@@ -46,6 +50,8 @@ namespace carto
 	fire_and_forget Source::Fetch(std::shared_ptr<Source> self, TileId id, Done done)
 	{
 		co_await resume_background();
+		auto const start = std::chrono::steady_clock::now();
+		int answer = 0;
 		bool const carto = self->m_carto;
 		Result result = Result::Retry;
 		Windows::Storage::Streams::IBuffer data{ nullptr };
@@ -55,6 +61,7 @@ namespace carto
 			auto const url = co_await self->Address(id, carto);
 			auto const response = co_await self->m_client.GetAsync(Uri(url));
 			auto const status = response.StatusCode();
+			answer = static_cast<int>(status);
 			if (status == HttpStatusCode::NoContent || status == HttpStatusCode::NotFound) result = Result::None;
 			else if (response.IsSuccessStatusCode())
 			{
@@ -65,14 +72,19 @@ namespace carto
 		}
 		catch (hresult_error const& e)
 		{
+			Log(L"tile %d/%d/%d: 0x%08X %ls", id.z, id.x, id.y, static_cast<uint32_t>(e.code()), e.message().c_str());
 			// The description itself was refused: the status is in the error.
 			refused = e.code() == hresult(static_cast<int32_t>(0x80190191)) || e.code() == hresult(static_cast<int32_t>(0x80190193));
 		}
 		if (refused && carto)
 		{
+			Log(L"source: CARTO refuses the key, going on with OpenFreeMap");
 			self->m_carto = false;
 			result = Result::Changed;
 		}
-		done(result, data);
+		Log(L"tile %d/%d/%d: HTTP %d, %u bytes, %lld ms", id.z, id.x, id.y, answer, data ? data.Length() : 0,
+			static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		try { done(result, data); }
+		catch (...) { Log(L"tile %d/%d/%d: %ls", id.z, id.x, id.y, to_message().c_str()); }
 	}
 }

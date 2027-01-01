@@ -19,6 +19,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="CrashLog.cpp" />
+    <ClInclude Include="CrashLog.h" />
     <Midl Include="App.idl" />
     <AppxManifest Include="Package.appxmanifest" />
     <Image Include="Assets\*.png" />

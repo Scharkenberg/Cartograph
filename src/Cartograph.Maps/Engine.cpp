@@ -1,4 +1,5 @@
 #include "Engine.h"
+#include "Log.h"
 #include <d3d11.h>
 #include <windows.ui.xaml.media.dxinterop.h>
 #include <winrt/Windows.Devices.Input.h>
@@ -51,6 +52,7 @@ namespace carto
 	{
 		try
 		{
+			Log(L"map thread: started; input next");
 			using Types = CoreInputDeviceTypes;
 			m_input = m_panel.CreateCoreIndependentInputSource(Types::Touch | Types::Mouse | Types::Pen);
 			m_input.PointerPressed([this](auto&&, PointerEventArgs const& e) { Pressed(e.CurrentPoint()); });
@@ -63,11 +65,14 @@ namespace carto
 				std::lock_guard const lock(m_queueLock);
 				m_wake = dispatcher;
 			}
+			Log(L"map thread: input ready; web client next");
 			m_source = std::make_shared<Source>(m_settings.key);
+			Log(L"map thread: fonts next");
 			m_glyphs = std::make_shared<Glyphs>();
 			MakeRenderer();
 			if (sourceChanged) sourceChanged(m_source->IsCarto());
 
+			Log(L"map thread: running");
 			auto last = Clock::now();
 			bool resting = true;
 			while (!m_stop)
@@ -76,6 +81,7 @@ namespace carto
 				if (m_stop) break;
 				if (!(m_dirty || Moving()) || !m_resizeWidth)
 				{
+					if (!resting) Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_tiles.size(), m_bytes >> 10);
 					resting = true;
 					dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
 					continue;
@@ -94,6 +100,7 @@ namespace carto
 		{
 			std::lock_guard const lock(m_sharedLock);
 			m_shared.error = to_message().c_str();
+			Log(L"map thread: STOPPED by an error: %ls", m_shared.error.c_str());
 		}
 		{
 			std::lock_guard const lock(m_queueLock);
@@ -114,7 +121,8 @@ namespace carto
 		com_ptr<IDXGISwapChain1> chain;
 		chain.copy_from(m_renderer->Chain());
 		m_panel.Dispatcher().RunAsync(CoreDispatcherPriority::Normal, [panel = m_panel, chain] {
-			panel.as<ISwapChainPanelNative>()->SetSwapChain(chain.get());
+			HRESULT const hr = panel.as<ISwapChainPanelNative>()->SetSwapChain(chain.get());
+			Log(L"graphics: panel takes the swap chain, 0x%08X", static_cast<uint32_t>(hr));
 		});
 		std::lock_guard const lock(m_sharedLock);
 		m_shared.adapter = m_renderer->Adapter();
@@ -200,6 +208,8 @@ namespace carto
 			PlaceNames(std::move(named));
 		}
 
+		bool const first = m_frame <= 3; // the likeliest to fail
+		if (first) Log(L"frame %llu: drawing %zu tiles", static_cast<unsigned long long>(m_frame), tiles.size());
 		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark));
 		double const work = Seconds(Clock::now() - start) * 1000;
 
@@ -209,7 +219,9 @@ namespace carto
 			using namespace Windows::System::Power;
 			m_saving = PowerManager::EnergySaverStatus() == EnergySaverStatus::On;
 		}
+		if (first) Log(L"frame %llu: presenting", static_cast<unsigned long long>(m_frame));
 		HRESULT const hr = m_renderer->Present(m_saving ? 2 : 1);
+		if (first || FAILED(hr)) Log(L"frame %llu: presented, 0x%08X", static_cast<unsigned long long>(m_frame), static_cast<uint32_t>(hr));
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
 			ClearTiles();
@@ -264,6 +276,7 @@ namespace carto
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
 		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, camera = m_camera, tiles = std::move(tiles), whole](auto&&) {
+			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
 			std::pair<int, int> changed{};
@@ -276,7 +289,8 @@ namespace carto
 				auto const at = glyphs->Pixels().begin();
 				rows.assign(at + ptrdiff_t(changed.first) * Glyphs::AtlasSize, at + ptrdiff_t(changed.second) * Glyphs::AtlasSize);
 			}
-			catch (...) {} // a map without names is better than none
+			catch (...) { Log(L"names: %ls", to_message().c_str()); } // a map without names is better than none
+			Log(L"names: %zu placed in %.0f ms", set.names, Seconds(Clock::now() - begin) * 1000);
 			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed]() mutable {
 				self->m_placing = false;
 				self->m_dirty = true;
@@ -308,8 +322,17 @@ namespace carto
 			auto mesh = std::make_shared<TileMesh>();
 			if (result == Source::Result::Ready)
 			{
-				try { *mesh = BuildTile({ data.data(), data.Length() }); }
-				catch (...) { result = Source::Result::None; }
+				auto const begin = Clock::now();
+				try
+				{
+					*mesh = BuildTile({ data.data(), data.Length() });
+					Log(L"tile %d/%d/%d: %zu vertices, %zu names, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), Seconds(Clock::now() - begin) * 1000);
+				}
+				catch (std::exception const& e)
+				{
+					Log(L"tile %d/%d/%d: %hs", id.z, id.x, id.y, e.what());
+					result = Source::Result::None;
+				}
 			}
 			self->Post([self = self.get(), id, generation, result, mesh] {
 				std::optional<GpuTile> tile;
@@ -384,6 +407,7 @@ namespace carto
 	{
 		auto const now = Clock::now();
 		Point const at{ p.Position().X * m_scaleX, p.Position().Y * m_scaleY };
+		Log(L"touch: %zu down at %.0f %.0f", m_fingers.size() + 1, at.x, at.y);
 		m_input.SetPointerCapture();
 		m_motion.on = false;
 		m_speed = m_speedAt = {};
@@ -457,6 +481,7 @@ namespace carto
 		Point const at = it->second.at;
 		m_fingers.erase(it);
 		auto const now = Clock::now();
+		Log(L"touch: up, gesture %d, %zu left", static_cast<int>(m_gesture), m_fingers.size());
 		m_dirty = true;
 		if (!m_fingers.empty())
 		{

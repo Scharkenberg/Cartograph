@@ -6,7 +6,9 @@ Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
 - `src/Cartograph.App`: an app around it.
 - `tests`: the tests of the core for any C++20 compiler, and the script that runs the app on the build machine.
 
-GitHub Actions builds packages for ARM32, ARM64 and x86; nothing is needed on your own computer.
+GitHub Actions builds one `Cartograph.appxbundle` for ARM32, ARM64, x86 and x64; nothing is needed on your own computer.
+
+The app keeps a log of each run. After a crash it opens with that log instead of the map. `build/bundle.ps1` keeps the symbols.
 
 ## The control
 

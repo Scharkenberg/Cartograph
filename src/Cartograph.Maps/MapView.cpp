@@ -1,4 +1,6 @@
 #include "MapView.h"
+#include "Log.h"
+#include <cstdarg>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.UI.h>
@@ -8,10 +10,46 @@
 using namespace winrt::Windows::UI::Xaml;
 using winrt::Windows::Networking::Connectivity::NetworkInformation;
 
+namespace
+{
+	winrt::event<winrt::Windows::Foundation::EventHandler<winrt::hstring>> g_logged;
+
+	// Every error that C++/WinRT raises in this library, also those that are caught later.
+	void __stdcall Thrown(uint32_t line, char const* file, char const*, void* address, winrt::hresult const result) noexcept
+	{
+		carto::Log(L"error 0x%08X raised at %p %hs:%u", static_cast<uint32_t>(result), address, file ? file : "", line);
+	}
+}
+
+namespace carto
+{
+	void Log(wchar_t const* format, ...) noexcept
+	try
+	{
+		if (!g_logged) return;
+		wchar_t line[600];
+		va_list arguments;
+		va_start(arguments, format);
+		_vsnwprintf_s(line, _TRUNCATE, format, arguments);
+		va_end(arguments);
+		g_logged(nullptr, line);
+	}
+	catch (...) {}
+}
+
 namespace winrt::Cartograph::Maps::implementation
 {
+	event_token MapView::Logged(Windows::Foundation::EventHandler<hstring> const& handler)
+	{
+		winrt_throw_hresult_handler = Thrown;
+		return g_logged.add(handler);
+	}
+
+	void MapView::Logged(event_token const& token) noexcept { g_logged.remove(token); }
+
 	MapView::MapView()
 	{
+		carto::Log(L"control: making");
 		m_credit.FontSize(10);
 		m_creditBack.Child(m_credit);
 		m_creditBack.Padding({ 4, 1, 4, 2 });
@@ -33,6 +71,7 @@ namespace winrt::Cartograph::Maps::implementation
 	void MapView::Show()
 	{
 		if (m_engine) return;
+		carto::Log(L"control: shown");
 		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera);
 		m_engine->sourceChanged = [weak = get_weak(), dispatcher = Dispatcher()](bool carto) {
 			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, carto] {
@@ -49,6 +88,7 @@ namespace winrt::Cartograph::Maps::implementation
 	void MapView::Hide()
 	{
 		if (!m_engine) return;
+		carto::Log(L"control: hidden");
 		NetworkInformation::NetworkStatusChanged(m_network);
 		Application::Current().Suspending(m_suspending);
 		m_camera = m_engine->View();

@@ -11,6 +11,9 @@
       <PreprocessorDefinitions>NOMINMAX;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
-    <Link><AdditionalDependencies>d3d11.lib;dxgi.lib;dwrite.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies></Link>
+    <Link>
+      <GenerateMapFile>true</GenerateMapFile>
+      <AdditionalDependencies>d3d11.lib;dxgi.lib;dwrite.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
   </ItemDefinitionGroup>
 </Project>

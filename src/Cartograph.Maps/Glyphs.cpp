@@ -1,4 +1,5 @@
 #include "Glyphs.h"
+#include "Log.h"
 #include <cmath>
 
 namespace carto
@@ -169,6 +170,7 @@ namespace carto
 	void Glyphs::MakeRoom()
 	{
 		if (m_y < AtlasSize * 4 / 5 && m_shapes.size() < 4000) return;
+		Log(L"names: the letter texture starts again after %zu letters", m_letters.size());
 		m_shapes.clear();
 		m_letters.clear();
 		m_faces.clear();

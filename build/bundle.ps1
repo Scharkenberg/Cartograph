@@ -1,0 +1,61 @@
+# Builds the app for every processor and puts all of it into one signed file, dist\Cartograph.appxbundle.
+# Microsoft's C++ libraries go inside, so that nothing else has to be installed first.
+param([string] $Version)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+$kit = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.19041.0\x64"
+$dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
+$work = "$root\out"; $dist = "$root\dist"
+Remove-Item $work, $dist -Recurse -Force -ErrorAction SilentlyContinue
+New-Item $work, $dist, "$work\parts" -ItemType Directory | Out-Null
+function Run($exe) { & $exe @args | Out-File "$work\last.txt"; if ($LASTEXITCODE) { Get-Content "$work\last.txt" -Tail 30; throw "$exe failed" } }
+
+$manifest = "$root\src\Cartograph.App\Package.appxmanifest"
+(Get-Content $manifest -Raw) -replace '(<Identity [^>]*Version=)"[^"]*"', "`$1`"$Version`"" | Set-Content $manifest
+Run nuget restore "$root\src\packages.config" -PackagesDirectory "$root\src\packages"
+
+$platforms = 'ARM', 'ARM64', 'Win32', 'x64'
+# Each processor in a copy of its own: the generated headers of two builds would meet in one folder.
+$platforms | ForEach-Object { Copy-Item "$root\src" "$work\$_" -Recurse }
+$results = $platforms | ForEach-Object -Parallel {
+	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:work\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:work\$_\" /v:m /nologo
+	[pscustomobject]@{ Platform = $_; Code = $LASTEXITCODE; Log = $log }
+}
+foreach ($r in $results) { if ($r.Code) { "== $($r.Platform)"; $r.Log | Select-String 'error|warning C' | Select-Object -Unique -First 30 } }
+if ($results | Where-Object Code) { throw 'The build failed.' }
+
+foreach ($p in $platforms) {
+	$appx = @(Get-ChildItem "$work\$p" -Recurse -Include *.appx, *.msix | Where-Object { $_.FullName -match 'AppPackages' -and $_.FullName -notmatch 'Dependencies' })
+	if ($appx.Count -ne 1) { throw "$p packages: $($appx.Count)" }
+	$name = @{ Win32 = 'x86' }[$p] ?? $p
+	$to = "$work\unpacked-$p"
+	Run "$kit\makeappx.exe" unpack /o /p $appx[0].FullName /d $to
+	Run "$kit\makeappx.exe" unpack /o /p (Get-ChildItem "$($appx[0].DirectoryName)\Dependencies\$name\*VCLibs*.appx")[0].FullName /d "$work\vclibs-$p"
+	# The libraries that the app needs, and those that these need.
+	$look = [Collections.Generic.Queue[string]]::new([string[]](Get-ChildItem $to -Include *.exe, *.dll -Recurse).FullName)
+	while ($look.Count) {
+		& $dumpbin /dependents $look.Dequeue() | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value } | ForEach-Object {
+			$from = "$work\vclibs-$p\$_"
+			if ((Test-Path $from) -and -not (Test-Path "$to\$_")) { Copy-Item $from $to; $look.Enqueue("$to\$_") }
+		}
+	}
+	$m = "$to\AppxManifest.xml"
+	(Get-Content $m -Raw) -replace '\s*<PackageDependency [^>]*VCLibs[^>]*/>', '' | Set-Content $m
+	Remove-Item "$to\AppxBlockMap.xml", "$to\AppxSignature.p7x", "$to\AppxMetadata" -Recurse -ErrorAction SilentlyContinue
+	Run "$kit\makeappx.exe" pack /o /d $to /p "$work\parts\Cartograph-$name.appx"
+	"$name`: $((Get-ChildItem $to -File).Name -join ', ')"
+	# To find a place in the code from a crash log: the map's own functions, by their distance from the start of the file.
+	$maps = Get-ChildItem "$work\$p" -Recurse -Filter *.map
+	New-Item "$work\symbols\$name" -ItemType Directory -Force | Out-Null
+	$maps | Copy-Item -Destination "$work\symbols\$name"
+	$maps.Directory | Select-Object -Unique | Get-ChildItem -Filter *.pdb | Copy-Item -Destination "$work\symbols\$name"
+	foreach ($d in "$to\Cartograph.Maps.dll", "$to\Cartograph.exe") {
+		"IMPORTS $name $(Split-Path $d -Leaf): " + ((& $dumpbin /imports $d | Select-String '^\s+(\S+\.dll)\s*$|^\s+[0-9A-F]+ (\S+)\s*$' | ForEach-Object { $_.Matches[0].Value.Trim() -replace '^[0-9A-F]+ ', '' }) -join ' ')
+	}
+}
+Run "$kit\makeappx.exe" bundle /o /bv $Version /d "$work\parts" /p "$dist\Cartograph.appxbundle"
+$cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Cartograph' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(10) -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+Export-Certificate -Cert $cert -FilePath "$dist\Cartograph.cer" | Out-Null
+Run "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint "$dist\Cartograph.appxbundle"
+Get-ChildItem $dist | ForEach-Object { "$($_.Name) $($_.Length) bytes" }
