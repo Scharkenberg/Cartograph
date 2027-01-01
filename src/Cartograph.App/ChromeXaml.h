@@ -7,19 +7,21 @@ constexpr wchar_t ChromeXaml[] = LR"(
 <Grid.Resources><ResourceDictionary>
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
+      <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#E00B0D10"/><GradientStop Offset="0.6" Color="#900B0D10"/><GradientStop Offset="1" Color="#000B0D10"/></LinearGradientBrush>
       <SolidColorBrush x:Key="Ground" Color="#0B0D10"/><SolidColorBrush x:Key="Surface" Color="#171B21"/>
       <SolidColorBrush x:Key="Raised" Color="#222830"/><SolidColorBrush x:Key="Line" Color="#313943"/>
       <SolidColorBrush x:Key="Ink" Color="#E8EAED"/><SolidColorBrush x:Key="Soft" Color="#A3A9B1"/>
       <SolidColorBrush x:Key="Accent" Color="#FF5C9E"/>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
+      <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#E0F6F5F2"/><GradientStop Offset="0.6" Color="#90F6F5F2"/><GradientStop Offset="1" Color="#00F6F5F2"/></LinearGradientBrush>
       <SolidColorBrush x:Key="Ground" Color="#F6F5F2"/><SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
       <SolidColorBrush x:Key="Raised" Color="#F1EFEA"/><SolidColorBrush x:Key="Line" Color="#D3CFC7"/>
       <SolidColorBrush x:Key="Ink" Color="#23272C"/><SolidColorBrush x:Key="Soft" Color="#5F666E"/>
       <SolidColorBrush x:Key="Accent" Color="#C8186A"/>
     </ResourceDictionary>
     <ResourceDictionary x:Key="HighContrast">
-      <SolidColorBrush x:Key="Ground" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Surface" Color="{ThemeResource SystemColorWindowColor}"/>
+      <SolidColorBrush x:Key="Shade" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Ground" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Surface" Color="{ThemeResource SystemColorWindowColor}"/>
       <SolidColorBrush x:Key="Raised" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Line" Color="{ThemeResource SystemColorWindowTextColor}"/>
       <SolidColorBrush x:Key="Ink" Color="{ThemeResource SystemColorWindowTextColor}"/><SolidColorBrush x:Key="Soft" Color="{ThemeResource SystemColorWindowTextColor}"/>
       <SolidColorBrush x:Key="Accent" Color="{ThemeResource SystemColorHighlightColor}"/>
@@ -83,6 +85,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
 )" LR"(
 <Grid Background="{ThemeResource Ground}">
   <Grid x:Name="MapHost"/>
+  <Border x:Name="Shade" VerticalAlignment="Top" IsHitTestVisible="False" Background="{ThemeResource Shade}"/>
 
   <Border x:Name="Stats" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource Surface}"
     BorderBrush="{ThemeResource Line}" BorderThickness="1" CornerRadius="10" Padding="10,7" Opacity="0.92">

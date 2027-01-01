@@ -129,11 +129,15 @@ foreach ($case in @(
 		if ($before -ne $after) { $failed = $true }
 	}
 	if ($case.drags -and -not $NoMouse) {
-		# A finger pulls the sheet up by its head.
+		# Lays the map flat with the compass, pulls the sheet up by its head, and saves the view.
 		$r = [Frame]::Place(); $x = [int](($r.L + $r.R_) / 2); $y = $r.B - 45
 		"window: $($r.L) $($r.T) $($r.R_) $($r.B)"
 		[Touch]::Start()
+		[Touch]::Down(0, $r.R_ - 46, $r.T + 67); [Touch]::Up(0)
+		Start-Sleep 2
 		[Touch]::Down(0, $x, $y); foreach ($i in 1..25) { [Touch]::Move(0, $x, $y - $i * 12) }; [Touch]::Up(0)
+		Start-Sleep 2
+		[Touch]::Down(0, $r.R_ - 70, $r.B - 353); [Touch]::Up(0)
 		Start-Sleep 2
 	}
 	if ($case.moves -and -not $NoMouse) {
@@ -152,7 +156,7 @@ foreach ($case in @(
 	$text = if ($log) { Get-Content $log.FullName -Raw -Encoding UTF8 } else { '' }
 	$text
 	if ($case.moves -and -not $NoMouse -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
-	if ($case.drags -and -not $NoMouse -and $text -notmatch 'the sheet opens') { 'The sheet did not open.'; $failed = $true }
+	if ($case.drags -and -not $NoMouse -and ($text -notmatch 'the sheet opens' -or $text -notmatch 'a place saved' -or $text -notmatch 'rest: .* turned -?0, tilted 0')) { 'The sheet, the button or the compass did not work.'; $failed = $true }
 	if ($case.touches -and -not $NoMouse) {
 		$rests = [regex]::Matches($text, 'rest: .* zoom ([\d.]+), turned (-?\d+), tilted (\d+)')
 		$zoomed = $rests | Where-Object { [double] $_.Groups[1].Value -gt 14 -and [int] $_.Groups[2].Value -eq 0 }

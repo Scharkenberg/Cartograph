@@ -157,6 +157,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		m_places.insert(m_places.begin(), { name.empty() ? Coordinates(v.latitude, v.longitude) : std::wstring(name), v });
 		SavePlaces();
 		ListPlaces();
+		crashlog::Write(L"app: a place saved");
 	});
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<RadioButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
@@ -224,6 +225,7 @@ void Chrome::Arrange()
 		sheet.CornerRadius({ 18, 18, 0, 0 });
 		sheet.BorderThickness({ 0, 1, 0, 0 });
 	}
+	Find(L"Shade").Height(top > 0 ? top + 16 : 0); // keeps the clock and the window's buttons readable
 	Find(L"Tools").Margin({ 0, top + 8, right + 12, 0 });
 	Find(L"Zoom").Visibility(m_wide ? Visibility::Visible : Visibility::Collapsed);
 	auto const stats = Find(L"Stats");

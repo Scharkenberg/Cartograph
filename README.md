@@ -3,7 +3,7 @@
 Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
 
 - `src/Cartograph.Maps`: the map control, a Windows Runtime component. `core` holds everything that needs no Windows: reading vector tiles, shapes, style, view and names.
-- `src/Cartograph.App`: an app around it.
+- `src/Cartograph.App`: an app around it. `Chrome` is all that lies on the map; `ChromeXaml.h` is its look.
 - `tests`: the tests of the core for any C++20 compiler, and the script that runs the app on the build machine.
 
 GitHub Actions builds one `Cartograph.appxbundle` for ARM32, ARM64, x86 and x64; nothing is needed on your own computer.
@@ -16,7 +16,7 @@ The app keeps the logs of its last 8 runs. After a crash it opens with the log i
 <maps:MapView xmlns:maps="using:Cartograph.Maps" CartoKey="..." IsDark="True" />
 ```
 
-`SetView(latitude, longitude, zoom, bearing, pitch)` moves the map. With the user's own CARTO key it shows CARTO's basemap, else OpenFreeMap. Never commit a key.
+`SetView(latitude, longitude, zoom, bearing, pitch)` moves the map, and `MoveTo` does so smoothly. `ViewChanged`, `Place` and `Region` say where it is, and `CreditMargin` keeps its credit clear of your own controls. With the user's own CARTO key it shows CARTO's basemap, else OpenFreeMap. Never commit a key.
 
 One finger moves the map, two zoom and turn it, two fingers side by side that slide up or down tilt it, and a double tap zooms in.
 
