@@ -117,7 +117,7 @@ namespace carto
 				}
 				if (!named && !highlighted) continue;
 				taken.Take(spot);
-				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, highlighted ? MarkColor::Accent : MarkColor::Muted);
+				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, poi->category == Category::Other ? MarkColor::Muted : MarkColor(int(MarkColor::Food) + int(poi->category) - int(Category::Food)));
 				out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 				++placedDots;
 			}

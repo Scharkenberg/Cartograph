@@ -9,6 +9,14 @@ namespace Cartograph.Maps
 		Double Longitude;
 	};
 
+	// What is near a place, guessed from the names around it. Any of them may be empty.
+	struct Address
+	{
+		String Street;
+		String Quarter;
+		String Town;
+	};
+
 	// The places that the map can bring out with a dot for each.
 	enum Highlight { None, Food, Fuel, Stops, Toilets };
 
@@ -49,6 +57,8 @@ namespace Cartograph.Maps
 		// One pin, and one line through places, given as latitude, longitude, latitude and so on. An empty line goes.
 		void ShowPin(Double latitude, Double longitude);
 		void HidePin();
+		// Known a moment after the pin is shown and its surroundings are loaded; ViewChanged tells.
+		Address PinAddress{ get; };
 		void ShowLine(Double[] places);
 
 		// Where the user is, which the app has to find out. The accuracy is in meters; the heading is in degrees from north,

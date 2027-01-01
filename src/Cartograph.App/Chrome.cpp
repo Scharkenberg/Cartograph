@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cwchar>
 #include <cwctype>
+#include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Foundation.Metadata.h>
@@ -15,7 +16,6 @@
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Markup.h>
-#include <winrt/Windows.UI.Xaml.Media.Animation.h>
 
 using namespace winrt;
 using namespace Windows::UI::Xaml;
@@ -61,7 +61,7 @@ namespace
 	std::wstring Coordinates(double latitude, double longitude)
 	{
 		wchar_t text[80];
-		swprintf_s(text, L"%.4f\u00B0 %lc, %.4f\u00B0 %lc", std::abs(latitude), latitude < 0 ? L'S' : L'N', std::abs(longitude), longitude < 0 ? L'W' : L'E');
+		swprintf_s(text, L"%.5f\u00B0 %lc, %.5f\u00B0 %lc", std::abs(latitude), latitude < 0 ? L'S' : L'N', std::abs(longitude), longitude < 0 ? L'W' : L'E');
 		return text;
 	}
 
@@ -80,16 +80,24 @@ namespace
 		return text;
 	}
 
-	// "bus_stop" is "Bus stop" to people.
+	// OpenStreetMap's word for what a place is, as people would say it.
 	std::wstring Kind(std::wstring kind)
 	{
-		if (kind == L"station") return L"Railway station";
+		static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{
+			{ L"alcohol", L"Wine and spirits" }, { L"atm", L"Cash machine" }, { L"attraction", L"Sight" }, { L"beauty", L"Beauty salon" }, { L"beer", L"Pub" }, { L"biergarten", L"Beer garden" },
+			{ L"books", L"Bookshop" }, { L"car", L"Car dealer" }, { L"chemist", L"Drugstore" }, { L"convenience", L"Convenience store" }, { L"doctors", L"Doctor" }, { L"doityourself", L"DIY store" },
+			{ L"dry_cleaning", L"Dry cleaner" }, { L"fast_food", L"Fast food" }, { L"fuel", L"Filling station" }, { L"halt", L"Railway stop" }, { L"information", L"Tourist information" }, { L"jewelry", L"Jeweller" },
+			{ L"mall", L"Shopping center" }, { L"neighborhood", L"Quarter" }, { L"pitch", L"Sports ground" }, { L"post_box", L"Letter box" }, { L"station", L"Railway station" }, { L"subway_entrance", L"Subway entrance" },
+			{ L"ticket", L"Ticket office" }, { L"townhall", L"Town hall" }, { L"variety_store", L"Variety store" } };
+		for (auto const& [word, text] : words) if (kind == word) return text;
+		// Shops are called by what they sell.
+		static constexpr std::wstring_view goods[]{ L"antiques", L"art", L"bag", L"bicycle", L"chocolate", L"clothes", L"coffee", L"computer", L"cosmetics", L"electronics", L"fabric", L"furniture", L"gift", L"hardware",
+			L"mobile_phone", L"music", L"musical_instrument", L"outdoor", L"perfumery", L"pet", L"photo", L"second_hand", L"shoes", L"sports", L"stationery", L"tea", L"tobacco", L"toys", L"video_games", L"watches", L"wine" };
+		if (std::find(std::begin(goods), std::end(goods), kind) != std::end(goods)) kind += L"_shop";
 		std::replace(kind.begin(), kind.end(), L'_', L' ');
 		if (!kind.empty()) kind[0] = static_cast<wchar_t>(std::towupper(kind[0]));
 		return kind;
 	}
-
-	std::wstring NameOf(Spot const& s) { return !s.Name.empty() ? std::wstring(s.Name) : s.Kind.empty() ? Coordinates(s.Latitude, s.Longitude) : Kind(std::wstring(s.Kind)); }
 
 	// How close a place wants to be seen.
 	double ZoomFor(std::wstring_view kind)
@@ -106,65 +114,21 @@ namespace
 		return text;
 	}
 
+	bool Same(double a, double b) { return std::abs(a - b) < 3e-6; } // places are kept with six digits
+
 	bool FromText(wchar_t const* text, View& v) { return swscanf_s(text, L"%lf,%lf,%lf,%lf,%lf", &v.latitude, &v.longitude, &v.zoom, &v.bearing, &v.pitch) == 5; }
 
-	std::wstring SmallMap(wchar_t const* const (&colors)[6])
-	{
-		std::wstring text;
-		for (auto const* c = SmallMapXaml; *c; ++c)
-			if (*c == L'%') text += colors[*++c - L'0'];
-			else text += *c;
-		return text;
-	}
-
-	Grid Build()
-	{
-		std::wstring text(ChromeXaml);
-		for (auto const& [mark, map] : { std::pair{ std::wstring(L"%LIGHT%"), SmallMap(LightMap) }, std::pair{ std::wstring(L"%DARK%"), SmallMap(DarkMap) } })
-			for (size_t at; (at = text.find(mark)) != text.npos;) text.replace(at, mark.size(), map);
-		return Markup::XamlReader::Load(text).as<Grid>();
-	}
+	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 }
 
-Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(map)), m_root(Build()), m_logStats(logStats)
+Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(map)), m_root(Markup::XamlReader::Load(ChromeXaml).as<Grid>()), m_logStats(logStats)
 {
 	m_sheet = Find(L"Sheet");
-	m_content = Find(L"Content");
-	m_slide = m_sheet.RenderTransform().as<TranslateTransform>();
 	Find<Grid>(L"MapHost").Children().Append(m_map);
 
 	m_root.SizeChanged([this](auto&&, auto&&) { Arrange(); });
-	m_sheet.SizeChanged([this](auto&&, auto&&) { if (!m_open && !m_dragging && !m_sliding) Rest(); });
-
-	// The sheet follows the finger and ends open or closed; a tap does the same as a drag.
-	auto const header = Find(L"Header");
-	header.Tapped([this](auto&&, auto&&) { Open(!m_open); });
-	Find<Button>(L"Toggle").Click([this](auto&&, auto&&) { Open(!m_open); });
-	header.ManipulationStarted([this](auto&&, auto&&) {
-		if (m_wide) return;
-		m_dragging = true;
-		double const was = m_slide.Y();
-		if (m_sliding) { m_sliding.Stop(); m_sliding = nullptr; m_slide.Y(was); }
-		if (m_content.Visibility() == Visibility::Visible) { m_hidden = m_content.ActualHeight(); return; }
-		double const closed = m_sheet.ActualHeight();
-		m_content.Visibility(Visibility::Visible);
-		m_sheet.UpdateLayout();
-		m_hidden = m_sheet.ActualHeight() - closed;
-		m_slide.Y(m_hidden);
-	});
-	header.ManipulationDelta([this](auto&&, ManipulationDeltaRoutedEventArgs const& e) {
-		if (m_dragging) m_slide.Y(std::clamp(m_slide.Y() + e.Delta().Translation.Y, 0.0, std::max(0.0, m_hidden)));
-	});
-	header.ManipulationCompleted([this](auto&&, ManipulationCompletedRoutedEventArgs const& e) {
-		if (!m_dragging)
-		{
-			if (m_wide && std::abs(e.Cumulative().Translation.Y) > 24) Open(e.Cumulative().Translation.Y > 0);
-			return;
-		}
-		m_dragging = false;
-		float const speed = e.Velocities().Linear.Y; // DIPs per ms
-		Settle(std::abs(speed) > 0.3f ? speed < 0 : m_slide.Y() < m_hidden / 2, m_slide.Y());
-	});
+	// The names of the map's makers and the scale stand clear of the sheet.
+	m_sheet.SizeChanged([this](auto&&, auto&&) { Clear(); });
 
 	// The compass is also a handle: a mouse has no other way to turn and tilt the map.
 	auto const compass = Find(L"Compass");
@@ -188,28 +152,18 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_ticking.Interval(std::chrono::seconds(1));
 	m_ticking.Tick([this](auto&&, auto&&) { Tick(); });
 
-	Find<Button>(L"Save").Click([this](auto&&, auto&&) {
-		auto name = m_map.Place();
-		for (auto const& p : m_places) if (p.name == name) { name = L""; break; } // a second view of the same place goes by its position
-		auto const v = Now();
-		AddPlace(name.empty() ? Coordinates(v.latitude, v.longitude) : std::wstring(name), v);
-	});
-
 	using Cartograph::Maps::Highlight;
 	for (auto const& [name, kind] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
 		Find<Primitives::ToggleButton>(name).Click([this, kind = kind](auto&&, auto&&) { this->Highlight(m_map.Highlighted() == kind ? Highlight::None : kind); });
 
 	// The search runs a moment after the last letter.
 	Find<Button>(L"SearchOpen").Click([this](auto&&, auto&&) { Search(L""); });
-	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); Open(false); });
+	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); });
 	m_typing.Interval(std::chrono::milliseconds(150));
 	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
 	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Search) m_typing.Start(); });
 	Find<TextBox>(L"Query").KeyDown([this](auto&&, KeyRoutedEventArgs const& e) {
-		if (e.Key() != Windows::System::VirtualKey::Enter || m_results.empty()) return;
-		e.Handled(true);
-		auto const first = m_results.front();
-		Select(first, true);
+		if (e.Key() == Windows::System::VirtualKey::Enter && PickFirst()) e.Handled(true);
 	});
 	auto const keyboard = Windows::UI::ViewManagement::InputPane::GetForCurrentView();
 	keyboard.Showing([this](auto&&, Windows::UI::ViewManagement::InputPaneVisibilityEventArgs const& e) {
@@ -227,7 +181,6 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (m_bar == Bar::Measure) Measure(s.Latitude, s.Longitude);
 		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
 		else if (m_spot) Deselect();
-		else if (!m_wide) Open(false);
 	});
 	m_map.SpotHeld([this](auto&&, Spot s) {
 		if (m_bar == Bar::Measure) { Measure(s.Latitude, s.Longitude); return; }
@@ -236,9 +189,28 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	});
 	Find<Button>(L"SpotSave").Click([this](auto&&, auto&&) {
 		if (!m_spot) return;
-		auto const v = Now();
-		AddPlace(NameOf(*m_spot), { m_spot->Latitude, m_spot->Longitude, std::max(v.zoom, ZoomFor(m_spot->Kind)), v.bearing, v.pitch });
-		Find<Button>(L"SpotSave").Content(box_value(L"Saved"));
+		if (auto const at = Saved(*m_spot); at != m_places.end()) m_places.erase(at);
+		else
+		{
+			auto const v = Now();
+			m_places.insert(m_places.begin(), { *m_spot, { m_spot->Latitude, m_spot->Longitude, std::max(v.zoom, ZoomFor(m_spot->Kind)), v.bearing, v.pitch } });
+			crashlog::Write(L"app: a place saved");
+		}
+		SavePlaces();
+		Write();
+	});
+	Find<Button>(L"SpotCopy").Click([this](auto&&, auto&&) {
+		if (!m_spot) return;
+		try
+		{
+			Windows::ApplicationModel::DataTransfer::DataPackage package;
+			wchar_t text[60];
+			swprintf_s(text, L"%.5f, %.5f", m_spot->Latitude, m_spot->Longitude); // as other maps read it
+			package.SetText(text);
+			Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
+			Find<TextBlock>(L"SpotCopied").Text(L"\uE73E"); // a check mark
+		}
+		catch (hresult_error const&) {} // already in the log
 	});
 	Find<Button>(L"SpotShare").Click([this](auto&&, auto&&) { Share(); });
 	Find<Button>(L"SpotMeasure").Click([this](auto&&, auto&&) {
@@ -277,11 +249,9 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_system.ColorValuesChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
 		dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [this] { ApplyLook(); });
 	});
+	Find<Button>(L"SettingsOpen").Click([this](auto&&, auto&&) { ShowSettings(true); });
+	Find<Button>(L"SettingsClose").Click([this](auto&&, auto&&) { ShowSettings(false); });
 	Find<Button>(L"SourceRow").Click([this](auto&&, auto&&) { askForKey(); });
-	Find<Button>(L"StatsRow").Click([this](auto&&, auto&&) {
-		ShowStats(!m_showStats);
-		Settings().Insert(L"stats", box_value(m_showStats));
-	});
 	Find<Button>(L"LogRow").Click([this](auto&&, auto&&) { showLog(); });
 
 	// The map reaches under the title bar of a PC and under the bars of a phone.
@@ -295,9 +265,18 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	auto const settings = Settings();
 	SetLook(static_cast<Look>(std::clamp(unbox_value_or<int32_t>(settings.TryLookup(L"look"), 0), 0, 2)), false);
 	ShowStats(unbox_value_or<bool>(settings.TryLookup(L"stats"), false));
+	auto const stats = Find<ToggleSwitch>(L"StatsRow");
+	stats.IsOn(m_showStats);
+	stats.Toggled([this, stats = make_weak(stats)](auto&&, auto&&) {
+		ShowStats(stats.get().IsOn());
+		Settings().Insert(L"stats", box_value(m_showStats));
+	});
+	auto const own = Windows::ApplicationModel::Package::Current().Id().Version();
+	wchar_t about[60];
+	swprintf_s(about, L"Cartograph %u.%u.%u", own.Major, own.Minor, own.Build);
+	Find<TextBlock>(L"About").Text(about);
 	ShowSource();
 	LoadPlaces();
-	ListPlaces();
 	TurnCompass();
 	Write();
 }
@@ -315,97 +294,39 @@ void Chrome::Arrange()
 	double const top = std::max<double>(std::max(0.f, visible.Y - all.Y), bar.Height()), bottom = std::max<double>(std::max(0.f, all.Y + all.Height - visible.Y - visible.Height), m_keyboard);
 
 	m_wide = width >= 600 || width > height;
-	auto const sheet = m_sheet.as<Border>();
-	if (m_wide)
-	{
-		sheet.HorizontalAlignment(HorizontalAlignment::Left);
-		sheet.VerticalAlignment(VerticalAlignment::Top);
-		sheet.Width(std::min(340.0, width * 0.56));
-		sheet.Margin({ left + 12, top + 8, 0, 0 });
-		sheet.MaxHeight(std::max(100.0, height - top - bottom - 20));
-		sheet.Padding({});
-		sheet.CornerRadius({ 16, 16, 16, 16 });
-		sheet.BorderThickness({ 1, 1, 1, 1 });
-	}
-	else
-	{
-		sheet.HorizontalAlignment(HorizontalAlignment::Stretch);
-		sheet.VerticalAlignment(VerticalAlignment::Bottom);
-		sheet.Width(std::nan(""));
-		sheet.Margin({});
-		sheet.MaxHeight(std::max(100.0, height - top - 72)); // the compass stays in sight
-		sheet.Padding({ left, 0, right, bottom });
-		sheet.CornerRadius({ 18, 18, 0, 0 });
-		sheet.BorderThickness({ 0, 1, 0, 0 });
-	}
+	// On a phone the search takes the whole screen, and the keyboard needs half of it.
+	bool const whole = !m_wide && m_bar == Bar::Search;
+	double const most = std::max(100.0, height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
+	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
+	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
+	m_sheet.Width(m_wide ? std::min(340.0, width * 0.56) : std::nan(""));
+	m_sheet.Height(whole ? most : std::nan(""));
+	m_sheet.MaxHeight(most);
+	m_sheet.Margin(m_wide ? Thickness{ left + 12, top + 8, 0, 0 } : Thickness{});
+	m_sheet.as<Border>().Padding(m_wide ? Thickness{} : Thickness{ left, 0, right, bottom });
+	Find<Grid>(L"Settings").Padding({ left, top, right, bottom });
+	m_left = left;
+	m_bottom = bottom;
 	Find(L"Shade").Height(top > 0 ? top + 16 : 0); // keeps the clock and the window's buttons readable
-	Find(L"Tools").Margin({ 0, top + 8, right + 12, 0 });
+	auto const tools = Find(L"Tools");
+	tools.Margin({ 0, top + 8, right + 12, 0 });
+	tools.Visibility(whole ? Visibility::Collapsed : Visibility::Visible);
 	Find(L"Zoom").Visibility(m_wide ? Visibility::Visible : Visibility::Collapsed);
 	auto const stats = Find(L"Stats");
 	stats.VerticalAlignment(m_wide ? VerticalAlignment::Bottom : VerticalAlignment::Top);
 	stats.HorizontalAlignment(m_wide ? HorizontalAlignment::Right : HorizontalAlignment::Left);
 	stats.Margin({ left + 12, top + 8, right + 12, bottom + 28 });
-	if (m_sliding) m_sliding.Stop();
-	m_sliding = nullptr;
-	m_dragging = false;
-	Rest();
+	TurnCompass();
+	Clear();
 }
 
-void Chrome::Open(bool open)
+void Chrome::Clear()
 {
-	if (open == m_open || m_dragging) return;
-	double from = m_slide.Y();
-	if (open && m_content.Visibility() == Visibility::Collapsed)
-	{
-		double const closed = m_sheet.ActualHeight();
-		m_content.Visibility(Visibility::Visible);
-		m_sheet.UpdateLayout();
-		m_hidden = m_sheet.ActualHeight() - closed;
-		from = m_hidden;
-	}
-	else if (!open && m_sheet.ActualHeight() > 0) m_hidden = m_content.ActualHeight();
-	Settle(open, from);
-}
-
-void Chrome::Settle(bool open, double from)
-{
-	crashlog::Write(open ? L"app: the sheet opens" : L"app: the sheet closes");
-	m_open = open;
-	if (!open && m_bar == Bar::Search) EndSearch();
-	if (m_sliding) { m_sliding.Stop(); m_sliding = nullptr; }
-	if (m_wide || !m_system.AnimationsEnabled()) { Rest(); return; }
-
-	m_slide.Y(from);
-	Animation::DoubleAnimation move;
-	move.From(from);
-	move.To(open ? 0 : m_hidden);
-	move.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(260)));
-	Animation::CubicEase ease;
-	ease.EasingMode(Animation::EasingMode::EaseOut);
-	move.EasingFunction(ease);
-	Animation::Storyboard::SetTarget(move, m_slide);
-	Animation::Storyboard::SetTargetProperty(move, L"Y");
-	m_sliding = Animation::Storyboard();
-	m_sliding.Children().Append(move);
-	m_sliding.Completed([this, mine = make_weak(m_sliding)](auto&&, auto&&) {
-		if (mine.get() != m_sliding) return; // another movement took over
-		m_sliding.Stop();
-		m_sliding = nullptr;
-		Rest();
-	});
-	m_sliding.Begin();
-}
-
-// The sheet lies still: what is hidden is not laid out or drawn any more, and the map's credit stands clear of it.
-void Chrome::Rest()
-{
-	m_slide.Y(0);
-	m_content.Visibility(m_open ? Visibility::Visible : Visibility::Collapsed);
-	Find<Shapes::Path>(L"Chevron").RenderTransformOrigin({ 0.5f, 0.5f });
-	ScaleTransform flip;
-	flip.ScaleY(m_open == m_wide ? 1 : -1);
-	Find<Shapes::Path>(L"Chevron").RenderTransform(flip);
-	if (!m_open) m_map.CreditMargin({ 0, 0, 0, m_wide ? 0 : m_sheet.ActualHeight() });
+	double const sheet = m_wide ? 0 : m_sheet.ActualHeight();
+	if (!m_wide && m_bar == Bar::Search) return; // all is covered
+	m_map.CreditMargin({ 0, 0, 0, sheet });
+	// On a phone the makers' names take the whole width, so the scale goes above them.
+	Find(L"Scale").Margin({ m_left + 12, 0, 0, m_wide ? m_bottom + 10 : sheet + 24 });
 }
 
 // ---- the map ----
@@ -413,31 +334,22 @@ void Chrome::Rest()
 void Chrome::TurnCompass()
 {
 	m_root.FindName(L"CompassTurn").as<RotateTransform>().Angle(-m_map.Bearing());
+	// Fingers turn and tilt the map by themselves, so a phone needs the compass only for the way back.
+	bool const plain = std::abs(m_map.Bearing()) < 0.5 && m_map.Pitch() < 0.5;
+	Find(L"Compass").Visibility(m_wide || !plain ? Visibility::Visible : Visibility::Collapsed);
 	m_root.FindName(L"CompassTilt").as<PlaneProjection>().RotationX(-m_map.Pitch());
 }
 
 void Chrome::Write()
 {
 	auto const v = Now();
-	std::wstring title, subtitle;
 	if (m_bar == Bar::Measure)
 	{
 		double meters = 0;
 		for (size_t i = 2; i + 1 < m_line.size(); i += 2) meters += Meters(m_line[i - 2], m_line[i - 1], m_line[i], m_line[i + 1]);
-		title = Length(meters);
-		subtitle = L"Tap the map to add a point";
+		SetText(Find<TextBlock>(L"Measured"), Length(meters));
 	}
-	else if (m_spot)
-	{
-		title = NameOf(*m_spot);
-		subtitle = m_spot->Kind.empty() ? L"Dropped pin" : m_spot->Name.empty() ? L"" : Kind(std::wstring(m_spot->Kind));
-		auto const add = [&](std::wstring const& text) { subtitle += (subtitle.empty() ? L"" : L"  \u00B7  ") + text; };
-		if (m_here) add(Length(Meters(m_here->first, m_here->second, m_spot->Latitude, m_spot->Longitude)) + L" away");
-		if (!m_spot->Kind.empty()) add(Coordinates(m_spot->Latitude, m_spot->Longitude));
-	}
-	std::wstring const place(m_map.Place()), region(m_map.Region()), at = Coordinates(v.latitude, v.longitude);
-	SetText(Find<TextBlock>(L"Title"), !title.empty() ? title : place.empty() ? at : place);
-	SetText(Find<TextBlock>(L"Subtitle"), !title.empty() ? subtitle : place.empty() ? L"Middle of the map" : region.empty() ? at : region + L"  \u00B7  " + at);
+	else if (m_spot) WriteSpot();
 
 	// The longest round distance that fits into 76 DIPs.
 	double const meters = 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom)), most = meters * 76;
@@ -448,6 +360,32 @@ void Chrome::Write()
 	else swprintf_s(text, L"%.0f m", length);
 	SetText(Find<TextBlock>(L"ScaleText"), text);
 	Find(L"ScaleBar").Width(std::round(length / meters));
+}
+
+void Chrome::WriteSpot()
+{
+	std::wstring const name(m_spot->Name), kind(m_spot->Kind);
+	SetText(Find<TextBlock>(L"SpotName"), !name.empty() ? name : !kind.empty() ? Kind(kind) : L"Dropped pin");
+	std::wstring about = name.empty() ? L"" : Kind(kind);
+	if (m_here) about += (about.empty() ? L"" : L", ") + Length(Meters(m_here->first, m_here->second, m_spot->Latitude, m_spot->Longitude)) + L" away";
+	auto const line = Find<TextBlock>(L"SpotAbout");
+	SetText(line, about);
+	line.Visibility(about.empty() ? Visibility::Collapsed : Visibility::Visible);
+
+	// The street is the nearest one, which need not be the one in the address.
+	bool const large = kind == L"country" || kind == L"state" || kind == L"city" || kind == L"town" || kind == L"village" || kind == L"water";
+	auto const around = m_map.PinAddress();
+	std::wstring address;
+	for (auto const& part : { around.Street, around.Quarter, around.Town })
+	{
+		if (part.empty() || part == name || (kind == L"road" && part == around.Street)) continue;
+		address += (address.empty() ? part == around.Street ? L"Near " : L"" : L", ") + std::wstring(part);
+	}
+	auto const where = Find<TextBlock>(L"SpotAddress");
+	SetText(where, address.empty() ? L" " : address); // its line is kept free until it is known
+	where.Visibility(large ? Visibility::Collapsed : Visibility::Visible);
+	SetText(Find<TextBlock>(L"SpotAt"), Coordinates(m_spot->Latitude, m_spot->Longitude));
+	Find<Button>(L"SpotSave").Content(box_value(Saved(*m_spot) != m_places.end() ? L"Remove" : L"Save"));
 }
 
 void Chrome::ZoomBy(double step)
@@ -477,12 +415,13 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	if (Window::Current().Content() != m_root || VisualTreeHelper::GetOpenPopups(Window::Current()).Size()) return;
 	bool const typing = Find<TextBox>(L"Query").FocusState() != FocusState::Unfocused;
 	if (typing && e.VirtualKey() != VirtualKey::Escape) return;
+	if (Find(L"Settings").Visibility() == Visibility::Visible && e.VirtualKey() != VirtualKey::Escape) return;
 	switch (e.VirtualKey())
 	{
 	case VirtualKey::Add: case static_cast<VirtualKey>(0xBB): ZoomBy(1); break;
 	case VirtualKey::Subtract: case static_cast<VirtualKey>(0xBD): ZoomBy(-1); break;
 	case VirtualKey::N: NorthUp(); break;
-	case VirtualKey::Escape: Back(); break;
+	case VirtualKey::Escape: if (!Back()) return; break;
 	default: return;
 	}
 	e.Handled(true);
@@ -490,7 +429,7 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 
 bool Chrome::Back()
 {
-	if (m_open) Open(false); // ends a search as well
+	if (Find(L"Settings").Visibility() == Visibility::Visible) ShowSettings(false);
 	else if (m_bar == Bar::Search) EndSearch();
 	else if (m_bar == Bar::Measure || m_spot) Deselect();
 	else if (m_map.Highlighted() != Cartograph::Maps::Highlight::None) Highlight(Cartograph::Maps::Highlight::None);
@@ -504,12 +443,11 @@ void Chrome::ShowBar(Bar bar)
 {
 	m_bar = bar;
 	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
-	show(L"ChipsBar", bar == Bar::Chips);
+	show(L"HomeBar", bar == Bar::Home);
 	show(L"SearchBar", bar == Bar::Search);
 	show(L"SpotBar", bar == Bar::Spot);
 	show(L"MeasureBar", bar == Bar::Measure);
-	show(L"Results", bar == Bar::Search);
-	show(L"Home", bar != Bar::Search);
+	Arrange();
 }
 
 void Chrome::Highlight(Cartograph::Maps::Highlight kind)
@@ -518,7 +456,6 @@ void Chrome::Highlight(Cartograph::Maps::Highlight kind)
 	m_map.Highlighted(kind);
 	for (auto const& [name, own] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
 		Find<Primitives::ToggleButton>(name).IsChecked(own == kind);
-	// Places are only in the tiles from zoom 14 on.
 	// From here on the tiles hold all places: CARTO's a zoom later than OpenFreeMap's.
 	double const nearby = m_map.CartoKey().empty() ? 14.1 : 15.1;
 	if (auto v = Now(); kind != Highlight::None && v.zoom < nearby) { v.zoom = nearby; Go(v); }
@@ -526,13 +463,13 @@ void Chrome::Highlight(Cartograph::Maps::Highlight kind)
 
 void Chrome::Search(std::wstring const& text)
 {
+	ShowSettings(false);
 	m_results.clear();
 	ShowBar(Bar::Search);
 	auto const box = Find<TextBox>(L"Query");
 	box.Text(text);
 	box.SelectionStart(static_cast<int32_t>(text.size()));
 	FindNames(text);
-	Open(true);
 	box.Focus(FocusState::Programmatic);
 }
 
@@ -540,9 +477,9 @@ void Chrome::EndSearch()
 {
 	if (m_bar != Bar::Search) return;
 	m_typing.Stop();
-	ShowBar(m_spot ? Bar::Spot : Bar::Chips);
+	ShowBar(m_spot ? Bar::Spot : Bar::Home);
 	Find<StackPanel>(L"Results").Children().Clear();
-	Find<Button>(L"Toggle").Focus(FocusState::Programmatic); // sends the keyboard away
+	Find<Button>(m_spot ? L"SpotClose" : L"SearchOpen").Focus(FocusState::Pointer); // sends the keyboard away
 }
 
 fire_and_forget Chrome::FindNames(std::wstring text)
@@ -561,48 +498,60 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 
 	auto const list = Find<StackPanel>(L"Results");
 	list.Children().Clear();
-	if (m_results.empty())
-	{
-		TextBlock none;
-		none.Text(text.empty() ? L"Finds places on every map you have opened in the last 30 days, also offline." : L"Not on the maps you have opened so far. Move the map there once, then it can be found.");
-		none.TextWrapping(TextWrapping::Wrap);
-		none.FontSize(14);
-		none.Opacity(0.7);
-		none.Margin({ 0, 0, 0, 10 });
-		list.Children().Append(none);
-	}
-	auto const v = Now();
-	for (auto const& s : m_results)
-	{
+	auto const say = [&](wchar_t const* words) {
+		TextBlock block;
+		block.Text(words);
+		block.TextWrapping(TextWrapping::Wrap);
+		block.FontSize(14);
+		block.Opacity(0.7);
+		block.Margin({ 16, 8, 16, 8 });
+		list.Children().Append(block);
+	};
+	auto const add = [&](Spot const& s, auto action) {
 		TextBlock name, about;
 		name.Text(NameOf(s));
 		name.FontSize(15);
 		name.TextTrimming(TextTrimming::CharacterEllipsis);
-		double const away = m_here ? Meters(m_here->first, m_here->second, s.Latitude, s.Longitude) : Meters(v.latitude, v.longitude, s.Latitude, s.Longitude);
-		about.Text((s.Kind.empty() ? L"Coordinates" : Kind(std::wstring(s.Kind))) + L"  \u00B7  " + Length(away) + (m_here ? L" away" : L" from here on the map"));
-		about.FontSize(12.5);
+		std::wstring line = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
+		if (m_here) line += (line.empty() ? L"" : L", ") + Length(Meters(m_here->first, m_here->second, s.Latitude, s.Longitude)) + L" away";
+		about.Text(line);
+		about.FontSize(13);
 		about.Opacity(0.7);
 		about.TextTrimming(TextTrimming::CharacterEllipsis);
 		StackPanel both;
 		both.Children().Append(name);
-		both.Children().Append(about);
+		if (!line.empty()) both.Children().Append(about);
 		Button row;
-		row.Style(m_root.Resources().Lookup(box_value(L"Flat")).as<Windows::UI::Xaml::Style>());
-		row.Height(52);
-		row.Margin({ -10, 0, -10, 0 });
-		row.Padding({ 10, 0, 10, 0 });
+		row.Style(StyleOf(m_root, L"Row"));
 		row.Content(both);
-		row.Click([this, s](auto&&, auto&&) { Select(s, true); });
+		row.Click([action](auto&&, auto&&) { action(); });
 		list.Children().Append(row);
+	};
+	if (text.find_first_not_of(L' ') == text.npos)
+	{
+		if (m_places.empty()) say(L"Finds names on the maps you opened in the last 30 days, also offline. Places that you save are listed here.");
+		else say(L"Saved places");
+		for (auto const& p : m_places) add(p.spot, [this, p] { Select(p.spot, false); m_map.IsFollowing(false); Go(p.view); });
 	}
+	else if (m_results.empty()) say(L"Nothing found. Only maps opened in the last 30 days are searched.");
+	for (auto const& s : m_results) add(s, [this, s] { Select(s, true); });
+}
+
+bool Chrome::PickFirst()
+{
+	if (m_results.empty()) return false;
+	auto const first = m_results.front();
+	Select(first, true);
+	return true;
 }
 
 void Chrome::Select(Spot const& spot, bool go)
 {
+	ShowSettings(false);
 	m_spot = spot;
 	EndSearch();
 	ShowBar(Bar::Spot);
-	Find<Button>(L"SpotSave").Content(box_value(L"Save"));
+	Find<TextBlock>(L"SpotCopied").Text(L"\uE8C8");
 	m_map.ShowPin(spot.Latitude, spot.Longitude);
 	if (go)
 	{
@@ -611,7 +560,21 @@ void Chrome::Select(Spot const& spot, bool go)
 		Go({ spot.Latitude, spot.Longitude, ZoomFor(spot.Kind), v.bearing, v.pitch });
 	}
 	Write();
-	if (!m_wide) Open(false);
+	if (!go) Uncover(spot);
+}
+
+// Moves the map when the sheet lies over the place. The tilt is left out, as the place only has to come into sight.
+void Chrome::Uncover(Spot const& spot)
+{
+	m_sheet.UpdateLayout();
+	constexpr double k = 3.14159265358979 / 180;
+	auto const v = Now();
+	double const world = 512 * std::exp2(v.zoom);
+	auto const down = [&](double latitude) { return -std::asinh(std::tan(latitude * k)) / (2 * 3.14159265358979) * world; };
+	double const x = (spot.Longitude - v.longitude) / 360 * world, y = down(spot.Latitude) - down(v.latitude), c = std::cos(v.bearing * k), s = std::sin(v.bearing * k);
+	double const right = m_root.ActualWidth() / 2 + x * c + y * s, below = m_root.ActualHeight() / 2 + y * c - x * s;
+	bool const covered = m_wide ? right < m_sheet.ActualWidth() + 30 && below < m_sheet.ActualHeight() + 80 : below > m_root.ActualHeight() - m_sheet.ActualHeight() - 40;
+	if (covered) Go({ spot.Latitude, spot.Longitude, v.zoom, v.bearing, v.pitch });
 }
 
 void Chrome::Deselect()
@@ -620,7 +583,7 @@ void Chrome::Deselect()
 	m_line.clear();
 	m_map.HidePin();
 	m_map.ShowLine({});
-	ShowBar(Bar::Chips);
+	ShowBar(Bar::Home);
 	Write();
 }
 
@@ -713,15 +676,12 @@ fire_and_forget Chrome::TellRefused()
 
 // ---- places ----
 
-void Chrome::AddPlace(std::wstring name, View const& view)
+std::vector<Chrome::Place>::iterator Chrome::Saved(Spot const& spot)
 {
-	std::replace(name.begin(), name.end(), L'\n', L' ');
-	m_places.insert(m_places.begin(), { std::move(name), view });
-	SavePlaces();
-	ListPlaces();
-	crashlog::Write(L"app: a place saved");
+	return std::find_if(m_places.begin(), m_places.end(), [&](Place const& p) { return Same(p.spot.Latitude, spot.Latitude) && Same(p.spot.Longitude, spot.Longitude); });
 }
 
+// A line for each: the view, the name and the kind, which older lines lack.
 void Chrome::LoadPlaces()
 {
 	std::wstring const text(unbox_value_or<hstring>(Settings().TryLookup(L"places"), L""));
@@ -731,7 +691,8 @@ void Chrome::LoadPlaces()
 		Place p;
 		if (tab < end && FromText(text.c_str() + at, p.view))
 		{
-			p.name = text.substr(tab + 1, end - tab - 1);
+			size_t const second = std::min(text.find(L'\t', tab + 1), end);
+			p.spot = { hstring(text.substr(tab + 1, second - tab - 1)), hstring(second < end ? text.substr(second + 1, end - second - 1) : L""), p.view.latitude, p.view.longitude };
 			m_places.push_back(std::move(p));
 		}
 		at = end + 1;
@@ -745,7 +706,9 @@ void Chrome::SavePlaces()
 	size_t kept = 0;
 	for (auto const& p : m_places)
 	{
-		auto const line = ToText(p.view) + L'\t' + p.name.substr(0, 80) + L'\n';
+		std::wstring name = NameOf(p.spot).substr(0, 80);
+		std::replace_if(name.begin(), name.end(), [](wchar_t c) { return c == L'\n' || c == L'\t'; }, L' ');
+		auto const line = ToText(p.view) + L'\t' + name + L'\t' + std::wstring(p.spot.Kind) + L'\n';
 		if (text.size() + line.size() > 3900) break;
 		text += line;
 		++kept;
@@ -754,40 +717,9 @@ void Chrome::SavePlaces()
 	Settings().Insert(L"places", box_value(text));
 }
 
-void Chrome::ListPlaces()
-{
-	auto const row = Find<StackPanel>(L"Places");
-	row.Children().Clear();
-	for (size_t i = 0; i < m_places.size(); ++i)
-	{
-		Button b;
-		b.Style(m_root.Resources().Lookup(box_value(L"PlaceButton")).as<Windows::UI::Xaml::Style>());
-		b.Content(box_value(m_places[i].name));
-		b.Click([this, view = m_places[i].view](auto&&, auto&&) {
-			m_map.IsFollowing(false);
-			Go(view);
-			if (!m_wide) Open(false);
-		});
-		auto const menu = [this, i, b = make_weak(b)] {
-			MenuFlyoutItem remove;
-			remove.Text(L"Remove");
-			remove.Click([this, i](auto&&, auto&&) {
-				if (i < m_places.size()) m_places.erase(m_places.begin() + i);
-				SavePlaces();
-				ListPlaces();
-			});
-			MenuFlyout flyout;
-			flyout.Items().Append(remove);
-			if (auto const button = b.get()) flyout.ShowAt(button);
-		};
-		b.RightTapped([menu](auto&&, auto&&) { menu(); }); // also when a finger is held
-		row.Children().Append(b);
-	}
-	Find(L"NoPlaces").Visibility(m_places.empty() ? Visibility::Visible : Visibility::Collapsed);
-	Find(L"PlacesRow").Visibility(m_places.empty() ? Visibility::Collapsed : Visibility::Visible);
-}
-
 // ---- settings ----
+
+void Chrome::ShowSettings(bool show) { Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed); }
 
 void Chrome::SetLook(Look look, bool remember)
 {
@@ -815,13 +747,17 @@ void Chrome::ApplyLook()
 	ColorStatusBar(ink);
 }
 
-void Chrome::ShowSource() { Find<TextBlock>(L"Source").Text(m_map.CartoKey().empty() ? L"OpenFreeMap, add a CARTO key" : L"CARTO, with your key"); }
+void Chrome::ShowSource()
+{
+	bool const own = !m_map.CartoKey().empty();
+	Find<TextBlock>(L"Source").Text(own ? L"CARTO, with your key. OpenFreeMap steps in when CARTO refuses it." : L"OpenFreeMap. With a CARTO key of your own, the map comes from CARTO.");
+	Find<Button>(L"SourceRow").Content(box_value(own ? L"Change the CARTO key" : L"Enter a CARTO key"));
+}
 
 void Chrome::ShowStats(bool show)
 {
 	m_showStats = show;
 	Find(L"Stats").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
-	Find<TextBlock>(L"StatsState").Text(show ? L"Shown" : L"Hidden");
 	if (show || m_logStats) { Tick(); m_ticking.Start(); }
 	else m_ticking.Stop();
 }

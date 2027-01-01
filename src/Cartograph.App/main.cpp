@@ -2,7 +2,7 @@
 // Launch arguments, for tests: "basic" draws as on the oldest phones, "light" and "dark" set the look, "log" puts the
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
 // "view=latitude,longitude,zoom,bearing,pitch" opens there,
-// "size=width,height", "open", "show=kind", "find=text" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
+// "size=width,height", "settings", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
 #include <stdexcept>
@@ -115,7 +115,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"open") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -269,8 +269,9 @@ struct App : ApplicationT<App>
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
 
-	// For tests: "size=width,height" makes the window as small as a phone, "open" opens the sheet,
-	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come.
+	// For tests: "size=width,height" makes the window as small as a phone, "settings" opens that page,
+	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
+	// and "pick" takes the first that was found.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -284,7 +285,7 @@ struct App : ApplicationT<App>
 			crashlog::Write(view.TryResizeView({ width, height }) ? L"app: resized" : L"app: not resized");
 		}
 		if (!chrome) co_return;
-		if (Has(L"open")) chrome->Open(true);
+		if (Has(L"settings")) chrome->ShowSettings(true);
 		using Cartograph::Maps::Highlight;
 		for (auto const& [word, kind] : { std::pair{ L"show=food", Highlight::Food }, { L"show=fuel", Highlight::Fuel }, { L"show=stops", Highlight::Stops }, { L"show=toilets", Highlight::Toilets } })
 			if (Has(word)) chrome->Highlight(kind);
@@ -299,6 +300,9 @@ struct App : ApplicationT<App>
 			co_await resume_after(std::chrono::seconds(4));
 			co_await resume_foreground(dispatcher);
 			chrome->Search(arguments.substr(at + 5, arguments.find(L' ', at) - at - 5));
+			co_await resume_after(std::chrono::seconds(1));
+			co_await resume_foreground(dispatcher);
+			if (Has(L"pick")) chrome->PickFirst();
 		}
 	}
 

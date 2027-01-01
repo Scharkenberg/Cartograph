@@ -374,6 +374,7 @@ namespace carto
 							else if (key == "name") name = value.text;
 							else if (key == "kind") p.kind = value.text;
 							else if (key == "kind_detail") p.detail = value.text;
+							else if (key == "cuisine") p.cuisine = value.text;
 							else if (key == "min_zoom") p.minZoom = int(std::clamp<int64_t>(value.number, 0, 99));
 							else if (key == "population_rank") p.population = int(std::clamp<int64_t>(value.number, 0, 99));
 							else if (key == "is_tunnel") p.tunnel = value.number != 0;
@@ -395,11 +396,12 @@ namespace carto
 					auto const [x, y] = parts[0][0];
 					if (x < 0 || x >= TileExtent || y < 0 || y >= TileExtent) continue; // a neighbor's
 					// A church is a place of worship before it is a Christian one.
-					std::string_view const kind = a.subclass.empty() || a.subclass == "yes" || a.cls == "place_of_worship" ? a.cls : a.subclass;
+					std::string kind(a.subclass.empty() || a.subclass == "yes" || a.cls == "place_of_worship" ? a.cls : a.subclass);
+					if (kind == "restaurant" && !p.cuisine.empty()) kind = std::string(p.cuisine.substr(0, p.cuisine.find(';'))) + "_restaurant";
 					size_t cut = std::min<size_t>(name.size(), 200);
 					while (cut < name.size() && cut && (name[cut] & 0xC0) == 0x80) --cut; // not within a letter
 					Poi const poi{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)) };
-					out.mesh.poiText.append(name.substr(0, cut)).append(kind.substr(0, poi.kindSize));
+					out.mesh.poiText.append(name.substr(0, cut)).append(kind, 0, poi.kindSize);
 					out.mesh.pois.push_back(poi);
 					continue;
 				}

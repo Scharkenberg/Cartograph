@@ -26,6 +26,7 @@ namespace carto
 		std::array<Color, size_t(Fill::Count)> fills;
 		Color waterway, buildingEdge, boundary, tunnel, path, rail, casing, service, minor, medium, major, motorway;
 		Color accent, here; // what the user marks, and where the user is
+		std::array<Color, 4> kinds; // dots: food, fuel, stops, toilets
 	};
 
 	Theme const& GetTheme(bool dark);
@@ -38,7 +39,7 @@ namespace carto
 
 	struct Attributes { std::string_view cls, subclass, brunnel; int adminLevel{ 99 }; bool maritime{}, intermittent{}; };
 	// What a feature of the Protomaps schema says; there, every feature has a kind.
-	struct Protomaps { std::string_view kind, detail; int minZoom{ 16 }, population{}; bool tunnel{}; };
+	struct Protomaps { std::string_view kind, detail, cuisine; int minZoom{ 16 }, population{}; bool tunnel{}; };
 	// Changes layer, attributes and rank to what OpenMapTiles would say. type: 1 point, 2 line, 3 area.
 	void FromProtomaps(Protomaps const& p, uint64_t type, std::string_view& layer, Attributes& a, int& rank);
 

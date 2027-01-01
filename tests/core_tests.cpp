@@ -357,6 +357,10 @@ int main(int argc, char** argv)
 		CHECK((places.Find(c, { near }) == Whereabouts{ "Neumarkt", "Dresden" }));
 		c.zoom = 10;
 		CHECK((places.Find(c, {}) == Whereabouts{ "Dresden", "" }));
+		NamedTile const street{ id, named({ { Text::Quarter, 1, "Neumarkt", { { 2100, 2000 } } }, { Text::Road, 1, "Ring", { { 0, 2040 }, { 4096, 2040 } } }, { Text::Road, 1, "Gasse", { { 0, 2300 }, { 4096, 2300 } } } }) };
+		Point const pin{ (id.x + 0.5) / 16384, (id.y + 0.5) / 16384 };
+		CHECK((places.AddressOf(pin, { street }) == Address{ "Ring", "Neumarkt", "Dresden" }));
+		CHECK(!places.AddressOf(pin, { town }));
 		c.center.x += 0.1;
 		CHECK((places.Find(c, {}) == Whereabouts{}));
 	}
