@@ -42,6 +42,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 	m_ticking.Interval(std::chrono::seconds(1));
 	m_ticking.Tick([this](auto&&, auto&&) { Tick(); });
 	Find<Button>(L"DriveEnd").Click([this](auto&&, auto&&) { ended(); });
+	Find<Button>(L"DriveOverview").Click([this](auto&&, auto&&) { overview(m_route); });
 	Find<Button>(L"DriveRepeat").Click([this](auto&&, auto&&) { Tell(GuidanceCall::Early); });
 	Find<Button>(L"DriveSound").Click([this](auto&&, auto&&) {
 		m_mute = !m_mute;
@@ -78,7 +79,7 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, bool try
 	m_german = m_voice.IsGerman();
 	crashlog::Write(tryOut ? L"drive: trying out" : L"drive: begins");
 
-	m_map.ShowRoute(m_route);
+	m_map.ShowRoutes(single_threaded_vector<Route>({ m_route }).GetView(), 0);
 	m_map.AvoidsCarto(!unbox_value_or<bool>(Settings().TryLookup(L"keyGuides"), false));
 	m_map.IsFollowing(true);
 	m_awake = Windows::System::Display::DisplayRequest();
@@ -218,7 +219,7 @@ fire_and_forget Drive::FindAgain()
 	m_steps.clear();
 	for (auto const& s : route.Steps()) m_steps.push_back(s);
 	m_shown = UINT32_MAX;
-	m_map.ShowRoute(route);
+	m_map.ShowRoutes(single_threaded_vector<Route>({ route }).GetView(), 0);
 	auto const at = m_state;
 	Follow(at.Latitude, at.Longitude, 20, m_speed > 2 ? at.Bearing : std::nan(""), m_speed);
 }
@@ -282,10 +283,10 @@ void Drive::WriteSign()
 	auto const next = std::min<size_t>(m_state.Step + 1, m_steps.size() - 1);
 	auto const& step = m_steps[next];
 	double const meters = Rounded(m_state.Meters);
-	std::wstring const far = Length(meters);
-	auto const space = far.find(L' ');
-	SetText(Find<TextBlock>(L"DriveMeters"), off ? L"" : far.substr(0, space));
-	SetText(Find<TextBlock>(L"DriveUnit"), off ? L"" : far.substr(space + 1));
+	std::wstring const distance = Length(meters);
+	auto const space = distance.find(L' ');
+	SetText(Find<TextBlock>(L"DriveMeters"), off ? L"" : distance.substr(0, space));
+	SetText(Find<TextBlock>(L"DriveUnit"), off ? L"" : distance.substr(space + 1));
 	Show(Find(L"DriveFar"), !m_state.HasArrived);
 	for (auto const& [name, post] : { std::pair{ L"Beacon3", 3u }, { L"Beacon2", 2u }, { L"Beacon1", 1u } }) Find(name).Opacity(!off && !m_state.HasArrived && m_state.Beacons >= post ? 1 : 0);
 	bool const then = m_state.ThenAtOnce && m_state.Beacons && !off && next + 1 < m_steps.size();
@@ -391,14 +392,14 @@ void Drive::Tell(GuidanceCall call)
 	if (early)
 	{
 		double const meters = Rounded(m_state.Meters);
-		std::wstring far;
-		if (meters < 1000) far = std::to_wstring(int(meters)) + (m_german ? L" Metern " : L" meters ");
+		std::wstring distance;
+		if (meters < 1000) distance = std::to_wstring(int(meters)) + (m_german ? L" Metern " : L" meters ");
 		else
 		{
 			int const tenths = meters < 10000 ? int(meters / 100 + 0.5) : int(meters / 1000 + 0.5) * 10;
-			far = std::to_wstring(tenths / 10) + (tenths % 10 ? (m_german ? L"," : L".") + std::to_wstring(tenths % 10) : L"") + (m_german ? (tenths == 10 ? L" Kilometer " : L" Kilometern ") : tenths == 10 ? L" kilometer " : L" kilometers ");
+			distance = std::to_wstring(tenths / 10) + (tenths % 10 ? (m_german ? L"," : L".") + std::to_wstring(tenths % 10) : L"") + (m_german ? (tenths == 10 ? L" Kilometer " : L" Kilometern ") : tenths == 10 ? L" kilometer " : L" kilometers ");
 		}
-		text = L"In " + far + text;
+		text = L"In " + distance + text;
 	}
 	if (m_state.ThenAtOnce && next + 1 < m_steps.size()) text += (m_german ? L", dann " : L", then ") + Words(m_steps[next + 1], false);
 	m_voice.Say(text);

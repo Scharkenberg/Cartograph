@@ -294,6 +294,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Primitives::ToggleButton>(L"RouteTurns").Click([this](auto&&, auto&&) { ListSteps(); });
 	Find<Button>(L"RouteGo").Click([this](auto&&, auto&&) { StartDrive(); });
 	m_drive.ended = [this] { EndDrive(); };
+	m_drive.overview = [this](Cartograph::Maps::Route const& r) { m_map.IsFollowing(false); Show(r.South(), r.West(), r.North(), r.East()); };
 	m_drive.resized = [this] { Arrange(); ColorBars(); };
 	m_drive.night = [this](bool dark) { m_night = dark; ApplyLook(); };
 	m_map.RouteTapped([this](auto&&, uint32_t index) { if (m_bar == Bar::Route) Choose(index); });

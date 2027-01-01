@@ -18,6 +18,7 @@ struct Drive
 	Drive(winrt::Cartograph::Maps::MapView map, winrt::Windows::UI::Xaml::Controls::Grid root, Location& location);
 
 	std::function<void()> ended;          // by its own button
+	std::function<void(winrt::Cartograph::Maps::Route const&)> overview; // all of it, until the map is brought back
 	std::function<void()> resized;        // the sign
 	std::function<void(bool dark)> night; // it has become so, or day
 
