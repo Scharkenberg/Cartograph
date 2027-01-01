@@ -224,7 +224,8 @@ namespace carto
 		for (auto const& value : list)
 		{
 			auto const o = value.GetObject();
-			Offer offer{ o.GetNamedString(L"id"), o.GetNamedString(L"name"), o.GetNamedString(L"group"), uint32_t(o.GetNamedNumber(L"day")), uint64_t(o.GetNamedNumber(L"bytes")) };
+			// Not straight to 64 bits: the 32-bit library has no function for that.
+			Offer offer{ o.GetNamedString(L"id"), o.GetNamedString(L"name"), o.GetNamedString(L"group"), uint32_t(o.GetNamedNumber(L"day")), uint32_t(o.GetNamedNumber(L"bytes")) };
 			std::shared_ptr<Guide> guide;
 			WIN32_FILE_ATTRIBUTE_DATA file{};
 			{
