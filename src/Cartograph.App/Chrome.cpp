@@ -448,12 +448,25 @@ void Chrome::Arrange()
 	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.55), 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
 	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
 	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
-	m_sheet.Width(m_wide ? std::min(340.0, width * 0.56) : std::nan(""));
+	m_sheet.Width(m_wide ? std::min(std::clamp(width * 0.28, 340.0, 440.0), width * 0.56) : std::nan(""));
 	m_sheet.Height(whole ? most : std::nan(""));
 	m_sheet.MaxHeight(most);
 	m_sheet.Margin(m_wide ? Thickness{ left + 12, top + 8, 0, 0 } : Thickness{});
 	m_sheet.as<Border>().Padding(m_wide ? Thickness{} : Thickness{ left, 0, right, bottom });
 	Find<Grid>(L"Settings").Padding({ left, top, right, bottom });
+	// The settings fill the window: in one column, in two with the offline maps on the left, or in three.
+	double const page = width - left - right;
+	int const columns = page >= 1100 ? 3 : page >= 680 ? 2 : 1;
+	auto const grid = Find<Grid>(L"Columns");
+	grid.Width(std::min(page, 1560.0));
+	for (int i = 0; i < 3; ++i)
+	{
+		grid.ColumnDefinitions().GetAt(i).Width(i < columns ? GridLengthHelper::FromValueAndType(1, GridUnitType::Star) : GridLengthHelper::FromPixels(0));
+		auto const part = Find(i == 0 ? L"Column0" : i == 1 ? L"Column1" : L"Column2");
+		Grid::SetColumn(part, std::min(i, columns - 1));
+		Grid::SetRow(part, columns == 1 ? i : columns == 2 && i == 2 ? 1 : 0);
+		Grid::SetRowSpan(part, columns == 2 && i == 0 ? 3 : 1);
+	}
 	m_left = left;
 	m_top = top;
 	m_bottom = bottom;
@@ -1267,19 +1280,39 @@ fire_and_forget Chrome::ShowOffers()
 	try { for (auto const& o : co_await m_map.GetRegionOffersAsync()) if (!o.Installed || o.Newer) offers.push_back(o); }
 	catch (hresult_error const&) { reached = false; }
 	auto const about = Find<TextBlock>(L"OffersAbout");
-	about.Text(reached ? L"Ready-made regions to download, with roads, addresses and details of places. Their map comes on top of the size shown." : L"Ready-made regions are listed here when there is a connection.");
+	about.Text(reached ? L"Ready-made regions to download, with roads, addresses and details of places:" : L"Ready-made regions are listed here when there is a connection.");
 	about.Visibility(reached && offers.empty() ? Visibility::Collapsed : Visibility::Visible);
 	auto const list = Find<StackPanel>(L"Offers");
 	list.Children().Clear();
 	for (auto const& o : offers)
 	{
-		wchar_t text[160];
-		swprintf_s(text, L"%ls%ls, %.0f MB", o.Installed ? L"Update " : L"", o.Name.c_str(), std::max(1.0, o.Bytes / 1e6));
+		wchar_t text[80];
+		swprintf_s(text, L"%ls%.0f MB, the map comes on top", o.Installed ? L"Newer data, " : L"", std::max(1.0, o.Bytes / 1e6));
+		TextBlock name, about, sign;
+		name.Text(o.Name);
+		name.FontSize(15);
+		name.TextTrimming(TextTrimming::CharacterEllipsis);
+		about.Text(text);
+		about.FontSize(13);
+		about.Opacity(0.7);
+		about.TextTrimming(TextTrimming::CharacterEllipsis);
+		sign.Style(StyleOf(m_root, L"Glyph"));
+		sign.Text(L"\uE896"); // download
+		sign.HorizontalAlignment(HorizontalAlignment::Right);
+		StackPanel both;
+		both.Margin({ 0, 0, 32, 0 });
+		both.Children().Append(name);
+		both.Children().Append(about);
+		Grid line;
+		line.Children().Append(both);
+		line.Children().Append(sign);
 		Button b;
-		b.Content(box_value(text));
-		b.Margin({ 0, 8, 0, 0 });
+		b.Style(StyleOf(m_root, L"Row"));
+		b.Content(line);
+		Automation::AutomationProperties::SetName(b, L"Download " + o.Name);
 		b.Click([this, id = o.Id](auto&& sender, auto&&) {
 			sender.template as<Button>().IsEnabled(false);
+			sender.template as<Button>().Opacity(0.4);
 			Install(id);
 		});
 		list.Children().Append(b);
@@ -1292,7 +1325,7 @@ fire_and_forget Chrome::Install(hstring id)
 	try { co_await m_map.InstallRegionAsync(id); }
 	catch (hresult_error const& e) { problem = L"The download did not start: " + std::wstring(e.message()); }
 	if (problem.empty()) { ShowOffers(); co_return; }
-	for (auto const& b : Find<StackPanel>(L"Offers").Children()) b.as<Button>().IsEnabled(true);
+	for (auto const& b : Find<StackPanel>(L"Offers").Children()) { b.as<Button>().IsEnabled(true); b.as<Button>().Opacity(1); }
 	Find<TextBlock>(L"OffersAbout").Text(problem);
 }
 

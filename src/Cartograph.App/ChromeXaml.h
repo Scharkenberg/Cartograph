@@ -282,14 +282,19 @@ constexpr wchar_t ChromeXaml[] = LR"(
       <TextBlock Text="Settings" FontSize="20" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="0,0,0,3"/>
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
-      <StackPanel Padding="16,8,16,24" MaxWidth="480" HorizontalAlignment="Left">
+      <Grid x:Name="Columns" HorizontalAlignment="Left" Padding="0,0,0,24">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <StackPanel x:Name="Column0" Margin="16,8">
         <TextBlock Text="Offline maps" FontSize="18" Margin="0,8,0,4"/>
         <TextBlock x:Name="NoRegions" TextWrapping="Wrap" Foreground="{ThemeResource Soft}" Text="Areas that you download work without a connection."/>
-        <StackPanel x:Name="Regions" Margin="-16,0,0,0"/>
+        <StackPanel x:Name="Regions" Margin="-16,0"/>
         <TextBlock x:Name="OffersAbout" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="Collapsed"/>
-        <StackPanel x:Name="Offers"/>
+        <StackPanel x:Name="Offers" Margin="-16,0"/>
         <Button x:Name="AreaChoose" Content="Choose an area on the map" Margin="0,10,0,0"/>
-        <TextBlock Text="Colors" FontSize="18" Margin="0,24,0,4"/>
+        </StackPanel>
+        <StackPanel x:Name="Column1" Margin="16,8">
+        <TextBlock Text="Colors" FontSize="18" Margin="0,8,0,4"/>
         <RadioButton x:Name="LookSystem" GroupName="Look" Content="Same as Windows"/>
         <RadioButton x:Name="LookLight" GroupName="Look" Content="Light"/>
         <RadioButton x:Name="LookDark" GroupName="Look" Content="Dark"/>
@@ -300,11 +305,14 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <ToggleSwitch x:Name="KeyAllows" Header="My key allows offline maps"/>
           <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource Soft}" FontSize="13" Text="CARTO's public terms do not allow them. Turn this on only if your own agreement with CARTO does. Otherwise offline maps come from OpenFreeMap."/>
         </StackPanel>
-        <TextBlock Text="Diagnostics" FontSize="18" Margin="0,24,0,4"/>
+        </StackPanel>
+        <StackPanel x:Name="Column2" Margin="16,8">
+        <TextBlock Text="Diagnostics" FontSize="18" Margin="0,8,0,4"/>
         <ToggleSwitch x:Name="StatsRow" Header="Frame times over the map"/>
         <Button x:Name="LogRow" Content="Open the log" Margin="0,10,0,0"/>
         <TextBlock x:Name="About" FontSize="12" Foreground="{ThemeResource Soft}" Margin="0,28,0,0"/>
-      </StackPanel>
+        </StackPanel>
+      </Grid>
     </ScrollViewer>
   </Grid>
 </Grid>
