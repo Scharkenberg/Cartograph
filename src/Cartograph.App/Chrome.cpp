@@ -889,7 +889,7 @@ fire_and_forget Chrome::FindRoute()
 	}
 	m_route = route;
 	m_map.ShowRoute(route);
-	time.Text(Duration(route.Seconds()));
+	time.Text(::Duration(route.Seconds())); // not the Duration of XAML
 	auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(route.Seconds()));
 	about.Text(Length(route.Meters()) + L", there at " + std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)));
 	ListSteps();
