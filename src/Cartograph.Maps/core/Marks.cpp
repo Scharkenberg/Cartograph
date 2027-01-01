@@ -91,7 +91,7 @@ namespace carto
 		if (!route.empty())
 		{
 			// A tilted map shows more than its own size ahead.
-			double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch)), half = 4 * 1.5 * dpi;
+			double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch)), wide = 5 * dpi, half = wide / 2 * MarkCell / 20; // the bar fills 20 of its rows
 			Point last = plane(route[0]);
 			double heading = 0;
 			size_t count = 0;
@@ -104,7 +104,7 @@ namespace carto
 				if (seen)
 				{
 					double const now = std::atan2(p.y - last.y, p.x - last.x);
-					if (std::abs(std::remainder(now - heading, 2 * Pi)) > 0.25) AddMark(out, MarkShape::Disc, last, 8 * dpi / DiscShare, MarkColor::Here);
+					if (std::abs(std::remainder(now - heading, 2 * Pi)) > 0.25) AddMark(out, MarkShape::Disc, last, wide / DiscShare, MarkColor::Here);
 					stroke(last, p, half, MarkColor::Here);
 					heading = now;
 					++count;
