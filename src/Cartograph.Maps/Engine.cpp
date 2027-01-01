@@ -85,7 +85,7 @@ namespace carto
 					if (unreported && m_fingers.empty())
 					{
 						unreported = false;
-						Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_tiles.size(), m_bytes >> 10);
+						Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, turned %.0f, tilted %.0f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_camera.bearing * 180 / Pi, m_camera.pitch * 180 / Pi, m_tiles.size(), m_bytes >> 10);
 					}
 					resting = true;
 					dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
@@ -415,6 +415,13 @@ namespace carto
 	{
 		auto const now = Clock::now();
 		Point const at{ p.Position().X * m_scaleX, p.Position().Y * m_scaleY };
+		// A primary pointer is the first on the screen. A finger that is still known here was lost by the system, and would
+		// turn every later touch into one of several fingers.
+		if (p.Properties().IsPrimary() && !m_fingers.empty())
+		{
+			Log(L"touch: %zu fingers were never reported up", m_fingers.size());
+			m_fingers.clear();
+		}
 		Log(L"touch: %zu down at %.0f %.0f", m_fingers.size() + 1, at.x, at.y);
 		m_input.SetPointerCapture();
 		m_motion.on = false;
@@ -478,6 +485,11 @@ namespace carto
 				m_camera.Hold(world, middle);
 			}
 			m_camera.Clamp();
+		}
+		else
+		{
+			it->second.at = at; // three or more do nothing, but the two that stay go on from where they are then
+			return;
 		}
 		m_dirty = m_namesStale = true;
 	}

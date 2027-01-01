@@ -31,13 +31,13 @@ foreach ($p in $platforms) {
 	$name = @{ Win32 = 'x86' }[$p] ?? $p
 	$to = "$work\unpacked-$p"
 	Run "$kit\makeappx.exe" unpack /o /p $appx[0].FullName /d $to
-	Run "$kit\makeappx.exe" unpack /o /p (Get-ChildItem "$($appx[0].DirectoryName)\Dependencies\$name\*VCLibs*.appx")[0].FullName /d "$work\vclibs-$p"
-	$from = "$work\vclibs-$p"
-	if ($p -eq 'ARM64') { $from = "$vs\VC\Redist\MSVC\14.29.30133\arm64\Microsoft.VC142.CRT" } # see Cartograph.Compile.props
+	# The same C++ library for all, see Cartograph.Compile.props. For ARM32 there is only this edition of it.
+	$from = "$vs\VC\Redist\MSVC\14.29.30133\$(if ($p -eq 'ARM') { 'onecore\' })$name\Microsoft.VC142.CRT"
 	# The libraries that the app needs, and those that these need.
 	$look = [Collections.Generic.Queue[string]]::new([string[]](Get-ChildItem $to -Include *.exe, *.dll -Recurse).FullName)
 	while ($look.Count) {
 		& $dumpbin /dependents $look.Dequeue() | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value } | ForEach-Object {
+			if ($_ -match '_app\.dll$') { throw "$p needs $_, which is of another C++ library." }
 			if ((Test-Path "$from\$_") -and -not (Test-Path "$to\$_")) { Copy-Item "$from\$_" $to; $look.Enqueue("$to\$_") }
 		}
 	}

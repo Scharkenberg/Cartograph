@@ -61,6 +61,7 @@ void SaveKey(hstring const& key)
 struct App : ApplicationT<App>
 {
 	Cartograph::Maps::MapView map{ nullptr };
+	Grid mapPage{ nullptr };
 	TextBlock stats{ nullptr };
 	DispatcherTimer timer{ nullptr };
 	std::wstring arguments;
@@ -82,13 +83,13 @@ struct App : ApplicationT<App>
 	{
 		if (Window::Current().Content()) { Window::Current().Activate(); return; }
 		arguments = e.Arguments();
-		crashlog::Write(L"app: launched " + arguments);
+		crashlog::Write(L"app: launched at " + crashlog::Runs()[0] + L" " + arguments);
 		Describe();
 		crashlog::Write(L"app: trying a C++ exception");
 		try { throw std::runtime_error("test"); }
 		catch (std::exception const&) { crashlog::Write(L"app: C++ exceptions work"); }
 		// After a crash the log comes first, so that the map cannot end the app again before it was read.
-		if (!crashlog::LastCrash().empty() && !Has(L"map")) ShowLog(crashlog::LastCrash(), L"Cartograph stopped last time");
+		if (crashlog::Runs().size() > 1 && !Has(L"map") && crashlog::EndedBadly(crashlog::Read(1))) ShowLog(1);
 		else ShowMap();
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
@@ -120,14 +121,16 @@ struct App : ApplicationT<App>
 		catch (hresult_error const& e)
 		{
 			crashlog::Write(L"app: the map could not be made: " + std::wstring(e.message()));
-			ShowLog(crashlog::Current(), L"The map could not start");
+			ShowLog(0);
 		}
 	}
 
 	// The newest lines on top, so that a screenshot shows what matters; the buttons give the whole log.
-	void ShowLog(std::wstring const& log, wchar_t const* title)
+	void ShowLog(size_t run)
 	{
-		auto const before = Window::Current().Content();
+		auto const log = crashlog::Read(run);
+		auto title = run ? L"Run of " + crashlog::Runs()[run] : L"This run";
+		if (run && crashlog::EndedBadly(log)) title += L", which stopped unexpectedly";
 		std::wstring newest;
 		size_t end = log.size();
 		for (int lines = 0; end && lines < 150; ++lines)
@@ -156,7 +159,7 @@ struct App : ApplicationT<App>
 			auto const line = log.find(L'\n', at);
 			cause = log.substr(at, line == log.npos ? line : log.find(L'\n', line + 1) - at) + L"\n";
 		}
-		heading.Text(std::wstring(title) + L"\n" + cause + L"Newest line first");
+		heading.Text(title + L"\n" + cause + L"Newest line first");
 		heading.FontSize(15);
 		heading.TextWrapping(TextWrapping::Wrap);
 		root.Children().Append(heading);
@@ -172,17 +175,19 @@ struct App : ApplicationT<App>
 		Grid::SetRow(scroll, 1);
 		root.Children().Append(scroll);
 
-		StackPanel buttons;
-		buttons.Orientation(Orientation::Horizontal);
+		Grid buttons; // of equal width, so that they fit on a phone
 		Grid::SetRow(buttons, 2);
 		auto const button = [&](wchar_t const* label, auto action) {
 			Button b;
 			b.Content(box_value(label));
-			b.Margin({ 0, 0, 8, 0 });
+			b.HorizontalAlignment(HorizontalAlignment::Stretch);
+			b.Margin({ 0, 0, 4, 0 });
+			Grid::SetColumn(b, int32_t(buttons.ColumnDefinitions().Size()));
+			buttons.ColumnDefinitions().Append(ColumnDefinition());
 			b.Click([action](auto&& sender, auto&&) { action(sender.template as<Button>()); });
 			buttons.Children().Append(b);
 		};
-		button(L"copy all", [log](Button const& b) {
+		button(L"copy", [log](Button const& b) {
 			try
 			{
 				Windows::ApplicationModel::DataTransfer::DataPackage package;
@@ -191,11 +196,12 @@ struct App : ApplicationT<App>
 				Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
 				b.Content(box_value(L"copied"));
 			}
-			catch (hresult_error const&) { b.Content(box_value(L"copy failed")); }
+			catch (hresult_error const&) { b.Content(box_value(L"failed")); }
 		});
 		button(L"save", [log](Button const& b) { Save(log, b); });
-		button(before ? L"back to the map" : L"start the map", [this, before](Button const&) {
-			if (before) Window::Current().Content(before);
+		if (run + 1 < crashlog::Runs().size()) button(L"older", [this, run](Button const&) { ShowLog(run + 1); });
+		button(L"map", [this](Button const&) {
+			if (mapPage) Window::Current().Content(mapPage);
 			else ShowMap();
 		});
 		root.Children().Append(buttons);
@@ -215,7 +221,7 @@ struct App : ApplicationT<App>
 				b.Content(box_value(L"saved"));
 			}
 		}
-		catch (hresult_error const&) { b.Content(box_value(L"save failed")); }
+		catch (hresult_error const&) { b.Content(box_value(L"failed")); }
 	}
 
 	void MakeMap()
@@ -262,7 +268,7 @@ struct App : ApplicationT<App>
 			root.RequestedTheme(map.IsDark() ? ElementTheme::Dark : ElementTheme::Light);
 		});
 		button(L"frame times", Symbol::Clock, [this] { ShowStats(stats.Visibility() == Visibility::Collapsed); });
-		button(L"log", Symbol::Document, [this] { ShowLog(crashlog::Current(), L"Log of this run"); });
+		button(L"log", Symbol::Document, [this] { ShowLog(0); });
 		button(L"CARTO key", Symbol::Permissions, [this] { AskForKey(); });
 		root.Children().Append(bar);
 
@@ -271,6 +277,7 @@ struct App : ApplicationT<App>
 		timer.Tick([this](auto&&, auto&&) { Tick(); });
 		ShowStats(true);
 
+		mapPage = root;
 		Window::Current().Content(root);
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}

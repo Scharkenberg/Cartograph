@@ -4,6 +4,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.h>
 #include <cwchar>
+#include <algorithm>
 #include <exception>
 #include <mutex>
 #include <vector>
@@ -13,10 +14,12 @@ namespace crashlog
 	namespace
 	{
 		constexpr wchar_t Crashed[] = L"CRASH", Away[] = L"-- in the background", Back[] = L"-- in front";
-		constexpr LONGLONG Limit = 2 << 20; // bytes of one run
+		constexpr LONGLONG Limit = 1 << 20; // bytes of one run
+		constexpr size_t Kept = 8;          // runs
 
 		HANDLE g_file = INVALID_HANDLE_VALUE;
-		std::wstring g_path, g_last;
+		std::wstring g_folder;
+		std::vector<std::wstring> g_runs;
 		LONGLONG g_written{};
 		ULONGLONG g_start{};
 		SRWLOCK g_lock = SRWLOCK_INIT;
@@ -124,7 +127,7 @@ namespace crashlog
 			WriteAddress(L"at", address);
 		}
 
-		std::wstring Read(std::wstring const& path)
+		std::wstring ReadAll(std::wstring const& path)
 		{
 			HANDLE const f = CreateFile2(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, nullptr);
 			if (f == INVALID_HANDLE_VALUE) return {};
@@ -140,12 +143,23 @@ namespace crashlog
 	void Start()
 	{
 		g_start = GetTickCount64();
-		g_path = std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\log.txt";
-		std::wstring last = Read(g_path);
-		size_t const away = last.rfind(Away), back = last.rfind(Back);
-		bool const inFront = away == last.npos || (back != last.npos && back > away);
-		if (!last.empty() && (last.find(Crashed) != last.npos || inFront)) g_last = std::move(last);
-		g_file = CreateFile2(g_path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, nullptr);
+		g_folder = std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\logs\\";
+		CreateDirectoryW(g_folder.c_str(), nullptr);
+		WIN32_FIND_DATAW found;
+		if (HANDLE const search = FindFirstFileExW((g_folder + L"*.txt").c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, 0); search != INVALID_HANDLE_VALUE)
+		{
+			do g_runs.emplace_back(found.cFileName, wcslen(found.cFileName) - 4);
+			while (FindNextFileW(search, &found));
+			FindClose(search);
+		}
+		SYSTEMTIME t;
+		GetLocalTime(&t);
+		wchar_t name[40];
+		swprintf_s(name, L"%04u-%02u-%02u %02u.%02u.%02u.%03u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+		std::sort(g_runs.begin(), g_runs.end(), std::greater<>());
+		g_runs.insert(g_runs.begin(), name);
+		for (; g_runs.size() > Kept; g_runs.pop_back()) DeleteFileW((g_folder + g_runs.back() + L".txt").c_str());
+		g_file = CreateFile2((g_folder + name + L".txt").c_str(), GENERIC_WRITE, FILE_SHARE_READ, CREATE_ALWAYS, nullptr);
 
 		Find(g_capture, "RtlCaptureStackBackTrace");
 		Find(g_header, "RtlPcToFileHeader");
@@ -181,7 +195,13 @@ namespace crashlog
 
 	void InFront(bool value) noexcept { Write(value ? Back : Away); }
 
-	std::wstring const& LastCrash() { return g_last; }
+	std::vector<std::wstring> const& Runs() { return g_runs; }
 
-	std::wstring Current() { return Read(g_path); }
+	std::wstring Read(size_t run) { return ReadAll(g_folder + g_runs.at(run) + L".txt"); }
+
+	bool EndedBadly(std::wstring const& log)
+	{
+		size_t const away = log.rfind(Away), back = log.rfind(Back);
+		return log.find(Crashed) != log.npos || away == log.npos || (back != log.npos && back > away);
+	}
 }

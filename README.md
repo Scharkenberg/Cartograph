@@ -8,7 +8,7 @@ Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
 
 GitHub Actions builds one `Cartograph.appxbundle` for ARM32, ARM64, x86 and x64; nothing is needed on your own computer.
 
-The app keeps a log of each run. After a crash it opens with that log instead of the map. `build/bundle.ps1` keeps the symbols.
+The app keeps the logs of its last 8 runs. After a crash it opens with the log instead of the map. `build/bundle.ps1` keeps the symbols.
 
 ## The control
 

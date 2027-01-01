@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Compiler and linker settings; imported after the defaults of Visual Studio, which would replace them. -->
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- One C++ library for every processor: 14.29, of Visual Studio 2019. Newer ones sign return addresses on ARM64. Build 15254
+       cannot unwind such functions: on a processor that does sign, the first C++ exception ends the app. Its compiler fails on
+       C++/WinRT, so only the libraries are the older ones; they stand ahead of the default ones, and a function that they lack
+       is a link error. build\bundle.ps1 puts the matching DLLs into the package. -->
+  <PropertyGroup>
+    <OldCpp>$(VCInstallDir)Tools\MSVC\14.29.30133\lib\$(Platform)</OldCpp>
+    <OldCpp Condition="'$(Platform)' == 'Win32'">$(VCInstallDir)Tools\MSVC\14.29.30133\lib\x86</OldCpp>
+  </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -8,19 +16,13 @@
       <WarningLevel>Level4</WarningLevel>
       <CompileAsWinRT>false</CompileAsWinRT>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
-      <!-- The second: std::mutex must also work with the older C++ library that a device may have. -->
-      <PreprocessorDefinitions>NOMINMAX;_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <!-- The last two: the C++ library below is older than the compiler's headers, and has no such parts. -->
+      <PreprocessorDefinitions>NOMINMAX;_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR;_USE_STD_VECTOR_ALGORITHMS=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalOptions>/utf-8 /bigobj %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <GenerateMapFile>true</GenerateMapFile>
-      <AdditionalDependencies>d3d11.lib;dxgi.lib;dwrite.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
-    <!-- Newer C++ libraries for ARM64 sign return addresses. Build 15254 cannot unwind such functions: on a processor that does
-         sign, the first C++ exception ends the app. 14.29 is the last version here without that. Its compiler fails on C++/WinRT,
-         so only the libraries are the older ones; they stand ahead of the default ones, and a function they lack is a link error. -->
-    <Link Condition="'$(Platform)' == 'ARM64'">
-      <AdditionalDependencies>$(VCInstallDir)Tools\MSVC\14.29.30133\lib\arm64\msvcprt.lib;$(VCInstallDir)Tools\MSVC\14.29.30133\lib\arm64\vcruntime.lib;$(VCInstallDir)Tools\MSVC\14.29.30133\lib\arm64\store\msvcrt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(OldCpp)\msvcprt.lib;$(OldCpp)\vcruntime.lib;$(OldCpp)\store\msvcrt.lib;d3d11.lib;dxgi.lib;dwrite.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
 </Project>
