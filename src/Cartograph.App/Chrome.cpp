@@ -1170,8 +1170,10 @@ void Chrome::ListRoutes()
 		aside.FontSize(15);
 		aside.HorizontalAlignment(HorizontalAlignment::Right);
 		aside.VerticalAlignment(VerticalAlignment::Center);
+		aside.Margin({ 0, 0, 0, 8 }); // clear of the band
 		StackPanel both;
 		both.VerticalAlignment(VerticalAlignment::Center);
+		both.Margin({ 0, 0, 0, 8 });
 		both.Children().Append(top);
 		if (chosen) both.Children().Append(length); // the others take one line, so that four fit on a phone
 		Grid stripes;
@@ -1193,7 +1195,7 @@ void Chrome::ListRoutes()
 		line.Children().Append(stripes);
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(chosen ? 68 : 44);
+		row.Height(chosen ? 72 : 48);
 		row.Opacity(chosen ? 1 : 0.7);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()));

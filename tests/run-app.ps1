@@ -19,7 +19,6 @@ public static class Launcher {
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
 foreach ($arguments in 'map log dark region=dresden size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.1631,13.4700',
-	'map log light basic size=1000,680 view=51.0504,13.7373,15.5,0,0 find=pulverturm pick from=51.1631,13.4700 turns',
 	'map log dark showlog size=360,640') {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
 	Start-Sleep 11

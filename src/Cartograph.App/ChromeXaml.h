@@ -108,7 +108,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
   <ControlTemplate x:Key="TurnStart" TargetType="ContentControl"><Canvas Width="24" Height="24"><Ellipse Width="12" Height="12" Canvas.Left="6" Canvas.Top="6" Stroke="{ThemeResource Ink}" StrokeThickness="2.5"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnStop" TargetType="ContentControl"><Canvas Width="24" Height="24"><Ellipse Width="10" Height="10" Canvas.Left="7" Canvas.Top="7" Fill="{ThemeResource Ink}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnFerry" TargetType="ContentControl"><Canvas Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Canvas.Left="2" Canvas.Top="1" Foreground="{ThemeResource Ink}" Text="&#xE7E3;"/></Canvas></ControlTemplate>
-  <ControlTemplate x:Key="TurnArrive" TargetType="ContentControl"><Canvas Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Canvas.Left="2" Canvas.Top="1" Foreground="{ThemeResource Accent}" Text="&#xE707;"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnArrive" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M12,2 C8,2 5,5 5,9 C5,14 12,22 12,22 C12,22 19,14 19,9 C19,5 16,2 12,2 Z M12,6.5 A2.5,2.5 0 1 1 11.99,6.5 Z" Fill="{ThemeResource Accent}"/></Canvas></ControlTemplate>
 </ResourceDictionary></Grid.Resources>
 )" LR"(
 <Grid Background="{ThemeResource Ground}">
@@ -249,7 +249,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <StackPanel x:Name="RouteVias" Grid.Row="1" Grid.ColumnSpan="2"/>
           <Button x:Name="RouteTo" Grid.Row="2" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0" AutomationProperties.Name="To"><Grid>
             <Rectangle Width="2" Height="14" Fill="{ThemeResource Line}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="7,0,0,0"/>
-            <TextBlock Style="{StaticResource Glyph}" Foreground="{ThemeResource Accent}" HorizontalAlignment="Left" Text="&#xE707;"/>
+            <ContentControl Template="{StaticResource TurnArrive}" IsTabStop="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-4,0,0,0"/>
             <TextBlock x:Name="RouteToText" FontSize="15" Margin="32,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></Grid></Button>
           <Button x:Name="RouteClose" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
           <Button x:Name="RouteSwap" Grid.Row="2" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="The other way round"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
@@ -257,7 +257,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
-          <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><TextBlock FontFamily="Segoe UI Emoji" IsColorFontEnabled="False" FontSize="20" Text="&#x1F6B2;"/></ToggleButton>
+          <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><TextBlock FontFamily="Segoe UI Emoji" IsColorFontEnabled="False" FontSize="20" Margin="0,-6,0,0" Text="&#x1F6B2;"/></ToggleButton>
           <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Foot"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
         </Grid>
           <TextBlock x:Name="RouteTime" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,10,16,0"/>

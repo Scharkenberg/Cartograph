@@ -20,7 +20,7 @@ using namespace Windows::UI::Xaml::Controls;
 namespace
 {
 	constexpr wchar_t PageXaml[] = LR"(
-<Grid Background="{ThemeResource Ground}">
+<Grid x:Name="Page" Background="{ThemeResource Ground}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
   <Grid>
     <StackPanel Orientation="Horizontal">
@@ -61,7 +61,7 @@ LogPage::LogPage(size_t run, bool dark, std::function<void()> close) : m_dark(da
 	constexpr std::wstring_view end = L"</Grid.Resources>";
 	m_root = Markup::XamlReader::Load(hstring(std::wstring(look.substr(0, look.find(end) + end.size())) + PageXaml)).as<Grid>();
 	m_root.RequestedTheme(dark ? ElementTheme::Dark : ElementTheme::Light);
-	m_root.SizeChanged([](Windows::Foundation::IInspectable const& sender, auto&&) {
+	Find<Grid>(L"Page").SizeChanged([](Windows::Foundation::IInspectable const& sender, auto&&) {
 		// Clear of the system's bars.
 		auto const all = Window::Current().Bounds(), visible = Windows::UI::ViewManagement::ApplicationView::GetForCurrentView().VisibleBounds();
 		double const bar = Windows::ApplicationModel::Core::CoreApplication::GetCurrentView().TitleBar().Height();
@@ -143,8 +143,8 @@ void LogPage::List()
 						line = line.substr(words + 1);
 					}
 		Paragraph paragraph;
-		paragraph.Margin({ 64, 0, 0, 2 });
-		paragraph.TextIndent(-64);
+		paragraph.Margin({ 59.4, 0, 0, 2 }); // nine letters
+		paragraph.TextIndent(-59.4);
 		Run when, what;
 		std::wstring column(time);
 		column.resize(std::max<size_t>(column.size() + 1, 9), L' '); // as wide as the indent
