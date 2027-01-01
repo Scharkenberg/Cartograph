@@ -7,6 +7,7 @@ namespace carto
 	namespace
 	{
 		constexpr float Em = 32;      // size of the letters in the texture
+		constexpr int Fine = 3;       // each is first drawn this much larger, for an exact outline; odd, so that one fine pixel is the middle
 		constexpr int Padding = 6;    // room for the halo around them
 		constexpr double Radius = 8;  // the distance that the field covers, in texture pixels
 
@@ -72,7 +73,7 @@ namespace carto
 				float const oy = run->glyphOffsets ? -run->glyphOffsets[i].ascenderOffset : 0;
 				float const k = run->fontEmSize / Em;
 				if (s.width > 0)
-					shape.glyphs.push_back({ (x + ox - middleX) / Em + s.x * k, (y + oy - middleY) / Em + s.y * k, s.width * k, s.height * k, s.u0, s.v0, s.u1, s.v1 });
+					shape.glyphs.push_back({ (x + ox - middleX) / Em + s.x * k, (y + oy - middleY) / Em + s.y * k, s.width * k, s.height * k, s.u0, s.v0, s.u1, s.v1, (y + oy - middleY) / Em });
 				if (!rightToLeft) x += run->glyphAdvances[i];
 			}
 			return S_OK;
@@ -123,44 +124,45 @@ namespace carto
 
 		DWRITE_GLYPH_RUN one{};
 		one.fontFace = run.fontFace;
-		one.fontEmSize = Em;
+		one.fontEmSize = Em * Fine;
 		one.glyphCount = 1;
 		one.glyphIndices = &index;
 		winrt::com_ptr<IDWriteGlyphRunAnalysis> analysis;
-		winrt::check_hresult(m_factory->CreateGlyphRunAnalysis(&one, 1, nullptr, DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, DWRITE_MEASURING_MODE_NATURAL, 0, 0, analysis.put()));
+		winrt::check_hresult(m_factory->CreateGlyphRunAnalysis(&one, 1, nullptr, DWRITE_RENDERING_MODE_ALIASED, DWRITE_MEASURING_MODE_NATURAL, 0, 0, analysis.put()));
 		RECT box{};
-		winrt::check_hresult(analysis->GetAlphaTextureBounds(DWRITE_TEXTURE_CLEARTYPE_3x1, &box));
+		winrt::check_hresult(analysis->GetAlphaTextureBounds(DWRITE_TEXTURE_ALIASED_1x1, &box));
 		int const gw = box.right - box.left, gh = box.bottom - box.top;
 		if (gw <= 0 || gh <= 0) return slot; // a space
-		std::vector<uint8_t> coverage(size_t(gw) * gh * 3);
-		winrt::check_hresult(analysis->CreateAlphaTexture(DWRITE_TEXTURE_CLEARTYPE_3x1, &box, coverage.data(), uint32_t(coverage.size())));
+		std::vector<uint8_t> ink(size_t(gw) * gh);
+		winrt::check_hresult(analysis->CreateAlphaTexture(DWRITE_TEXTURE_ALIASED_1x1, &box, ink.data(), uint32_t(ink.size())));
 
-		int const w = gw + 2 * Padding, h = gh + 2 * Padding;
+		// The box in pixels of the texture.
+		auto const down = [](int v) { return v >= 0 ? v / Fine : -((Fine - 1 - v) / Fine); };
+		int const left = down(box.left) - Padding, top = down(box.top) - Padding;
+		int const w = -down(-box.right) + Padding - left, h = -down(-box.bottom) + Padding - top;
 		if (m_x + w > AtlasSize) { m_x = 0; m_y += m_row; m_row = 0; }
 		if (w > AtlasSize || m_y + h > AtlasSize) return slot; // full: MakeRoom comes before the next placement
 
-		// Partly covered pixels say where within them the outline runs (TinySDF's way).
-		std::vector<double> outside(size_t(w) * h, 1e20), inside(size_t(w) * h, 0);
+		int const fw = w * Fine, fh = h * Fine;
+		std::vector<double> outside(size_t(fw) * fh, 1e20), inside(size_t(fw) * fh, 0);
 		for (int y = 0; y < gh; ++y) for (int x = 0; x < gw; ++x)
 		{
-			uint8_t const* p = &coverage[(size_t(y) * gw + x) * 3];
-			double const a = (p[0] + p[1] + p[2]) / 765.0;
-			if (a == 0) continue;
-			size_t const at = size_t(y + Padding) * w + x + Padding;
-			double const d = 0.5 - a;
-			outside[at] = a >= 1 ? 0 : d > 0 ? d * d : 0;
-			inside[at] = a >= 1 ? 1e20 : d < 0 ? d * d : 0;
+			if (!ink[size_t(y) * gw + x]) continue;
+			size_t const at = size_t(box.top - top * Fine + y) * fw + (box.left - left * Fine + x);
+			outside[at] = 0;
+			inside[at] = 1e20;
 		}
-		Distances(outside, w, h);
-		Distances(inside, w, h);
+		Distances(outside, fw, fh);
+		Distances(inside, fw, fh);
 		for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
 		{
-			size_t const at = size_t(y) * w + x;
-			double const d = std::sqrt(outside[at]) - std::sqrt(inside[at]);
-			m_pixels[size_t(m_y + y) * AtlasSize + m_x + x] = uint8_t(std::clamp(std::lround(127.5 - d * 127.5 / Radius), 0L, 255L));
+			// Between the middles of two pixels; the outline runs half a pixel before the nearest one.
+			size_t const at = size_t(y * Fine + Fine / 2) * fw + x * Fine + Fine / 2;
+			double const o = std::sqrt(outside[at]), i = std::sqrt(inside[at]), d = (o > 0 ? o - 0.5 : 0.5 - i) / Fine;
+			m_pixels[size_t(m_y + y) * AtlasSize + m_x + x] = uint8_t(std::lround(std::clamp(127.5 - d * 127.5 / Radius, 0.0, 255.0)));
 		}
 		constexpr float t = 1.0f / AtlasSize;
-		slot = { (box.left - Padding) / Em, (box.top - Padding) / Em, w / Em, h / Em, m_x * t, m_y * t, (m_x + w) * t, (m_y + h) * t };
+		slot = { left / Em, top / Em, w / Em, h / Em, m_x * t, m_y * t, (m_x + w) * t, (m_y + h) * t };
 		m_changedTop = std::min(m_changedTop, m_y);
 		m_changedBottom = std::max(m_changedBottom, m_y + h);
 		m_x += w;
