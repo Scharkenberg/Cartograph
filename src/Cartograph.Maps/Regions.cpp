@@ -439,6 +439,24 @@ namespace carto
 		return roads;
 	}
 
+	std::shared_ptr<TileMesh const> Regions::Places(TileId tile)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		auto const start = std::chrono::steady_clock::now();
+		auto all = std::make_shared<TileMesh>();
+		for (auto const& g : guides)
+		{
+			try { g->AddPlaces(tile, *all); }
+			catch (std::exception const& e) { Log(L"places: %hs", e.what()); }
+		}
+		Log(L"places: %zu read for tile %d/%d/%d, %lld ms", all->pois.size(), tile.z, tile.x, tile.y, static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return all;
+	}
+
 	std::vector<std::pair<std::string, Point>> Regions::Numbers(Point from, Point to)
 	{
 		std::vector<std::shared_ptr<Guide>> guides;

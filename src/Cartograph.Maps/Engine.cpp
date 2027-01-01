@@ -513,7 +513,7 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, nearby = m_nearby, whole](auto&&) {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, nearby = m_nearby, whole](auto&&) mutable {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
@@ -538,6 +538,20 @@ namespace carto
 						nearby->from = { c.x - reach * 2, c.y - reach * 2 };
 						nearby->to = { c.x + reach * 2, c.y + reach * 2 };
 						nearby->numbers = regions->Numbers(nearby->from, nearby->to);
+					}
+				}
+				// A region may end at a zoom whose tiles hold hardly any places. Until the network has more, its file knows them.
+				if (highlight != Category::Other || ((layers & (Layers::All & ~Layers::HouseNumbers)) && camera.zoom >= GetTextStyle(Text::Poi).minZoom))
+				{
+					if (nearby->placeChanges != regions->GuideChanges() || nearby->places.size() > 12) nearby->places.clear();
+					nearby->placeChanges = regions->GuideChanges();
+					for (size_t i = 0, count = tiles.size(); i < count; ++i)
+					{
+						auto const id = tiles[i].id;
+						if (id.z >= 14 || camera.zoom < id.z + 1 || regions->Depth(id) != id.z) continue;
+						auto& known = nearby->places[id.Key()];
+						if (!known) known = regions->Places(id);
+						tiles.push_back({ id, known });
 					}
 				}
 				static Numbers const none;

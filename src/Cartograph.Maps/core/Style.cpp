@@ -222,7 +222,7 @@ namespace carto
 	{
 		if (Any(kind, { "restaurant", "fast_food", "cafe", "bar", "pub", "biergarten", "ice_cream", "bakery", "food_court" })) return Category::Food;
 		if (Any(kind, { "fuel", "charging_station" })) return Category::Fuel;
-		if (Any(kind, { "bus_stop", "tram_stop", "station", "halt", "bus_station", "ferry_terminal" })) return Category::Stops;
+		if (Any(kind, { "bus_stop", "tram_stop", "station", "railway_station", "halt", "bus_station", "ferry_terminal" })) return Category::Stops;
 		return kind == "toilets" ? Category::Toilets : Category::Other;
 	}
 

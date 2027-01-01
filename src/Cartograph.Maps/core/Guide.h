@@ -52,6 +52,9 @@ namespace carto
 		// The house numbers in a part of the world. Some of a long road that begins more than 1.5 km away are left out.
 		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to) const;
 
+		// The places on a tile, for maps that end at a lower zoom than the one that has them all.
+		void AddPlaces(TileId tile, TileMesh& to) const;
+
 		// The places along a line, of a category or with all these words in their name or kind.
 		std::vector<Found> Along(Corridor const& corridor, Category category, std::string_view query) const;
 

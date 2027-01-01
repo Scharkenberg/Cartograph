@@ -269,6 +269,31 @@ namespace carto
 		return kept;
 	}
 
+	void Guide::AddPlaces(TileId tile, TileMesh& to) const
+	{
+		double const side = std::exp2(-tile.z), x = tile.x * side, y = tile.y * side;
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			auto const& b = m_items[i];
+			if ((x + side) * Steps < b.x || (y + side) * Steps < b.y || x * Steps > double(b.x) + b.width || y * Steps > double(b.y) + b.height) continue;
+			for (auto const& item : Items(i))
+			{
+				if (!item.kind) continue;
+				auto const& kind = m_kinds[item.kind];
+				if (kind == "suburb" || kind == "quarter" || kind == "neighborhood" || kind == "locality" || kind == "village" || kind == "hamlet") continue; // the map names them itself
+				auto category = CategoryOf(kind);
+				if (category == Category::Other) { Attributes a; a.cls = kind; category = CategoryFor(a); }
+				double const px = (item.at.x - x) / side * TileExtent, py = (item.at.y - y) / side * TileExtent;
+				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent || (item.name.empty() && !CanHighlight(category))) continue;
+				size_t name = std::min<size_t>(item.name.size(), 120);
+				while (name < item.name.size() && name && (item.name[name] & 0xC0) == 0x80) --name; // not through the middle of a letter
+				size_t const word = std::min<size_t>(kind.size(), 60);
+				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), category, 20, uint8_t(name), uint8_t(word) });
+				to.poiText.append(item.name, 0, name).append(kind, 0, word);
+			}
+		}
+	}
+
 	std::vector<Found> Guide::Along(Corridor const& corridor, Category category, std::string_view query) const
 	{
 		std::string folded;

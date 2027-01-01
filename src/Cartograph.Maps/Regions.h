@@ -44,6 +44,7 @@ namespace carto
 		// Among the towns, addresses and places of all regions.
 		std::vector<Found> Find(std::string const& query, Point center, size_t most);
 		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to); // of houses
+		std::shared_ptr<TileMesh const> Places(TileId tile); // nothing but these
 		uint32_t GuideChanges() const { return m_guideChanges; } // another number once there is something new to read
 		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string const& street, std::string const& town);
 		std::optional<Details> Lookup(Point at, std::string const& name);

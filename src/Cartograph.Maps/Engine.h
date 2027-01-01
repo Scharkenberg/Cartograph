@@ -132,8 +132,8 @@ namespace carto
 		size_t m_bytes{};
 		uint32_t m_origin{}; // of the tiles on the screen
 
-		// The house numbers of the regions around the screen. Only the thread that places names uses it, and there is one at a time.
-		struct Nearby { Point from, to; uint32_t changes{}; Numbers numbers; };
+		// What the regions know around the screen: house numbers, and the places of tiles that lack them. Only the thread that places names uses it, and there is one at a time.
+		struct Nearby { Point from, to; uint32_t changes{}, placeChanges{}; Numbers numbers; std::unordered_map<uint64_t, std::shared_ptr<TileMesh const>> places; };
 		std::shared_ptr<Nearby> m_nearby = std::make_shared<Nearby>();
 
 		std::shared_ptr<Glyphs> m_glyphs;
