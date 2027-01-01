@@ -316,6 +316,7 @@ namespace carto
 						Way const next{ region, node, i };
 						double const seconds = Seconds(next, a);
 						if (seconds >= NoWay || (i == back && at.node.count > 1)) continue;
+						double const now = cost + (i == back && by == Travel::Car ? 60 : 0); // turning round at a dead end
 						// Far from both ends, small roads only cost time.
 						if (middle > 6000)
 						{
@@ -324,8 +325,8 @@ namespace carto
 							if (kind == RoadKind::Secondary && middle > 70000) continue;
 						}
 						if (by == Travel::Car && back != None && !at.block->bans.empty() && std::binary_search(at.block->bans.begin(), at.block->bans.end(), std::array{ node << 8 | back, i })) continue;
-						for (auto const& e : ends) if (e.way == next && cost + e.seconds < bestCost) { bestCost = cost + e.seconds; bestWay = next; bestTo = e.part; bestParent = index; }
-						Reach(next, cost + seconds, index, ToPoint(See(region, a.to).node));
+						for (auto const& e : ends) if (e.way == next && now + e.seconds < bestCost) { bestCost = now + e.seconds; bestWay = next; bestTo = e.part; bestParent = index; }
+						Reach(next, now + seconds, index, ToPoint(See(region, a.to).node));
 					}
 				}
 				if (bestCost >= NoWay) return {};
@@ -348,6 +349,7 @@ namespace carto
 				while (i + 1 < line.size() && Apart(line[0], line[i]) < 12) ++i;
 				return Bearing(line[0], line[i]);
 			}
+			static std::string_view Plain(std::string_view name) { return name.substr(0, name.find(" (")); } // without the number of the road
 			static Turn TurnOf(double bend)
 			{
 				double const a = std::abs(bend);
@@ -405,7 +407,7 @@ namespace carto
 						else if (profile.kind == RoadKind::Ferry && route.steps.back().turn != Turn::Ferry) Begin(Turn::Ferry);
 						else
 						{
-							bool const same = name == before;
+							bool const same = Plain(name) == Plain(before);
 							auto turn = TurnOf(bend);
 							if (turn == Turn::Straight && choices && std::abs(nearest) < 35 && !same) turn = bend < other ? Turn::SlightLeft : Turn::SlightRight;
 							bool const tell = turn == Turn::Back || (choices && turn != Turn::Straight && (!same || (std::abs(bend) > 55 && std::abs(nearest) < std::abs(bend)))) || (!same && !name.empty());
@@ -426,6 +428,15 @@ namespace carto
 				}
 				name.clear();
 				Begin(Turn::Arrive);
+				// A name that changes again at once is not worth a word.
+				for (size_t i = route.steps.size() - 1; i-- > 1;)
+				{
+					auto const& s = route.steps[i];
+					if (s.turn != Turn::Straight || s.meters > 60 || route.steps[i + 1].turn != Turn::Straight) continue;
+					route.steps[i - 1].meters += s.meters;
+					route.steps[i - 1].seconds += s.seconds;
+					route.steps.erase(route.steps.begin() + std::ptrdiff_t(i));
+				}
 			}
 
 			static Ring Cut(Ring const& line, double from, double to)
