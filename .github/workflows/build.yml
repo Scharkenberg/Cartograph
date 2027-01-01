@@ -1,31 +1,41 @@
+# Every push makes two bundles side by side: Cartograph for 64-bit devices, which is ready first and is started here once, and
+# Cartograph-32bit for the Lumias. Started by hand with "one" it makes a single bundle for all of them.
 name: Build
 on:
   push:
     paths: ['src/**', 'tests/**', 'build/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+    inputs:
+      one: { type: boolean, default: true, description: One bundle for all processors }
 permissions:
   contents: read
 jobs:
   app:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.one && '[{"name":"Cartograph","platforms":"ARM,ARM64,Win32,x64"}]' || '[{"name":"Cartograph","platforms":"ARM64,x64"},{"name":"Cartograph-32bit","platforms":"ARM,Win32"}]') }}
     # This image still has the ARM32 compiler and Windows SDK 19041.
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Build one bundle for all processors
+      - name: Build the bundle
         shell: pwsh
-        run: build\bundle.ps1 -Version 0.2.${{ github.run_number }}.0
+        run: build\bundle.ps1 -Version 0.2.${{ github.run_number }}.0 -Platforms ('${{ matrix.platforms }}' -split ',') -Name ${{ matrix.name }}
         env: { SIGNING_CERTIFICATE: '${{ secrets.SIGNING_CERTIFICATE }}' }
+      # Before the check, so that nobody waits for it. archive: false gives the file itself, not a .zip around it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { path: 'dist/${{ matrix.name }}.appxbundle', archive: false }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.name == 'Cartograph'
+        with: { path: dist/Cartograph.cer, archive: false }
       - name: Run it here
+        if: matrix.name == 'Cartograph'
         timeout-minutes: 3
         shell: powershell # the Appx commands do not load in PowerShell 7 here
         run: tests\run-app.ps1 -Folder dist
-      # archive: false gives the file itself, not a .zip around it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() || failure()
-        with: { path: dist/Cartograph.appxbundle, archive: false }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: success() || failure()
-        with: { path: dist/Cartograph.cer, archive: false }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: success() || failure()
-        with: { name: symbols, path: out/symbols }
+        with: { name: 'symbols-${{ matrix.name }}', path: out/symbols }

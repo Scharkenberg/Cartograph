@@ -18,6 +18,7 @@
     <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
   </PropertyGroup>
   <ItemGroup>
+    <ClCompile Include="..\pch.cpp"><PrecompiledHeader>Create</PrecompiledHeader></ClCompile>
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Chrome.cpp" />
     <ClCompile Include="CrashLog.cpp" />
