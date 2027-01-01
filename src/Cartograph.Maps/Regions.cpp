@@ -63,7 +63,9 @@ namespace carto
 			try
 			{
 				auto const profile = NetworkInformation::GetInternetConnectionProfile();
-				return profile && profile.GetConnectionCost().NetworkCostType() == NetworkCostType::Unrestricted;
+				auto const cost = profile ? profile.GetConnectionCost().NetworkCostType() : NetworkCostType::Unknown;
+				if (cost != NetworkCostType::Unrestricted) Log(L"regions: %ls", !profile ? L"Windows knows of no connection" : cost == NetworkCostType::Unknown ? L"the connection's cost is not known" : L"the connection is metered");
+				return profile && (cost == NetworkCostType::Unrestricted || cost == NetworkCostType::Unknown);
 			}
 			catch (hresult_error const&) { return false; }
 		}
