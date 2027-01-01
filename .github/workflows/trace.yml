@@ -12,38 +12,18 @@ jobs:
       - shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          foreach ($a in @{ sym = 18408289923; app = 18409585040 }.GetEnumerator()) {
-            curl.exe -sSL -H "Authorization: Bearer $env:GH_TOKEN" -o "$($a.Key).zip" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($a.Value)/zip"
-          }
-          Get-ChildItem *.zip | ForEach-Object { "$($_.Name) $($_.Length)" }
-          Expand-Archive sym.zip sym
-          Copy-Item app.zip bundle.zip; Expand-Archive bundle.zip b -Force
-          if (Test-Path b\Cartograph.appxbundle) { Copy-Item b\Cartograph.appxbundle b2.zip; Expand-Archive b2.zip b -Force }
-          Copy-Item (Get-ChildItem b -Recurse -Filter *ARM64.appx)[0] arm.zip; Expand-Archive arm.zip arm
-          $db = (Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
-          Get-ChildItem sym -Recurse | ForEach-Object FullName
-          function Near($dll, $map, $offsets) {
-            $syms = Get-Content $map | Select-String '^\s[0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{16})\s+(.*)$' | ForEach-Object { [pscustomobject]@{ A = [Convert]::ToInt64($_.Matches[0].Groups[2].Value, 16); N = $_.Matches[0].Groups[1].Value; F = $_.Matches[0].Groups[3].Value } } | Sort-Object A
-            $base = [Convert]::ToInt64(((Get-Content $map | Select-String 'Preferred load address is ([0-9a-f]+)').Matches[0].Groups[1].Value), 16)
-            foreach ($o in $offsets) {
-              $s = ($syms | Where-Object { $_.A -le $base + $o })[-1]
-              "{0} +{1:X}: {2} +{3:X} {4}" -f (Split-Path $dll -Leaf), $o, $s.N, ($base + $o - $s.A), $s.F
-            }
-            $base
-          }
-          $mm = (Get-ChildItem sym -Recurse -Filter Cartograph.Maps.map | Where-Object FullName -match 'ARM64')[0].FullName
-          $em = (Get-ChildItem sym -Recurse -Filter Cartograph.map | Where-Object FullName -match 'ARM64')[0].FullName
-          $b = Near arm\Cartograph.Maps.dll $mm 0x1490, 0x3267C, 0x32540, 0x322B4, 0x32300; $b
-          $e = Near arm\Cartograph.exe $em 0x1240C, 0x18F44, 0x1A250, 0x9110, 0x68C4, 0xFB5C, 0x156A8, 0x1186C, 0x1135C; $e
-          & $db /disasm "/range:0x$('{0:X}' -f ($b[-1] + 0x1440)),0x$('{0:X}' -f ($b[-1] + 0x1500))" arm\Cartograph.Maps.dll
-          & $db /disasm "/range:0x$('{0:X}' -f ($e[-1] + 0x12380)),0x$('{0:X}' -f ($e[-1] + 0x12440))" arm\Cartograph.exe
-          foreach ($f in Get-ChildItem arm\*.dll, arm\*.exe) {
+          $vc = "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC"
+          $db = "$vc\Tools\MSVC\14.44.35207\bin\Hostx64\x64\dumpbin.exe"
+          $files = @(Get-ChildItem "$vc\Redist\MSVC\14.29.30133" -Recurse -Include vcruntime140*.dll, msvcp140.dll, msvcp140_app.dll, vcruntime140_app.dll | Where-Object FullName -match 'arm64')
+          $files += Get-ChildItem "$vc\Tools\MSVC\14.29.30133\lib\arm64\*" -Include libvcruntime.lib, libcpmt.lib, msvcrt.lib, libcmt.lib
+          $files += Get-ChildItem "$vc\Tools\MSVC\14.29.30133\lib\arm64\store\*" -Include *.lib
+          $files += Get-ChildItem "$vc\Tools\MSVC\14.44.35207\lib\arm64\*" -Include libvcruntime.lib
+          foreach ($f in $files) {
             $d = & $db /disasm $f.FullName
-            $i = & $db /headers $f.FullName | Select-String 'linker version|time date'
-            "$($f.Name): pac $(($d | Select-String 'pacibsp|paciasp|autibsp').Count), lse $(($d | Select-String '\b(cas|ldadd|swp|ldclr|ldset)[a-z]*\s').Count), $($i -join ' ')"
+            "$($f.FullName.Substring($vc.Length)) $($f.Length): lines $($d.Count), pac $(($d | Select-String 'pacibsp|D503237F').Count)"
           }
-          & $db /disasm arm\VCRUNTIME140_APP.dll | Select-String -Context 0,45 '^_CxxThrowException:|^__CxxFrameHandler3:' | Out-String -Width 160
-          "== VCLibs and toolsets here"
-          Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC", "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Redist\MSVC" | ForEach-Object FullName
-          Get-ChildItem "C:\Program Files (x86)\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs*" -Recurse -Filter *ARM64*.appx | ForEach-Object { "$($_.FullName) $($_.Length)" }
-          Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\*\lib\arm64\store" -Directory | ForEach-Object FullName
+          Get-ChildItem "$vc\Redist\MSVC\14.29.30133" -Recurse -Filter vcruntime140.dll | ForEach-Object { & $db /dependents $_.FullName | Select-String '^\s+\S+\.dll' | ForEach-Object Line; $_.FullName }
+          Get-ChildItem "$vc\Tools\MSVC\14.29.30133\bin\Hostx64", "$vc\Tools\MSVC\14.29.30133\lib" | ForEach-Object FullName
+          Get-ChildItem C:\ -Filter *VCLibs*arm64*.appx -Recurse -ErrorAction SilentlyContinue -Depth 7 | ForEach-Object FullName
+          Test-Path "$vc\..\MSBuild\Microsoft\VC\v170\Platforms\ARM64\PlatformToolsets\v142"
+          Get-ChildItem "$vc\..\MSBuild\Microsoft\VC\v170\Application Type\Windows Store\10.0\Platforms\ARM64\PlatformToolsets" | ForEach-Object Name
