@@ -1,9 +1,13 @@
 // Tests of the map core, for any compiler: a tile made here is read, turned into shapes, and drawn in software with the
 // same arithmetic as the shaders. With a path as argument the pictures are written there.
 #include "../src/Cartograph.Maps/core/Cover.h"
+#include "../src/Cartograph.Maps/core/Index.h"
 #include "../src/Cartograph.Maps/core/Labels.h"
+#include "../src/Cartograph.Maps/core/Places.h"
+#include "../src/Cartograph.Maps/core/Region.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -68,7 +72,7 @@ Path Rect(int x0, int y0, int x1, int y1, bool hole = false)
 Bytes City()
 {
 	Bytes tile;
-	Layer water, green, building, road, name, place;
+	Layer water, green, building, road, name, place, poi;
 	Path bank{ { -80, 2300 }, { 900, 2100 }, { 1800, 2500 }, { 2900, 2450 }, { 4200, 2000 }, { 4200, 2400 }, { 2900, 2850 }, { 1800, 2900 }, { 900, 2500 }, { -80, 2700 } };
 	water.Add(3, { bank, Rect(2000, 2600, 2400, 2750, true) }, { { "class", "river" } });
 	green.Add(3, { Rect(300, 300, 1100, 1000) }, { { "class", "grass" } });
@@ -86,6 +90,11 @@ Bytes City()
 	name.Add(2, { main }, { { "class", "primary" }, { "name", "Main Street" } });
 	place.Add(1, { { { 2048, 2048 } } }, { { "class", "city" }, { "name", "Testville" } });
 	place.Add(1, { { { 4096, 10 } } }, { { "class", "town" }, { "name", "Elsewhere" } });
+	poi.Add(1, { { { 1000, 1000 } } }, { { "class", "cafe" }, { "subclass", "cafe" }, { "name", "Caf\u00E9 Gr\u00FCn" } });
+	poi.Add(1, { { { 3000, 1200 } } }, { { "class", "toilets" }, { "subclass", "toilets" } });
+	poi.Add(1, { { { 3000, 3000 } } }, { { "class", "bench" } });                            // nothing to say about it
+	poi.Add(1, { { { 5000, 3000 } } }, { { "class", "cafe" }, { "name", "Next door" } });    // the neighbor's
+	poi.Write(tile, "poi");
 	water.Write(tile, "water"); building.Write(tile, "building"); green.Write(tile, "landcover");
 	road.Write(tile, "transportation"); name.Write(tile, "transportation_name"); place.Write(tile, "place");
 	return tile;
@@ -226,6 +235,22 @@ int main(int argc, char** argv)
 {
 	std::string const out = argc > 1 ? argv[1] : "";
 
+	// A region: every tile has its own place in the file, and packed tiles come out whole.
+	{
+		RegionPlan const plan({ 51, 13.5, 51.2, 14 }, 14);
+		for (uint32_t i = 0; i < plan.count; ++i) CHECK(plan.Find(plan.At(i)) == i);
+		CHECK(!plan.Find({ 14, 0, 0 }) && !plan.Find({ 15, 0, 0 }));
+		Bytes zipped{ 31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 37, 148, 203, 1, 195, 48, 8, 67, 87, 201, 8, 230, 103, 240, 254, 139, 85, 143, 94, 26, 55, 1, 44, 36, 193, 249, 236, 203, 239, 125, 118, 63, 175, 47, 238, 151, 239, 187, 249, 141, 125, 118, 206, 103, 174, 103, 166, 190, 42, 226, 41, 68, 49, 94, 122, 206, 251, 194, 83, 241, 202, 86, 92, 166, 158, 147, 95, 249, 251, 170, 239, 119, 21, 119, 245, 108, 253, 111, 189, 31, 125, 127, 138, 123, 151, 186, 74, 180, 163, 10, 102, 42, 101, 212, 52, 87, 113, 11, 110, 73, 174, 43, 238, 189, 0, 184, 32, 105, 33, 178, 73, 48, 8, 161, 31, 80, 24, 136, 253, 188, 207, 227, 228, 231, 121, 76, 200, 148, 225, 151, 83, 243, 110, 248, 250, 20, 23, 100, 132, 234, 3, 90, 200, 67, 245, 34, 85, 57, 184, 35, 90, 183, 197, 232, 222, 120, 66, 144, 71, 88, 18, 84, 25, 194, 151, 41, 164, 121, 133, 57, 155, 110, 105, 163, 142, 250, 41, 163, 225, 160, 99, 125, 249, 138, 158, 171, 57, 61, 189, 187, 71, 95, 149, 101, 98, 83, 25, 183, 148, 123, 91, 85, 238, 168, 94, 159, 130, 28, 101, 180, 238, 252, 186, 116, 111, 183, 16, 244, 19, 150, 129, 250, 113, 225, 155, 68, 139, 43, 204, 51, 66, 255, 232, 67, 17, 58, 9, 165, 216, 84, 151, 111, 206, 106, 5, 89, 199, 247, 156, 7, 130, 175, 34, 68, 179, 130, 205, 200, 51, 243, 224, 156, 240, 104, 23, 74, 109, 96, 215, 255, 74, 7, 156, 123, 65, 191, 55, 74, 248, 91, 81, 86, 159, 200, 90, 129, 80, 45, 30, 2, 166, 221, 245, 6, 185, 66, 201, 121, 6, 233, 148, 167, 223, 16, 17, 182, 156, 88, 13, 231, 187, 239, 111, 16, 115, 55, 254, 66, 165, 245, 214, 233, 164, 102, 111, 253, 126, 220, 53, 123, 175, 68, 231, 188, 120, 222, 1, 219, 91, 156, 111, 205, 241, 192, 175, 158, 213, 139, 31, 250, 242, 211, 24, 196, 254, 14, 9, 44, 98, 240, 224, 36, 203, 46, 240, 227, 127, 155, 56, 188, 121, 24, 239, 35, 215, 71, 77, 124, 110, 110, 6, 117, 18, 230, 229, 24, 234, 23, 122, 200, 251, 228, 22, 42, 185, 212, 213, 251, 139, 118, 46, 224, 138, 95, 69, 189, 139, 9, 105, 116, 118, 117, 129, 17, 81, 95, 51, 67, 238, 195, 19, 254, 74, 60, 136, 96, 113, 34, 115, 54, 22, 133, 171, 56, 143, 179, 225, 42, 161, 87, 76, 56, 94, 147, 109, 49, 170, 227, 192, 8, 99, 242, 2, 95, 70, 168, 180, 172, 204, 189, 146, 232, 113, 198, 195, 81, 129, 157, 107, 157, 125, 209, 87, 150, 95, 191, 15, 214, 239, 157, 130, 190, 12, 196, 236, 108, 104, 64, 57, 51, 49, 146, 247, 236, 40, 156, 157, 109, 166, 251, 228, 158, 71, 239, 211, 152, 57, 196, 103, 72, 200, 149, 114, 172, 13, 103, 62, 51, 92, 245, 245, 95, 119, 105, 39, 236, 102, 96, 150, 165, 141, 240, 100, 49, 225, 89, 205, 128, 221, 157, 176, 123, 25, 177, 102, 27, 100, 215, 14, 25, 59, 66, 187, 132, 220, 97, 111, 228, 83, 105, 253, 178, 75, 234, 24, 3, 182, 92, 149, 29, 206, 182, 59, 71, 86, 96, 251, 176, 135, 244, 159, 17, 13, 118, 83, 197, 168, 102, 37, 251, 74, 83, 170, 187, 170, 184, 87, 10, 61, 70, 150, 189, 86, 114, 163, 98, 154, 93, 167, 221, 69, 238, 104, 108, 244, 91, 234, 165, 100, 28, 197, 60, 65, 215, 76, 211, 239, 61, 165, 222, 33, 85, 83, 110, 90, 5, 26, 243, 35, 126, 238, 250, 234, 198, 158, 99, 223, 231, 198, 228, 198, 215, 230, 214, 214, 185, 212, 164, 117, 197, 52, 119, 221, 189, 87, 172, 9, 3, 18, 233, 253, 3, 155, 80, 178, 30, 206, 110, 138, 3, 126, 193, 100, 127, 24, 125, 181, 211, 99, 111, 191, 29, 244, 174, 109, 34, 30, 58, 225, 164, 11, 126, 122, 103, 80, 190, 225, 124, 119, 31, 55, 124, 118, 195, 109, 47, 207, 61, 112, 174, 177, 83, 205, 57, 104, 49, 7, 93, 102, 119, 243, 24, 122, 141, 163, 221, 56, 58, 78, 160, 233, 172, 190, 218, 80, 236, 169, 66, 247, 41, 60, 32, 248, 234, 113, 154, 126, 53, 184, 234, 125, 6, 207, 204, 224, 159, 121, 120, 233, 7, 236, 176, 2, 172, 118, 6, 0, 0 };
+		std::string expected;
+		for (int i = 0; i < 300; ++i) expected += std::to_string(i * i) + " ";
+		auto const text = Unzip(zipped);
+		CHECK(std::string(text.begin(), text.end()) == expected);
+		zipped.resize(zipped.size() - 20);
+		bool refused = false;
+		try { Unzip(zipped); } catch (std::runtime_error const&) { refused = true; }
+		CHECK(refused);
+	}
+
 	// The camera's two directions agree, also turned and tilted, and holding a point keeps it in place.
 	Camera cam;
 	cam.width = 480; cam.height = 800; cam.dpi = 1.25; cam.zoom = 14.6; cam.bearing = 0.7; cam.pitch = 0.9;
@@ -280,6 +305,33 @@ int main(int argc, char** argv)
 	for (auto const& v : mesh->vertices) CHECK(v.x >= -64 && v.x <= 4160 && v.y >= -64 && v.y <= 4160);
 	CHECK(std::count_if(mesh->names.begin(), mesh->names.end(), [](auto const& n) { return n.kind == Text::Town; }) == 0);
 
+	// The same things in the Protomaps schema, which CARTO uses.
+	{
+		Bytes tile;
+		Layer water, landuse, building, road, place, poi, earth;
+		earth.Add(3, { Rect(0, 0, 4096, 4096) }, { { "kind", "earth" } });
+		water.Add(3, { Rect(0, 0, 500, 500) }, { { "kind", "lake" } });
+		water.Add(2, { { { 0, 900 }, { 900, 900 } } }, { { "kind", "stream" }, { "name", "Brook" } });
+		water.Add(1, { { { 250, 250 } } }, { { "kind", "lake" }, { "name", "Lake" } });
+		landuse.Add(3, { Rect(1000, 0, 1500, 500) }, { { "kind", "forest" } });
+		landuse.Add(3, { Rect(1000, 600, 1100, 700) }, { { "kind", "farmland" } });
+		building.Add(3, { Rect(2000, 0, 2100, 100) }, { { "kind", "building" } });
+		building.Add(3, { Rect(2000, 0, 2050, 50) }, { { "kind", "building_part" } });
+		road.Add(2, { { { 0, 2000 }, { 4096, 2000 } } }, { { "kind", "major_road" }, { "kind_detail", "secondary_link" }, { "name", "Ring" } });
+		road.Add(2, { { { 0, 3000 }, { 4096, 3000 } } }, { { "kind", "ferry" }, { "name", "Ferry" } });
+		place.Add(1, { { { 2000, 2000 } } }, { { "kind", "locality" }, { "kind_detail", "town" }, { "name", "Smallville" } });
+		poi.Add(1, { { { 100, 100 } } }, { { "kind", "bus_stop" }, { "name", "Ring" } });
+		earth.Write(tile, "earth"); water.Write(tile, "water"); landuse.Write(tile, "landuse"); building.Write(tile, "buildings");
+		road.Write(tile, "roads"); place.Write(tile, "places"); poi.Write(tile, "pois");
+		TileMesh const m = BuildTile(tile);
+		CHECK(FillArea(m, Fill::Water) == 500 * 500 && FillArea(m, Fill::Green) == 500 * 500 && FillArea(m, Fill::Building) == 100 * 100 && FillArea(m, Fill::Built) == 0);
+		auto const has = [&](Line line) { return std::any_of(m.batches.begin(), m.batches.end(), [&](Batch const& b) { return b.line == line; }); };
+		CHECK(has(Line::Medium) && has(Line::Waterway) && !has(Line::Minor) && !has(Line::Major));
+		auto const named = [&](Text kind, std::string_view text) { return std::any_of(m.names.begin(), m.names.end(), [&](Name const& n) { return n.kind == kind && n.text == text; }); };
+		CHECK(m.names.size() == 3 && named(Text::Water, "Lake") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
+		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
+	}
+
 	// Damaged data is refused, never read past its end.
 	for (int round = 0; round < 4000; ++round)
 	{
@@ -308,13 +360,103 @@ int main(int argc, char** argv)
 		if (!out.empty() && (i == 0 || i == 1 || i == 14)) Draw(cam, tiles, i != 1, set).Save(out + "/view" + std::to_string(i) + ".ppm");
 	}
 
+	// The place in the middle: the nearest quarter with its town, also when the town's own tile is out of sight.
+	{
+		auto const named = [](std::vector<Name> names) { auto m = std::make_shared<TileMesh>(); m->names = std::move(names); return m; };
+		NamedTile const near{ id, named({ { Text::Suburb, 1, "Altstadt", { { 1000, 1000 } } }, { Text::Quarter, 1, "Neumarkt", { { 2100, 2000 } } }, { Text::Road, 1, "Ring", { { 2048, 2048 } } } }) };
+		NamedTile const town{ { 14, id.x + 2, id.y }, named({ { Text::City, 1, "Dresden", { { 0, 0 } } } }) };
+		Places places;
+		Camera c;
+		c.zoom = 15;
+		c.center = { (id.x + 0.5) / 16384.0, (id.y + 0.5) / 16384.0 };
+		CHECK((places.Find(c, { near }) == Whereabouts{ "Neumarkt", "" }));
+		CHECK((places.Find(c, { near, town }) == Whereabouts{ "Neumarkt", "Dresden" }));
+		CHECK((places.Find(c, { near }) == Whereabouts{ "Neumarkt", "Dresden" }));
+		c.zoom = 10;
+		CHECK((places.Find(c, {}) == Whereabouts{ "Dresden", "" }));
+		c.center.x += 0.1;
+		CHECK((places.Find(c, {}) == Whereabouts{}));
+	}
+
+	// Places: what is kept, what is highlighted, and what a tap finds.
+	{
+		CHECK(mesh->pois.size() == 2 && mesh->NameOf(mesh->pois[0]) == "Caf\u00E9 Gr\u00FCn" && mesh->KindOf(mesh->pois[0]) == "cafe");
+		CHECK(mesh->pois[0].category == Category::Food && mesh->pois[1].category == Category::Toilets && mesh->NameOf(mesh->pois[1]).empty());
+		Camera c = cam;
+		c.zoom = 14.1; c.pitch = 0; c.bearing = 0; c.center = { (id.x + 0.5) / 16384.0, (id.y + 0.5) / 16384.0 };
+		std::vector<NamedTile> const one{ { id, mesh } };
+		auto const count = [&](LabelSet const& set, std::string_view kind) { return std::count_if(set.spots.begin(), set.spots.end(), [&](Spot const& s) { return s.kind == kind; }); };
+		CHECK(count(PlaceLabels(c, one, shaper), "cafe") == 0);
+		CHECK(count(PlaceLabels(c, one, shaper, Category::Toilets), "toilets") == 1);
+		CHECK(count(PlaceLabels(c, one, shaper, Category::Food), "cafe") == 1);
+		c.zoom = 17; c.center = { (id.x + 1000 / 4096.0) / 16384.0, (id.y + 1000 / 4096.0) / 16384.0 };
+		LabelSet const set = PlaceLabels(c, one, shaper);
+		CHECK(count(set, "cafe") == 1);
+		for (auto const& s : set.spots) if (s.kind == "cafe") CHECK(Meters(s.at, c.center) < 1);
+
+		// The marks stand where they should, and the distance fields are whole.
+		std::vector<uint8_t> atlas(size_t(AtlasSize) * MarkCell);
+		DrawMarkShapes(atlas.data());
+		CHECK(atlas[32 * AtlasSize + 32] > 200 && atlas[0] == 0 && atlas[20 * AtlasSize + 64 + 32] < 100 && atlas[30 * AtlasSize + 64 + 32] > 128);
+		Marks marks;
+		CHECK(!marks.Any());
+		marks.pin = c.center; marks.here = c.center; marks.accuracy = 50; marks.heading = 1;
+		marks.line = { c.center, { c.center.x + 1e-5, c.center.y }, { c.center.x + 1e-5, c.center.y + 1e-5 } };
+		c.pitch = 0.8; c.bearing = 0.4;
+		std::vector<LabelVertex> v;
+		marks.Build(c, v);
+		CHECK(v.size() == 4 * (3 + 2 + 3 + 1));
+		for (auto const& a : v) CHECK(std::isfinite(a.ox) && std::isfinite(a.oy) && std::isfinite(a.ax));
+		if (!out.empty())
+		{
+			std::ofstream f(out + "/marks.pgm", std::ios::binary);
+			f << "P5\n" << AtlasSize << " " << MarkCell << "\n255\n";
+			f.write(reinterpret_cast<char const*>(atlas.data()), std::streamsize(atlas.size()));
+		}
+	}
+
+	// Search: without accents, by kind, the nearest first, towns before shops, and damaged blocks do no harm.
+	{
+		std::string f;
+		Fold("M\u00DCNCHEN-Stra\u00DFe \u0160koda \u041C\u043E\u0441\u043A\u0432\u0430", f);
+		CHECK(f == "munchen strasse skoda \u043C\u043E\u0441\u043A\u0432\u0430");
+		CHECK(std::abs(Meters(FromLatLon(51.05, 13.74), FromLatLon(52.52, 13.405)) - 165100) < 500);
+		auto const block = MakeBlock(id, 1, *mesh), next = MakeBlock({ 14, id.x + 40, id.y }, 1, *mesh);
+		auto const find = [&](std::string_view q) {
+			Finder finder(q, { (id.x + 0.3) / 16384.0, (id.y + 0.3) / 16384.0 });
+			for (auto const* b : { &next, &block })
+			{
+				BlockHead head;
+				std::memcpy(&head, b->data(), sizeof head);
+				CHECK(head.size + sizeof head == b->size());
+				finder.Scan(head.Tile(), std::span(*b).subspan(sizeof head));
+			}
+			return finder.Take(20);
+		};
+		auto const cafes = find("gru caf");
+		CHECK(cafes.size() == 2 && cafes[0].name == "Caf\u00E9 Gr\u00FCn" && std::abs(cafes[0].at.x * 16384 - id.x - 1000 / 4096.0) < 1e-3);
+		CHECK(find("testville")[0].score < -7);
+		CHECK(find("test")[0].name == "Testville" && find("main street").size() == 2);
+		CHECK(find("Street 3").size() == 2 && find("zzz").empty() && find(" ").empty());
+		CHECK(find("cafe")[0].kind == "cafe" && find("toilets").empty());
+		for (int round = 0; round < 2000; ++round)
+		{
+			auto bad = block;
+			bad.resize(sizeof(BlockHead) + random() % (bad.size() - sizeof(BlockHead)));
+			for (int i = 0; i < 4 && bad.size() > sizeof(BlockHead); ++i) bad[sizeof(BlockHead) + random() % (bad.size() - sizeof(BlockHead))] = uint8_t(random());
+			Finder finder("main", {});
+			finder.Scan(id, std::span(bad).subspan(sizeof(BlockHead)));
+			finder.Take(20);
+		}
+	}
+
 	// Real tiles, when given.
 	for (int i = 2; i < argc; ++i)
 	{
 		std::ifstream f(argv[i], std::ios::binary);
 		Bytes const real{ std::istreambuf_iterator<char>(f), {} };
 		TileMesh const m = BuildTile(real);
-		std::cout << argv[i] << ": " << real.size() << " bytes, " << m.vertices.size() << " vertices, " << m.indices.size() / 3 << " triangles, " << m.batches.size() << " batches, " << m.names.size() << " names\n";
+		std::cout << argv[i] << ": " << real.size() << " bytes, " << m.vertices.size() << " vertices, " << m.indices.size() / 3 << " triangles, " << m.batches.size() << " batches, " << m.names.size() << " names, " << m.pois.size() << " places\n";
 		CHECK(!m.vertices.empty() && !m.names.empty());
 	}
 	std::cout << "all passed\n";

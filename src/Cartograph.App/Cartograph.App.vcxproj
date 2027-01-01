@@ -19,8 +19,12 @@
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Chrome.cpp" />
     <ClCompile Include="CrashLog.cpp" />
+    <ClCompile Include="Location.cpp" />
+    <ClInclude Include="Chrome.h;ChromeXaml.h" />
     <ClInclude Include="CrashLog.h" />
+    <ClInclude Include="Location.h" />
     <Midl Include="App.idl" />
     <AppxManifest Include="Package.appxmanifest" />
     <Image Include="Assets\*.png" />

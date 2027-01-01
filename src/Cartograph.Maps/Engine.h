@@ -1,8 +1,11 @@
 // The map's own thread: takes the touches, moves the view, asks for tiles and draws. It sleeps while nothing changes.
 #pragma once
 #include "Glyphs.h"
+#include "NameStore.h"
+#include "Regions.h"
 #include "Renderer.h"
 #include "Source.h"
+#include "core/Places.h"
 #include <chrono>
 #include <deque>
 #include <mutex>
@@ -13,26 +16,40 @@
 
 namespace carto
 {
-	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; };
+	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Category highlight{}; };
 
 	struct Engine : std::enable_shared_from_this<Engine>
 	{
 		using Panel = winrt::Windows::UI::Xaml::Controls::SwapChainPanel;
 
-		Engine(Panel panel, Settings settings, Camera camera) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_shared{ camera } {}
+		Engine(Panel panel, Settings settings, Camera camera, std::shared_ptr<Regions> regions) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_regions(std::move(regions)), m_shared{ camera } {}
 
 		void Start(); // these four from the UI thread
 		void Stop() { Post([this] { m_stop = true; }); }
 		void Resize(double width, double height, float scaleX, float scaleY);
 		std::function<void(bool carto)> sourceChanged; // called on the map's thread
+		std::function<void()> viewChanged;            // the same
+		std::function<void(Spot spot, bool held)> touched; // the same; a spot without name and kind is a bare place
+
+		// What the user marks. Positions never go into the log.
+		void SetHighlight(Category c) { Post([this, c] { m_settings.highlight = c; m_dirty = m_namesStale = true; }); }
+		void SetPin(std::optional<Point> at) { Post([this, at] { m_marks.pin = at; m_dirty = true; }); }
+		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
+		void SetHere(std::optional<Point> at, double accuracy);
+		void SetHeading(double radians);
+		void Follow(bool follow);
+		bool Follows() const { std::lock_guard const lock(m_sharedLock); return m_shared.follows; }
+		std::vector<Found> Search(std::string const& query); // from a background thread
 
 		void SetKey(winrt::hstring key);
 		void SetDark(bool dark) { Post([this, dark] { m_settings.dark = dark; m_dirty = true; }); }
 		void SetView(Point center, double zoom, double bearing, double pitch);
+		void MoveTo(Point center, double zoom, double bearing, double pitch); // smoothly
 		void Retry(); // the network is back
-		void Trim() { Post([this] { if (m_renderer) m_renderer->Trim(); }); }
+		void Trim();
 
 		Camera View() const { std::lock_guard const lock(m_sharedLock); return m_shared.camera; }
+		std::pair<winrt::hstring, winrt::hstring> Place() const { std::lock_guard const lock(m_sharedLock); return { m_shared.place, m_shared.region }; }
 		std::wstring Diagnostics() const;
 
 	private:
@@ -41,7 +58,8 @@ namespace carto
 
 		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; uint64_t used{}; };
 		struct Finger { Point at; };
-		struct Motion { bool on{}; double t{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}; Point world, screen; };
+		// Zooms around a point that stays in its place on the screen, or travels to another center.
+		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; };
 
 		void Post(std::function<void()> work);
 		void Run();
@@ -49,10 +67,15 @@ namespace carto
 		void MakeRenderer();
 		void Frame(double seconds);
 		void Advance(double seconds);
+		void TellView(bool rests);
+		void Travel(Point center, double zoom, double bearing, double pitch);
+		void StopFollowing();
+		Spot SpotAt(Point screen) const;
 		bool Moving() const { return m_motion.on || std::hypot(m_speed.x, m_speed.y) > 0; }
 
 		void AskForTiles(std::vector<TileId> const& wanted);
 		void Load(TileId id);
+		winrt::fire_and_forget LoadStored(TileId id, Source::Done done);
 		void Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile);
 		void DropOldTiles();
 		void ClearTiles();
@@ -67,6 +90,7 @@ namespace carto
 		Panel m_panel;
 		Settings m_settings;
 		Camera m_camera;
+		std::shared_ptr<Regions> m_regions;
 		std::unique_ptr<Renderer> m_renderer;
 		std::shared_ptr<Source> m_source;
 		Core m_input{ nullptr };
@@ -84,6 +108,12 @@ namespace carto
 		size_t m_bytes{};
 
 		std::shared_ptr<Glyphs> m_glyphs;
+		std::shared_ptr<NameStore> m_store;
+		std::vector<Spot> m_spots;
+		Marks m_marks;
+		std::vector<LabelVertex> m_markVertices;
+		bool m_follows{};
+		std::shared_ptr<Places> m_places = std::make_shared<Places>(); // for the thread that places names
 		bool m_placing{}, m_namesStale{ true }, m_newAtlas{ true };
 		Clock::time_point m_placedAt{};
 
@@ -95,11 +125,15 @@ namespace carto
 		Clock::time_point m_movedAt{}, m_tappedAt{}, m_pressedAt{};
 		Point m_pressedPoint, m_tappedPoint;
 		bool m_wasTap{};
+		uint32_t m_presses{}; // to know a late timer from the newest press
 		Motion m_motion;
+		Camera m_told;              // the view that the app knows
+		bool m_untold{ true };      // it has not been told yet that the map rests
+		Clock::time_point m_toldAt{};
 		Clock::time_point m_powerChecked{};
 		bool m_saving{};
 
-		struct Shared { Camera camera; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; };
+		struct Shared { Camera camera; winrt::hstring place, region; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; bool follows{}; };
 		mutable std::mutex m_sharedLock;
 		Shared m_shared;
 		size_t m_nameCount{};

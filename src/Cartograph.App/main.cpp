@@ -1,7 +1,9 @@
-// The app around the map control: a command bar, the user's CARTO key, and frame times to read.
-// Launch arguments, for tests: "basic" draws as on the oldest phones, "light" starts light, "log" puts the
+// The app around the map control: its start, the user's CARTO key and the page with the log. Chrome.h has all that lies on the map.
+// Launch arguments, for tests: "basic" draws as on the oldest phones, "light" and "dark" set the look, "log" puts the
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
-// "view=latitude,longitude,zoom,bearing,pitch" opens there.
+// "view=latitude,longitude,zoom,bearing,pitch" opens there, "offline=south,west,north,east" loads that region,
+// "size=width,height", "open", "show=kind", "find=text" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
+#include "Chrome.h"
 #include "CrashLog.h"
 #include <stdexcept>
 #include <unknwn.h>
@@ -18,12 +20,15 @@
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.System.Profile.h>
 #include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <cwchar>
+#include <memory>
 #include <string>
 
 using namespace winrt;
@@ -61,9 +66,7 @@ void SaveKey(hstring const& key)
 struct App : ApplicationT<App>
 {
 	Cartograph::Maps::MapView map{ nullptr };
-	Grid mapPage{ nullptr };
-	TextBlock stats{ nullptr };
-	DispatcherTimer timer{ nullptr };
+	std::unique_ptr<Chrome> chrome;
 	std::wstring arguments;
 
 	App()
@@ -73,7 +76,10 @@ struct App : ApplicationT<App>
 			swprintf_s(code, L"0x%08X ", static_cast<uint32_t>(e.Exception()));
 			crashlog::Write(L"CRASH: unhandled " + (code + std::wstring(e.Message())));
 		});
-		Suspending([](auto&&, auto&&) { crashlog::InFront(false); });
+		Suspending([this](auto&&, auto&&) {
+			if (chrome) chrome->SaveView();
+			crashlog::InFront(false);
+		});
 		Resuming([](auto&&, auto&&) { crashlog::InFront(true); });
 	}
 
@@ -82,7 +88,22 @@ struct App : ApplicationT<App>
 	void OnLaunched(Windows::ApplicationModel::Activation::LaunchActivatedEventArgs const& e)
 	{
 		if (Window::Current().Content()) { Window::Current().Activate(); return; }
-		arguments = e.Arguments();
+		Begin(e.Arguments());
+	}
+
+	// A geo: link from another app. What it says stays out of the log.
+	void OnActivated(Windows::ApplicationModel::Activation::IActivatedEventArgs const& e)
+	{
+		if (!Window::Current().Content()) Begin(L"");
+		else Window::Current().Activate();
+		if (e.Kind() != Windows::ApplicationModel::Activation::ActivationKind::Protocol || !chrome) return;
+		Window::Current().Content(chrome->Root());
+		chrome->OpenGeo(std::wstring(e.as<Windows::ApplicationModel::Activation::IProtocolActivatedEventArgs>().Uri().RawUri()));
+	}
+
+	void Begin(hstring const& text)
+	{
+		arguments = text;
 		crashlog::Write(L"app: launched at " + crashlog::Runs()[0] + L" " + arguments);
 		Describe();
 		crashlog::Write(L"app: trying a C++ exception");
@@ -93,6 +114,8 @@ struct App : ApplicationT<App>
 		else ShowMap();
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
+		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
+		if (Has(L"size=") || Has(L"open") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -201,7 +224,7 @@ struct App : ApplicationT<App>
 		button(L"save", [log](Button const& b) { Save(log, b); });
 		if (run + 1 < crashlog::Runs().size()) button(L"older", [this, run](Button const&) { ShowLog(run + 1); });
 		button(L"map", [this](Button const&) {
-			if (mapPage) Window::Current().Content(mapPage);
+			if (chrome) Window::Current().Content(chrome->Root());
 			else ShowMap();
 		});
 		root.Children().Append(buttons);
@@ -231,74 +254,63 @@ struct App : ApplicationT<App>
 		map = Cartograph::Maps::MapView();
 		map.UseBasicGraphics(Has(L"basic"));
 		map.CartoKey(ReadKey());
-		double v[5]{ 51.0504, 13.7373, 13.5, 0, 0 };
+		View v{ 51.0504, 13.7373, 13.5, 0, 0 };
 		if (auto const at = arguments.find(L"view="); at != arguments.npos)
-			swscanf_s(arguments.c_str() + at, L"view=%lf,%lf,%lf,%lf,%lf", v, v + 1, v + 2, v + 3, v + 4);
-		map.SetView(v[0], v[1], v[2], v[3], v[4]);
+			swscanf_s(arguments.c_str() + at, L"view=%lf,%lf,%lf,%lf,%lf", &v.latitude, &v.longitude, &v.zoom, &v.bearing, &v.pitch);
+		else Chrome::LastView(v);
+		map.SetView(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch);
+		double south, west, north, east;
+		if (auto const at = arguments.find(L"offline="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"offline=%lf,%lf,%lf,%lf", &south, &west, &north, &east) == 4)
+			map.DownloadRegionAsync(L"Test", south, west, north, east);
 
-		Grid root;
-		RowDefinition above, below;
-		below.Height(GridLengthHelper::Auto());
-		root.RowDefinitions().Append(above);
-		root.RowDefinitions().Append(below);
-		map.IsDark(!Has(L"light"));
-		root.RequestedTheme(map.IsDark() ? ElementTheme::Dark : ElementTheme::Light);
-		root.Children().Append(map);
-
-		stats = TextBlock();
-		stats.Margin({ 12, 32, 12, 0 });
-		stats.FontSize(12);
-		stats.IsHitTestVisible(false);
-		stats.VerticalAlignment(VerticalAlignment::Top);
-		stats.TextWrapping(TextWrapping::Wrap);
-		root.Children().Append(stats);
-
-		CommandBar bar;
-		Grid::SetRow(bar, 1);
-		auto const button = [&](wchar_t const* label, Symbol symbol, auto action) {
-			AppBarButton b;
-			b.Label(label);
-			b.Icon(SymbolIcon(symbol));
-			b.Click([action](auto&&, auto&&) { action(); });
-			bar.PrimaryCommands().Append(b);
-		};
-		button(L"north up", Symbol::Up, [this] { map.SetView(map.Latitude(), map.Longitude(), map.Zoom(), 0, 0); });
-		button(L"light or dark", Symbol::Highlight, [this, root] {
-			map.IsDark(!map.IsDark());
-			root.RequestedTheme(map.IsDark() ? ElementTheme::Dark : ElementTheme::Light);
-		});
-		button(L"frame times", Symbol::Clock, [this] { ShowStats(stats.Visibility() == Visibility::Collapsed); });
-		button(L"log", Symbol::Document, [this] { ShowLog(0); });
-		button(L"CARTO key", Symbol::Permissions, [this] { AskForKey(); });
-		root.Children().Append(bar);
-
-		timer = DispatcherTimer();
-		timer.Interval(std::chrono::seconds(1));
-		timer.Tick([this](auto&&, auto&&) { Tick(); });
-		ShowStats(true);
-
-		mapPage = root;
-		Window::Current().Content(root);
+		chrome = std::make_unique<Chrome>(map, Has(L"log"));
+		chrome->showLog = [this] { ShowLog(0); };
+		chrome->askForKey = [this] { AskForKey(); };
+		if (Has(L"light")) chrome->SetLook(Chrome::Look::Light, false);
+		if (Has(L"dark")) chrome->SetLook(Chrome::Look::Dark, false);
+		Window::Current().Content(chrome->Root());
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
 
-	void ShowStats(bool show)
+	// For tests: "size=width,height" makes the window as small as a phone, "open" opens the sheet,
+	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come.
+	fire_and_forget PrepareTest()
 	{
-		stats.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
-		if (show) timer.Start();
-		else timer.Stop();
+		auto const dispatcher = Window::Current().Dispatcher();
+		co_await resume_after(std::chrono::milliseconds(700));
+		co_await resume_foreground(dispatcher);
+		float width, height;
+		if (auto const at = arguments.find(L"size="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"size=%f,%f", &width, &height) == 2)
+		{
+			auto const view = Windows::UI::ViewManagement::ApplicationView::GetForCurrentView();
+			view.SetPreferredMinSize({ 320, 320 });
+			crashlog::Write(view.TryResizeView({ width, height }) ? L"app: resized" : L"app: not resized");
+		}
+		if (!chrome) co_return;
+		if (Has(L"open")) chrome->Open(true);
+		using Cartograph::Maps::Highlight;
+		for (auto const& [word, kind] : { std::pair{ L"show=food", Highlight::Food }, { L"show=fuel", Highlight::Fuel }, { L"show=stops", Highlight::Stops }, { L"show=toilets", Highlight::Toilets } })
+			if (Has(word)) chrome->Highlight(kind);
+		double latitude, longitude, accuracy, heading;
+		if (auto const at = arguments.find(L"here="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"here=%lf,%lf,%lf,%lf", &latitude, &longitude, &accuracy, &heading) == 4)
+		{
+			map.ShowLocation(latitude, longitude, accuracy);
+			map.Heading(heading);
+		}
+		if (auto const at = arguments.find(L"find="); at != arguments.npos)
+		{
+			co_await resume_after(std::chrono::seconds(4));
+			co_await resume_foreground(dispatcher);
+			chrome->Search(arguments.substr(at + 5, arguments.find(L' ', at) - at - 5));
+		}
 	}
 
-	void Tick()
+	void GoBack(Windows::UI::Core::BackRequestedEventArgs const& e)
 	{
-		auto const text = map.Diagnostics();
-		if (Has(L"log") && text != stats.Text())
-		{
-			std::wstring line(L"stats: " + text);
-			for (auto& c : line) if (c == L'\n') c = L';';
-			crashlog::Write(line);
-		}
-		stats.Text(text);
+		if (!chrome) return;
+		if (Window::Current().Content() != chrome->Root()) Window::Current().Content(chrome->Root());
+		else if (!chrome->Back()) return;
+		e.Handled(true);
 	}
 
 	fire_and_forget AskForKey()
@@ -313,13 +325,15 @@ struct App : ApplicationT<App>
 		content.Children().Append(about);
 		content.Children().Append(box);
 		ContentDialog dialog;
+		dialog.RequestedTheme(chrome->Root().RequestedTheme());
 		dialog.Title(box_value(L"CARTO key"));
 		dialog.Content(content);
-		dialog.PrimaryButtonText(L"save");
-		dialog.SecondaryButtonText(L"cancel");
+		dialog.PrimaryButtonText(L"Save");
+		dialog.SecondaryButtonText(L"Cancel");
 		if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
 		SaveKey(box.Password());
 		map.CartoKey(box.Password());
+		chrome->ShowSource();
 	}
 };
 

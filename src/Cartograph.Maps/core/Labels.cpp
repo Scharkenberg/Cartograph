@@ -36,9 +36,9 @@ namespace carto
 		struct Candidate { Name const* name; TileId tile; double importance; };
 	}
 
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper)
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight)
 	{
-		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0 };
+		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {} };
 		double const scale = camera.Scale(), dpi = camera.dpi;
 
 		std::vector<Candidate> candidates;
@@ -66,6 +66,63 @@ namespace carto
 			double const apart = (c.name->kind >= Text::Water ? 260 : 1e9) * dpi;
 			return std::any_of(it->second.begin(), it->second.end(), [&](Point o) { return std::hypot(o.x - p.x, o.y - p.y) < apart; });
 		};
+
+		// A dot with the name below it. The dot needs room too, or a busy street would be one long stain.
+		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; };
+		auto const placePois = [&](bool highlighted) {
+			auto const& style = GetTextStyle(Text::Poi);
+			if (highlighted ? highlight == Category::Other : highlight != Category::Other || camera.zoom < style.minZoom) return;
+			int const most = highlighted || camera.zoom >= 17 ? 255 : camera.zoom >= 16.2 ? 30 : 10;
+			std::vector<Dot> dots;
+			for (auto const& tile : tiles)
+			{
+				double const side = scale / std::exp2(tile.id.z);
+				Point const origin{ tile.id.x * side - camera.center.x * scale, tile.id.y * side - camera.center.y * scale };
+				for (auto const& p : tile.mesh->pois)
+				{
+					if (p.rank > most || (highlighted && p.category != highlight)) continue;
+					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }, at = camera.ToScreen(world(anchor));
+					if (onScreen(at)) dots.push_back({ tile.mesh.get(), &p, anchor, at });
+				}
+			}
+			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) {
+				return a.poi->rank != b.poi->rank ? a.poi->rank < b.poi->rank : std::pair{ a.mesh->NameOf(*a.poi), a.poi->x } < std::pair{ b.mesh->NameOf(*b.poi), b.poi->x };
+			});
+			double const size = style.size * dpi, dot = (highlighted ? 11 : 7) * dpi;
+			size_t placedDots = 0;
+			for (auto const& [mesh, poi, anchor, at] : dots)
+			{
+				if (placedDots >= 300 || (!highlighted && out.names >= 120)) break;
+				Box const spot{ at.x - dot / 2, at.y - dot / 2, at.x + dot / 2, at.y + dot / 2 };
+				if (!taken.Free(spot)) continue;
+				std::string name(mesh->NameOf(*poi));
+				bool named = false;
+				double half = dot / 2, below = dot / 2;
+				if (!name.empty() && out.names < 120)
+				{
+					Shape const& shape = shaper.Get(name, style.strong, true);
+					double const hw = shape.width * size / 2 + 3 * dpi, top = at.y + dot / 2 + dpi, height = shape.height * size;
+					Box const box{ at.x - hw, top, at.x + hw, top + height };
+					if (!shape.glyphs.empty() && taken.Free(box))
+					{
+						taken.Take(box);
+						for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
+							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2),
+								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(highlighted ? 0 : 1), {} });
+						half = hw;
+						below = top + height - at.y;
+						named = true;
+						++out.names;
+					}
+				}
+				if (!named && !highlighted) continue;
+				taken.Take(spot);
+				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, highlighted ? MarkColor::Accent : MarkColor::Muted);
+				out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
+				++placedDots;
+			}
+		};
+		placePois(true);
 
 		for (auto const& c : candidates)
 		{
@@ -96,6 +153,7 @@ namespace carto
 				taken.Take(box);
 				placed[c.name->text].push_back(at);
 				for (auto const& g : shape.glyphs) corners(g, anchor, g.x, g.y, 1, 0, false);
+				out.spots.push_back({ world(anchor), float(-hw), float(-hh), float(hw), float(hh), c.name->text, std::string(KindName(c.name->kind)) });
 				++out.names;
 				continue;
 			}
@@ -169,6 +227,7 @@ namespace carto
 				++out.names;
 			}
 		}
+		placePois(false);
 		return out;
 	}
 }

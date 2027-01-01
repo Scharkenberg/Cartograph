@@ -11,6 +11,17 @@ namespace winrt::Cartograph::Maps::implementation
 
 		hstring CartoKey() const { return m_settings.key; }
 		void CartoKey(hstring const& value);
+		bool KeyAllowsOffline() const { return m_keyAllowsOffline; }
+		void KeyAllowsOffline(bool value);
+		uint32_t CountTiles(double south, double west, double north, double east) const;
+		uint32_t OfflineLimit() const { return m_regions->UsesCarto() ? carto::Regions::CartoTiles : carto::Regions::FreeTiles; }
+		Windows::Foundation::IAsyncAction DownloadRegionAsync(hstring name, double south, double west, double north, double east);
+		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
+		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
+		void RemoveRegion(uint32_t id) { m_regions->Remove(id); }
+		Windows::Foundation::Collections::IVectorView<OfflineRegion> Regions() const;
+		event_token RegionsChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_regionsChanged.add(handler); }
+		void RegionsChanged(event_token const& token) noexcept { m_regionsChanged.remove(token); }
 		bool IsDark() const { return m_settings.dark; }
 		void IsDark(bool value);
 		bool UseBasicGraphics() const { return m_settings.basic; }
@@ -20,26 +31,57 @@ namespace winrt::Cartograph::Maps::implementation
 		static void Logged(event_token const& token) noexcept;
 
 		void SetView(double latitude, double longitude, double zoom, double bearing, double pitch);
+		void MoveTo(double latitude, double longitude, double zoom, double bearing, double pitch);
 		double Latitude() const;
 		double Longitude() const { return (View().center.x - 0.5) * 360; }
 		double Zoom() const { return View().zoom; }
 		double Bearing() const { return View().bearing * 180 / carto::Pi; }
 		double Pitch() const { return View().pitch * 180 / carto::Pi; }
+		event_token SpotTapped(Windows::Foundation::EventHandler<Spot> const& handler) { return m_spotTapped.add(handler); }
+		void SpotTapped(event_token const& token) noexcept { m_spotTapped.remove(token); }
+		event_token SpotHeld(Windows::Foundation::EventHandler<Spot> const& handler) { return m_spotHeld.add(handler); }
+		void SpotHeld(event_token const& token) noexcept { m_spotHeld.remove(token); }
+		Highlight Highlighted() const { return static_cast<Highlight>(m_settings.highlight); }
+		void Highlighted(Highlight value);
+		void ShowPin(double latitude, double longitude) { SetPin(carto::FromLatLon(latitude, longitude)); }
+		void HidePin() { SetPin({}); }
+		void ShowLine(array_view<double const> places);
+		void ShowLocation(double latitude, double longitude, double accuracy);
+		void HideLocation();
+		double Heading() const { return m_marks.heading * 180 / carto::Pi; }
+		void Heading(double value);
+		bool IsFollowing() const { return m_engine ? m_engine->Follows() : m_follows; }
+		void IsFollowing(bool value);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> SearchAsync(hstring text);
+		event_token ViewChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_viewChanged.add(handler); }
+		void ViewChanged(event_token const& token) noexcept { m_viewChanged.remove(token); }
+		hstring Place() const { return m_engine ? m_engine->Place().first : hstring(); }
+		hstring Region() const { return m_engine ? m_engine->Place().second : hstring(); }
+		Windows::UI::Xaml::Thickness CreditMargin() const { return m_creditBack.Margin(); }
+		void CreditMargin(Windows::UI::Xaml::Thickness const& value) { m_creditBack.Margin(value); }
 		hstring Diagnostics() const { return m_engine ? hstring(m_engine->Diagnostics()) : hstring(); }
 
 	private:
 		carto::Camera View() const { return m_engine ? m_engine->View() : m_camera; }
+		static carto::Camera Target(double latitude, double longitude, double zoom, double bearing, double pitch);
+		void SetPin(std::optional<carto::Point> at);
 		void Show();
 		void Hide();
 		void Resize();
-		void Credit(bool carto);
+		void Credit();
 
 		Windows::UI::Xaml::Controls::SwapChainPanel m_panel;
 		Windows::UI::Xaml::Controls::TextBlock m_credit;
 		Windows::UI::Xaml::Controls::Border m_creditBack;
+		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged, m_regionsChanged;
+		event<Windows::Foundation::EventHandler<Spot>> m_spotTapped, m_spotHeld;
 		carto::Settings m_settings;
+		carto::Marks m_marks; // to show them again with a new engine
+		bool m_follows{};
 		carto::Camera m_camera;
 		std::shared_ptr<carto::Engine> m_engine;
+		std::shared_ptr<carto::Regions> m_regions;
+		bool m_keyAllowsOffline{}, m_fromCarto{};
 		event_token m_network{}, m_suspending{};
 	};
 }

@@ -80,8 +80,9 @@ namespace carto
 		catch (...) { return winrt::to_hresult(); }
 	};
 
-	Glyphs::Glyphs() : m_pixels(size_t(AtlasSize) * AtlasSize)
+	Glyphs::Glyphs() : m_pixels(size_t(AtlasSize) * AtlasSize), m_y(MarkCell)
 	{
+		DrawMarkShapes(m_pixels.data());
 		winrt::check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(m_factory.put())));
 		for (int strong = 0; strong < 2; ++strong)
 		{
@@ -174,7 +175,8 @@ namespace carto
 		m_shapes.clear();
 		m_letters.clear();
 		m_faces.clear();
-		m_x = m_y = m_row = 0;
+		m_x = m_row = 0;
+		m_y = MarkCell; // below the marks
 	}
 
 	std::pair<int, int> Glyphs::TakeChanged()

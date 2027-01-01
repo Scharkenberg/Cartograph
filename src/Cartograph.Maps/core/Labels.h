@@ -1,6 +1,7 @@
 // Chooses which names fit on the screen and where their letters go.
 #pragma once
 #include "Cover.h"
+#include "Marks.h"
 #include "Tile.h"
 #include <memory>
 
@@ -18,9 +19,8 @@ namespace carto
 		virtual Shape const& Get(std::string const& text, bool strong, bool wrap) = 0;
 	};
 
-	// The anchor lies on the map, in pixels from LabelSet::center at LabelSet::zoom. The offset is in screen pixels;
-	// with turns set it turns with the map.
-	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, unused[2]; };
+	// Something on the map that can be tapped. The box is in screen pixels around the place.
+	struct Spot { Point at; float left, top, right, bottom; std::string name, kind; };
 
 	struct LabelSet
 	{
@@ -28,9 +28,11 @@ namespace carto
 		double zoom{}, bearing{};
 		std::vector<LabelVertex> vertices; // four to a letter
 		size_t names{};
+		std::vector<Spot> spots;
 	};
 
 	struct NamedTile { TileId id; std::shared_ptr<TileMesh const> mesh; };
 
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper);
+	// Every place of the highlighted category gets a dot, and comes before all names.
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight = Category::Other);
 }

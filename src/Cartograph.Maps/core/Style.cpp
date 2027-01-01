@@ -12,13 +12,15 @@ namespace carto
 			Rgb(0x0B0D10), Rgb(0xE8EAED), Rgb(0xA3A9B1), Rgb(0x7FA3BF), Rgb(0x0B0D10),
 			{ Rgb(0), Rgb(0x111418), Rgb(0x122018), Rgb(0x14283A), Rgb(0x1B1F25), Rgb(0x1A1E24) },
 			Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x22272E), Rgb(0x343B45), Rgb(0x464E5A), Rgb(0x0B0D10),
-			Rgb(0x2E343C), Rgb(0x3A424D), Rgb(0x46505C), Rgb(0x566170), Rgb(0x6D7888)
+			Rgb(0x2E343C), Rgb(0x3A424D), Rgb(0x46505C), Rgb(0x566170), Rgb(0x6D7888),
+			Rgb(0xFF5C9E), Rgb(0x4DA3FF)
 		};
 		constexpr Theme Light{
 			Rgb(0xF6F5F2), Rgb(0x23272C), Rgb(0x5F666E), Rgb(0x3F6F92), Rgb(0xFFFFFF),
 			{ Rgb(0), Rgb(0xEFEDE8), Rgb(0xDCEBD3), Rgb(0xB5D3E7), Rgb(0xE3E2DF), Rgb(0xE6E2DB) },
 			Rgb(0xB5D3E7), Rgb(0xD5D0C7), Rgb(0x9A9FA6), Rgb(0xE8E6E1), Rgb(0xDAD6CE), Rgb(0xB9BCC0), Rgb(0xD3CFC7),
-			Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFF3CF), Rgb(0xFFDF9E)
+			Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFF3CF), Rgb(0xFFDF9E),
+			Rgb(0xC8186A), Rgb(0x1A73E8)
 		};
 
 		// A width that grows by the same factor with every zoom step between two zooms.
@@ -77,9 +79,64 @@ namespace carto
 			{ 12, 13, 18, false, false },// Quarter
 			{ 12, 3, 20, false, true },  // Water
 			{ 12, 12, 20, false, false },// MajorRoad
-			{ 11.5f, 14.5, 20, false, false } // Road
+			{ 11.5f, 14.5, 20, false, false },// Road
+			{ 11.5f, 15.5, 20, false, false } // Poi
 		} };
 		return styles[size_t(kind)];
+	}
+
+	void FromProtomaps(Protomaps const& p, uint64_t type, std::string_view& layer, Attributes& a, int& rank)
+	{
+		auto detail = p.detail;
+		if (detail.ends_with("_link")) detail.remove_suffix(5);
+		if (p.tunnel) a.brunnel = "tunnel";
+		if (layer == "water")
+		{
+			if (p.kind == "playa") layer = {}; // a dry lake
+			else if (type == 2) layer = "waterway";
+			else if (type == 1) { layer = "water_name"; rank = p.minZoom; }
+		}
+		else if (layer == "landcover") a.cls = Any(p.kind, { "forest", "grassland" }) ? "wood" : std::string_view{};
+		else if (layer == "landuse")
+		{
+			if (Any(p.kind, { "runway", "taxiway" })) layer = "aeroway";
+			else if (Any(p.kind, { "park", "garden", "forest", "wood", "grass", "meadow", "wetland", "golf_course", "nature_reserve", "national_park", "protected_area", "recreation_ground", "dog_park", "playground", "village_green" })) a.cls = "park";
+			else a.cls = p.kind;
+		}
+		else if (layer == "buildings") layer = p.kind == "building" ? "building" : ""; // its parts lie within it
+		else if (layer == "boundaries")
+		{
+			layer = "boundary";
+			a.adminLevel = p.kind == "country" ? 2 : p.kind == "region" ? 4 : 99;
+		}
+		else if (layer == "roads")
+		{
+			layer = p.kind == "aeroway" ? "aeroway" : "transportation";
+			if (p.kind == "highway") a.cls = "motorway";
+			else if (p.kind == "major_road") a.cls = Any(detail, { "trunk", "primary", "secondary", "tertiary" }) ? detail : "primary";
+			else if (p.kind == "minor_road") a.cls = Any(detail, { "service", "driveway", "parking_aisle", "alley", "drive-through", "emergency_access" }) ? "service" : "minor";
+			else if (p.kind == "rail") a.cls = detail == "disused" ? "" : "rail";
+			else if (p.kind == "path") a.cls = Any(detail, { "pier", "corridor" }) ? "" : "path";
+		}
+		else if (layer == "places")
+		{
+			layer = "place";
+			rank = std::clamp(20 - p.population, 0, 99);
+			if (p.kind == "country") a.cls = "country";
+			else if (p.kind == "region") a.cls = "state";
+			else if (p.kind == "macrohood") a.cls = "suburb";
+			else if (p.kind == "neighbourhood") a.cls = "neighbourhood";
+			else if (p.kind == "locality") a.cls = Any(detail, { "city", "town", "village" }) ? detail : "hamlet";
+		}
+		else if (layer == "pois")
+		{
+			layer = "poi";
+			a.subclass = p.kind;
+			a.cls = Any(p.kind, { "bus_stop", "bus_station" }) ? "bus" : Any(p.kind, { "station", "halt", "tram_stop", "subway_entrance" }) ? "railway" : p.kind == "pub" ? "beer" : p.kind;
+			// The zoom from which each is worth a name; PlaceLabels asks for at most 10, 30 and 255.
+			rank = p.minZoom <= 15 ? std::max(0, p.minZoom - 5) : p.minZoom == 16 ? 20 : 40;
+		}
+		else layer = {};
 	}
 
 	Fill FillFor(std::string_view layer, Attributes const& a)
@@ -130,5 +187,19 @@ namespace carto
 		if (a.cls == "village") return Text::Village;
 		if (a.cls == "suburb") return Text::Suburb;
 		return Any(a.cls, { "quarter", "neighbourhood", "hamlet" }) ? Text::Quarter : Text::None;
+	}
+
+	Category CategoryFor(Attributes const& a)
+	{
+		if (Any(a.cls, { "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream", "bakery" }) || Any(a.subclass, { "food_court", "biergarten", "bakery" })) return Category::Food;
+		if (a.cls == "fuel" || Any("charging_station", { a.cls, a.subclass })) return Category::Fuel;
+		if (Any(a.cls, { "bus", "railway" }) || a.subclass == "ferry_terminal") return Category::Stops;
+		return Any("toilets", { a.cls, a.subclass }) ? Category::Toilets : Category::Other;
+	}
+
+	std::string_view KindName(Text kind)
+	{
+		static constexpr std::array<std::string_view, size_t(Text::Count)> names{ "", "country", "state", "city", "town", "village", "suburb", "neighborhood", "water", "road", "road", "place" };
+		return names[size_t(kind)];
 	}
 }

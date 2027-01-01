@@ -1,8 +1,10 @@
 #include "MapView.h"
 #include "Log.h"
+#include <atomic>
 #include <cstdarg>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Connectivity.h>
+#include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -12,6 +14,11 @@ using winrt::Windows::Networking::Connectivity::NetworkInformation;
 
 namespace
 {
+	winrt::Cartograph::Maps::Spot ToSpot(carto::Point at, std::string const& name, std::string const& kind)
+	{
+		return { winrt::to_hstring(name), winrt::to_hstring(kind), std::atan(std::sinh(carto::Pi * (1 - 2 * at.y))) * 180 / carto::Pi, (at.x - 0.5) * 360 };
+	}
+
 	winrt::event<winrt::Windows::Foundation::EventHandler<winrt::hstring>> g_logged;
 
 	// Every error that C++/WinRT raises in this library, also those that are caught later.
@@ -60,26 +67,76 @@ namespace winrt::Cartograph::Maps::implementation
 		Children().Append(m_creditBack);
 		IsDark(true);
 
+		m_regions = std::make_shared<carto::Regions>(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\regions");
+		m_regions->changed = [weak = get_weak(), dispatcher = Dispatcher()] {
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [weak] {
+					auto const self = weak.get();
+					if (!self) return;
+					self->Credit();
+					self->m_regionsChanged(*self, nullptr);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
+		};
+
 		m_panel.SizeChanged([this](auto&&, auto&&) { Resize(); });
 		m_panel.CompositionScaleChanged([this](auto&&, auto&&) { Resize(); });
 		Loaded([this](auto&&, auto&&) { Show(); });
 		Unloaded([this](auto&&, auto&&) { Hide(); });
 	}
 
-	MapView::~MapView() { Hide(); }
+	MapView::~MapView()
+	{
+		Hide();
+		m_regions->Close();
+	}
 
 	void MapView::Show()
 	{
 		if (m_engine) return;
 		carto::Log(L"control: shown");
-		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera);
+		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera, m_regions);
 		m_engine->sourceChanged = [weak = get_weak(), dispatcher = Dispatcher()](bool carto) {
 			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, carto] {
-				if (auto const self = weak.get()) self->Credit(carto);
+				auto const self = weak.get();
+				if (!self) return;
+				self->m_fromCarto = carto;
+				self->Credit();
 			});
 		};
+		// At most one is on its way, so that a slow thread never falls behind. It reads the view only when it arrives.
+		m_engine->viewChanged = [weak = get_weak(), dispatcher = Dispatcher(), waiting = std::make_shared<std::atomic<bool>>()] {
+			if (waiting->exchange(true)) return;
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [weak, waiting] {
+					*waiting = false;
+					if (auto const self = weak.get()) self->m_viewChanged(*self, nullptr);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
+		};
+		m_engine->touched = [weak = get_weak(), dispatcher = Dispatcher()](carto::Spot spot, bool held) {
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, held, spot = ToSpot(spot.at, spot.name, spot.kind)] {
+					if (auto const self = weak.get()) (held ? self->m_spotHeld : self->m_spotTapped)(*self, spot);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
+		};
+		m_engine->SetPin(m_marks.pin);
+		m_engine->SetLine(m_marks.line);
+		m_engine->SetHere(m_marks.here, m_marks.accuracy);
+		m_engine->SetHeading(m_marks.heading);
+		m_engine->Follow(m_follows);
 		std::weak_ptr<carto::Engine> const engine = m_engine;
-		m_network = NetworkInformation::NetworkStatusChanged([engine](auto&&) { if (auto const e = engine.lock()) e->Retry(); });
+		m_network = NetworkInformation::NetworkStatusChanged([engine, regions = m_regions](auto&&) {
+			regions->Wake();
+			if (auto const e = engine.lock()) e->Retry();
+		});
 		m_suspending = Application::Current().Suspending([engine](auto&&, auto&&) { if (auto const e = engine.lock()) e->Trim(); });
 		Resize();
 		m_engine->Start();
@@ -92,6 +149,8 @@ namespace winrt::Cartograph::Maps::implementation
 		NetworkInformation::NetworkStatusChanged(m_network);
 		Application::Current().Suspending(m_suspending);
 		m_camera = m_engine->View();
+		m_follows = m_engine->Follows();
+		m_engine->Trim();
 		m_engine->Stop();
 		m_engine = nullptr;
 	}
@@ -104,6 +163,7 @@ namespace winrt::Cartograph::Maps::implementation
 	void MapView::CartoKey(hstring const& value)
 	{
 		m_settings.key = value;
+		m_regions->SetKey(value, m_keyAllowsOffline);
 		if (m_engine) m_engine->SetKey(value);
 	}
 
@@ -117,19 +177,112 @@ namespace winrt::Cartograph::Maps::implementation
 		if (m_engine) m_engine->SetDark(value);
 	}
 
-	void MapView::Credit(bool carto)
+	void MapView::KeyAllowsOffline(bool value)
 	{
-		m_credit.Text(carto ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO" : L"OpenFreeMap \u00A9 OpenMapTiles, data from OpenStreetMap");
+		m_keyAllowsOffline = value;
+		m_regions->SetKey(m_settings.key, value);
+	}
+
+	uint32_t MapView::CountTiles(double south, double west, double north, double east) const
+	try { return carto::RegionPlan({ south, west, north, east }, carto::Source::LastMaxZoom(m_regions->UsesCarto())).count; }
+	catch (std::exception const&) { return UINT32_MAX; }
+
+	Windows::Foundation::IAsyncAction MapView::DownloadRegionAsync(hstring name, double south, double west, double north, double east)
+	{
+		return m_regions->Add(to_string(name), { south, west, north, east });
+	}
+
+	Windows::Foundation::Collections::IVectorView<OfflineRegion> MapView::Regions() const
+	{
+		std::vector<OfflineRegion> list;
+		for (auto const& r : m_regions->List())
+			list.push_back({ r.id, to_hstring(r.name), r.area.south, r.area.west, r.area.north, r.area.east, r.tiles, r.ready, r.bytes, static_cast<RegionState>(r.state), r.fromCarto });
+		return single_threaded_vector(std::move(list)).GetView();
+	}
+
+	// Everyone whose tiles can be on the screen, from the network or from a region.
+	void MapView::Credit()
+	{
+		bool carto = m_fromCarto, free = !m_fromCarto;
+		for (auto const& r : m_regions->List()) (r.fromCarto ? carto : free) = true;
+		m_credit.Text(carto && free ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO, OpenFreeMap \u00A9 OpenMapTiles"
+			: carto ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO" : L"OpenFreeMap \u00A9 OpenMapTiles, data from OpenStreetMap");
+	}
+
+	carto::Camera MapView::Target(double latitude, double longitude, double zoom, double bearing, double pitch)
+	{
+		carto::Camera target;
+		target.center = carto::FromLatLon(latitude, longitude);
+		target.zoom = zoom;
+		target.bearing = bearing * carto::Pi / 180;
+		target.pitch = pitch * carto::Pi / 180;
+		target.Clamp();
+		return target;
 	}
 
 	void MapView::SetView(double latitude, double longitude, double zoom, double bearing, double pitch)
 	{
-		m_camera.center = carto::FromLatLon(latitude, longitude);
-		m_camera.zoom = zoom;
-		m_camera.bearing = bearing * carto::Pi / 180;
-		m_camera.pitch = pitch * carto::Pi / 180;
-		m_camera.Clamp();
+		m_camera = Target(latitude, longitude, zoom, bearing, pitch);
 		if (m_engine) m_engine->SetView(m_camera.center, m_camera.zoom, m_camera.bearing, m_camera.pitch);
+	}
+
+	void MapView::MoveTo(double latitude, double longitude, double zoom, double bearing, double pitch)
+	{
+		m_camera = Target(latitude, longitude, zoom, bearing, pitch);
+		if (m_engine) m_engine->MoveTo(m_camera.center, m_camera.zoom, m_camera.bearing, m_camera.pitch);
+	}
+
+	void MapView::Highlighted(Cartograph::Maps::Highlight value)
+	{
+		m_settings.highlight = static_cast<carto::Category>(value);
+		if (m_engine) m_engine->SetHighlight(m_settings.highlight);
+	}
+
+	void MapView::SetPin(std::optional<carto::Point> at)
+	{
+		m_marks.pin = at;
+		if (m_engine) m_engine->SetPin(at);
+	}
+
+	void MapView::ShowLine(array_view<double const> places)
+	{
+		m_marks.line.clear();
+		for (uint32_t i = 0; i + 1 < places.size(); i += 2) m_marks.line.push_back(carto::FromLatLon(places[i], places[i + 1]));
+		if (m_engine) m_engine->SetLine(m_marks.line);
+	}
+
+	void MapView::ShowLocation(double latitude, double longitude, double accuracy)
+	{
+		m_marks.here = carto::FromLatLon(latitude, longitude);
+		m_marks.accuracy = accuracy;
+		if (m_engine) m_engine->SetHere(m_marks.here, accuracy);
+	}
+
+	void MapView::HideLocation()
+	{
+		m_marks.here = {};
+		if (m_engine) m_engine->SetHere({}, 0);
+	}
+
+	void MapView::Heading(double value)
+	{
+		m_marks.heading = value * carto::Pi / 180;
+		if (m_engine) m_engine->SetHeading(m_marks.heading);
+	}
+
+	void MapView::IsFollowing(bool value)
+	{
+		m_follows = value;
+		if (m_engine) m_engine->Follow(value);
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> MapView::SearchAsync(hstring text)
+	{
+		auto const engine = m_engine;
+		co_await resume_background();
+		std::vector<Spot> found;
+		if (engine) for (auto const& f : engine->Search(to_string(text))) found.push_back(ToSpot(f.at, f.name, f.kind));
+		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
 	double MapView::Latitude() const

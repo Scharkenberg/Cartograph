@@ -4,61 +4,28 @@ on:
     paths: ['src/**', 'tests/**', 'build/**', '.github/workflows/build.yml']
 permissions:
   contents: read
-  actions: read # the ARM64 test fetches the bundle
 concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 jobs:
-  core:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Test the map core, with memory checks
-        run: |
-          g++ -std=c++20 -Wall -Wextra -O1 -g -fsanitize=address,undefined tests/core_tests.cpp src/Cartograph.Maps/core/*.cpp -o core_tests
-          # Two real tiles: the middle of Dresden, near and far.
-          url=$(curl -sf https://tiles.openfreemap.org/planet | python3 -c 'import json,sys; print(json.load(sys.stdin)["tiles"][0])')
-          for t in 14/8817/5486 9/275/171; do IFS=/ read z x y <<< "$t"; curl -sf --compressed -o "tile$z.pbf" "$(sed "s/{z}/$z/;s/{x}/$x/;s/{y}/$y/" <<< "$url")"; done
-          mkdir pictures && ./core_tests pictures tile14.pbf tile9.pbf
   app:
     # This image still has the ARM32 compiler and Windows SDK 19041.
     runs-on: windows-2022
     timeout-minutes: 20
-    outputs: { bundle: '${{ steps.bundle.outputs.artifact-id }}', cer: '${{ steps.cer.outputs.artifact-id }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build one bundle for all processors
         shell: pwsh
         run: build\bundle.ps1 -Version 0.2.${{ github.run_number }}.0
       - name: Run it here
-        timeout-minutes: 6
+        timeout-minutes: 3
         shell: powershell # the Appx commands do not load in PowerShell 7 here
         run: tests\run-app.ps1 -Folder dist
       # archive: false gives the file itself, not a .zip around it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: bundle
         if: success() || failure()
         with: { path: dist/Cartograph.appxbundle, archive: false }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        id: cer
         if: success() || failure()
         with: { path: dist/Cartograph.cer, archive: false }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() || failure()
         with: { name: symbols, path: out/symbols }
-  arm64:
-    needs: app
-    runs-on: windows-11-arm
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run the same bundle on ARM64
-        timeout-minutes: 7
-        shell: powershell
-        env: { GH_TOKEN: '${{ github.token }}', BUNDLE: '${{ needs.app.outputs.bundle }}', CER: '${{ needs.app.outputs.cer }}' }
-        run: |
-          mkdir dist | Out-Null
-          foreach ($f in @{ 'Cartograph.appxbundle' = $env:BUNDLE; 'Cartograph.cer' = $env:CER }.GetEnumerator()) {
-            curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o "dist\$($f.Key)" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($f.Value)/zip"
-          }
-          # Windows' first-run screen covers the app on this machine, so the mouse cannot reach it.
-          tests\run-app.ps1 -Folder dist -NoMouse

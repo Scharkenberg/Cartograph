@@ -9,6 +9,7 @@ namespace carto
 			Camera const& camera;
 			int maxZoom;
 			std::function<bool(TileId)> const& ready;
+			std::function<int(TileId)> const& stored;
 			std::array<Point, 4> view{};
 			double nearest{};
 			Cover out;
@@ -31,7 +32,8 @@ namespace carto
 
 			bool Splits(TileId t) const
 			{
-				if (t.z >= maxZoom) return false;
+				int const end = stored ? stored(t) : 0;
+				if (t.z >= (end ? end : maxZoom)) return false;
 				double const side = std::exp2(-t.z);
 				double depth = 1e300;
 				for (int i = 0; i < 4; ++i) depth = std::min(depth, camera.Depth({ (t.x + (i & 1)) * side, (t.y + (i >> 1)) * side }));
@@ -58,7 +60,7 @@ namespace carto
 				{
 					out.wanted.push_back(t);
 					if (ready(t)) { out.shown.push_back(t); return true; }
-					return t.z < maxZoom && Below(t, 2);
+					return Below(t, 2);
 				}
 				size_t const mark = out.shown.size();
 				bool full = true;
@@ -78,9 +80,9 @@ namespace carto
 		};
 	}
 
-	Cover FindCover(Camera const& camera, int maxTileZoom, std::function<bool(TileId)> const& ready)
+	Cover FindCover(Camera const& camera, int maxTileZoom, std::function<bool(TileId)> const& ready, std::function<int(TileId)> const& stored)
 	{
-		Walk walk{ camera, maxTileZoom, ready, {}, 0, {} };
+		Walk walk{ camera, maxTileZoom, ready, stored, {}, 0, {} };
 		double const w = camera.width, h = camera.height;
 		walk.view = { camera.ToWorld({ 0, 0 }), camera.ToWorld({ w, 0 }), camera.ToWorld({ w, h }), camera.ToWorld({ 0, h }) };
 		walk.nearest = std::min(camera.Depth(walk.view[2]), camera.Depth(walk.view[3]));

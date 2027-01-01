@@ -7,5 +7,5 @@ float4 main(float2 uv : TEXCOORD, float4 c : COLOR) : SV_Target
 	const float d = atlas.Sample(linearClamp, uv).a;
 	const float edge = max(fwidth(d), 0.004);
 	const float ink = saturate((d - 0.5) / edge + 0.5), halo = saturate((d - 0.28) / edge + 0.5);
-	return float4(lerp(color.rgb, c.rgb, ink), halo);
+	return float4(lerp(color.rgb, c.rgb, ink), halo * c.a);
 }

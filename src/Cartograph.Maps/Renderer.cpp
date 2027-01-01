@@ -94,6 +94,8 @@ namespace carto
 		std::vector<uint16_t> quads;
 		for (uint32_t i = 0; i + 3 < 65535; i += 4) for (uint32_t const k : { 0, 1, 2, 2, 1, 3 }) quads.push_back(uint16_t(i + k));
 		m_quadIndices = MakeBuffer(quads.data(), quads.size() * 2, D3D11_BIND_INDEX_BUFFER);
+		CD3D11_BUFFER_DESC const marks(uint32_t(MostMarks * sizeof(LabelVertex)), D3D11_BIND_VERTEX_BUFFER);
+		check_hresult(m_device->CreateBuffer(&marks, nullptr, m_markVertices.put()));
 		Log(L"graphics: ready");
 	}
 
@@ -116,6 +118,7 @@ namespace carto
 			tile.indices = MakeBuffer(mesh.indices.data(), i, D3D11_BIND_INDEX_BUFFER);
 			tile.bytes = v + i;
 		}
+		tile.bytes += mesh.pois.size() * sizeof(Poi) + mesh.poiText.size();
 		mesh.vertices = {};
 		mesh.indices = {};
 		tile.mesh = std::make_shared<TileMesh const>(std::move(mesh));
@@ -159,7 +162,7 @@ namespace carto
 		m_context->UpdateSubresource(m_constantBuffer.get(), 0, nullptr, &m_constants, 0, 0);
 	}
 
-	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme)
+	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks)
 	{
 		auto* const c = m_context.get();
 		if (!m_target)
@@ -225,7 +228,7 @@ namespace carto
 			pass(passes[i].line, std::max(width, least));
 		}
 
-		if (!m_nameVertices) return;
+		if (!m_nameVertices && marks.empty()) return;
 		c->IASetInputLayout(m_nameLayout.get());
 		c->VSSetShader(m_nameVS.get(), nullptr, 0);
 		c->PSSetShader(m_namePS.get(), nullptr, 0);
@@ -233,26 +236,35 @@ namespace carto
 		ID3D11SamplerState* const sampler = m_sampler.get();
 		c->PSSetShaderResources(0, 1, &view);
 		c->PSSetSamplers(0, 1, &sampler);
-		ID3D11Buffer* const vertices = m_nameVertices.get();
-		uint32_t const stride = sizeof(LabelVertex), offset = 0;
-		c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
 		c->IASetIndexBuffer(m_quadIndices.get(), DXGI_FORMAT_R16_UINT, 0);
 		SetMatrix(camera.PlaneToClip());
-		double const turn = camera.bearing - m_labels.bearing;
-		m_constants.size[0] = float(std::exp2(camera.zoom - m_labels.zoom));
-		m_constants.size[1] = float((m_labels.center.x - camera.center.x) * camera.Scale());
-		m_constants.size[2] = float((m_labels.center.y - camera.center.y) * camera.Scale());
-		m_constants.turn[0] = float(std::cos(turn));
-		m_constants.turn[1] = float(std::sin(turn));
 		m_constants.turn[2] = 2.f / m_width;
 		m_constants.turn[3] = -2.f / m_height;
 		m_constants.color = theme.halo;
 		m_constants.palette[0] = theme.text;
 		m_constants.palette[1] = theme.mutedText;
 		m_constants.palette[2] = theme.waterText;
-		Apply();
-		c->DrawIndexed(uint32_t(m_labels.vertices.size() / 4 * 6), 0, 0);
-		++m_drawCalls;
+		m_constants.palette[3] = theme.accent;
+		m_constants.palette[4] = m_constants.palette[5] = theme.here;
+		m_constants.palette[5].a = 0.2f;
+		auto const draw = [&](ID3D11Buffer* vertices, size_t count, Point center, double zoom, double bearing) {
+			uint32_t const stride = sizeof(LabelVertex), offset = 0;
+			c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+			m_constants.size[0] = float(std::exp2(camera.zoom - zoom));
+			m_constants.size[1] = float((center.x - camera.center.x) * camera.Scale());
+			m_constants.size[2] = float((center.y - camera.center.y) * camera.Scale());
+			m_constants.turn[0] = float(std::cos(camera.bearing - bearing));
+			m_constants.turn[1] = float(std::sin(camera.bearing - bearing));
+			Apply();
+			c->DrawIndexed(uint32_t(count / 4 * 6), 0, 0);
+			++m_drawCalls;
+		};
+		if (m_nameVertices) draw(m_nameVertices.get(), m_labels.vertices.size(), m_labels.center, m_labels.zoom, m_labels.bearing);
+		if (marks.empty()) return;
+		size_t const count = std::min(marks.size(), MostMarks);
+		D3D11_BOX const box{ 0, 0, 0, uint32_t(count * sizeof(LabelVertex)), 1, 1 };
+		c->UpdateSubresource(m_markVertices.get(), 0, &box, marks.data(), 0, 0);
+		draw(m_markVertices.get(), count, camera.center, camera.zoom, camera.bearing);
 	}
 
 	void Renderer::Trim()

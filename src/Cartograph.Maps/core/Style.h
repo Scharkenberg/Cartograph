@@ -1,5 +1,5 @@
 // What the map looks like: one small table instead of a downloaded style. Layer names are those of the OpenMapTiles schema,
-// which both CARTO and OpenFreeMap use.
+// which OpenFreeMap uses. CARTO uses the Protomaps schema, which is put into the same words first.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -10,7 +10,9 @@ namespace carto
 	// In drawing order.
 	enum class Fill : uint8_t { None, Built, Green, Water, Runway, Building, Count };
 	enum class Line : uint8_t { None, WaterEdge, Waterway, BuildingEdge, Boundary, Tunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
-	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Count };
+	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Count };
+	// What the map can highlight.
+	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets };
 
 	struct Color { float r{}, g{}, b{}, a{ 1 }; };
 
@@ -23,6 +25,7 @@ namespace carto
 		Color land, text, mutedText, waterText, halo;
 		std::array<Color, size_t(Fill::Count)> fills;
 		Color waterway, buildingEdge, boundary, tunnel, path, rail, casing, service, minor, medium, major, motorway;
+		Color accent, here; // what the user marks, and where the user is
 	};
 
 	Theme const& GetTheme(bool dark);
@@ -34,7 +37,14 @@ namespace carto
 	TextStyle const& GetTextStyle(Text kind);
 
 	struct Attributes { std::string_view cls, subclass, brunnel; int adminLevel{ 99 }; bool maritime{}, intermittent{}; };
+	// What a feature of the Protomaps schema says; there, every feature has a kind.
+	struct Protomaps { std::string_view kind, detail; int minZoom{ 16 }, population{}; bool tunnel{}; };
+	// Changes layer, attributes and rank to what OpenMapTiles would say. type: 1 point, 2 line, 3 area.
+	void FromProtomaps(Protomaps const& p, uint64_t type, std::string_view& layer, Attributes& a, int& rank);
+
 	Fill FillFor(std::string_view layer, Attributes const& a);
 	Line LineFor(std::string_view layer, Attributes const& a);
 	Text TextFor(std::string_view layer, Attributes const& a);
+	Category CategoryFor(Attributes const& a);
+	std::string_view KindName(Text kind); // "city", "road"
 }

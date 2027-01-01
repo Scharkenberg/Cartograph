@@ -3,8 +3,8 @@
 Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
 
 - `src/Cartograph.Maps`: the map control, a Windows Runtime component. `core` holds everything that needs no Windows: reading vector tiles, shapes, style, view and names.
-- `src/Cartograph.App`: an app around it.
-- `tests`: the tests of the core for any C++20 compiler, and the script that runs the app on the build machine.
+- `src/Cartograph.App`: an app around it. `Chrome` is all that lies on the map; `ChromeXaml.h` is its look.
+- `tests`: `core_tests.cpp` tests the core with any C++20 compiler in a few seconds, on your own machine; `run-app.ps1` is the short start-up check on the build machine.
 
 GitHub Actions builds one `Cartograph.appxbundle` for ARM32, ARM64, x86 and x64; nothing is needed on your own computer.
 
@@ -16,9 +16,13 @@ The app keeps the logs of its last 8 runs. After a crash it opens with the log i
 <maps:MapView xmlns:maps="using:Cartograph.Maps" CartoKey="..." IsDark="True" />
 ```
 
-`SetView(latitude, longitude, zoom, bearing, pitch)` moves the map. With the user's own CARTO key it shows CARTO's basemap, else OpenFreeMap. Never commit a key.
+`SetView(latitude, longitude, zoom, bearing, pitch)` moves the map, and `MoveTo` does so smoothly. `ViewChanged`, `Place` and `Region` say where it is, and `CreditMargin` keeps its credit clear of your own controls. With the user's own CARTO key it shows CARTO's basemap, else OpenFreeMap. Never commit a key.
 
 One finger moves the map, two zoom and turn it, two fingers side by side that slide up or down tilt it, and a double tap zooms in.
+
+A tap on a place raises `SpotTapped`, a finger that stays or the right button `SpotHeld`. `Highlighted` brings out food, fuel, stops or toilets; `ShowPin`, `ShowLine` and `ShowLocation` mark places. `SearchAsync` looks through the names of all tiles of the last 30 days, without the network; they are kept in `LocalCache\names.bin`, on the device only.
+
+Regions for use without the network: `DownloadRegionAsync(name, south, west, north, east)` loads every tile of an area into one file in `LocalState\regions`; `Regions` and `RegionsChanged` tell how far it is. The map draws from these files first. OpenFreeMap allows 3,000 tiles in one download. Set `KeyAllowsOffline` only for a CARTO key whose terms permit offline use; the public ones do not.
 
 ## Third party
 

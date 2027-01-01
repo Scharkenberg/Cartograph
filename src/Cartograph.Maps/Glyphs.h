@@ -10,7 +10,7 @@ namespace carto
 {
 	struct Glyphs final : Shaper
 	{
-		static constexpr int AtlasSize = 1024;
+		static constexpr int AtlasSize = carto::AtlasSize;
 
 		Glyphs();
 		Shape const& Get(std::string const& text, bool strong, bool wrap) override;
