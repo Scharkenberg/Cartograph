@@ -3,6 +3,7 @@
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
 // "view=latitude,longitude,zoom,bearing,pitch" opens there.
 #include "CrashLog.h"
+#include <stdexcept>
 #include <unknwn.h>
 #include <winrt/Cartograph.Maps.h>
 #include <winrt/Windows.ApplicationModel.Activation.h>
@@ -37,11 +38,16 @@ hstring ReadKey()
 {
 	try
 	{
-		auto const entry = PasswordVault().Retrieve(VaultName, L"key");
-		entry.RetrievePassword();
-		return entry.Password();
+		// Retrieve would raise an error when there is none yet.
+		for (auto const& entry : PasswordVault().RetrieveAll())
+		{
+			if (entry.Resource() != VaultName) continue;
+			entry.RetrievePassword();
+			return entry.Password();
+		}
 	}
-	catch (hresult_error const&) { return {}; } // none yet
+	catch (hresult_error const&) {} // already in the log
+	return {};
 }
 
 void SaveKey(hstring const& key)
@@ -78,6 +84,9 @@ struct App : ApplicationT<App>
 		arguments = e.Arguments();
 		crashlog::Write(L"app: launched " + arguments);
 		Describe();
+		crashlog::Write(L"app: trying a C++ exception");
+		try { throw std::runtime_error("test"); }
+		catch (std::exception const&) { crashlog::Write(L"app: C++ exceptions work"); }
 		// After a crash the log comes first, so that the map cannot end the app again before it was read.
 		if (!crashlog::LastCrash().empty() && !Has(L"map")) ShowLog(crashlog::LastCrash(), L"Cartograph stopped last time");
 		else ShowMap();

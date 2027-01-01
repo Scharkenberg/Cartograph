@@ -16,5 +16,9 @@
       <GenerateMapFile>true</GenerateMapFile>
       <AdditionalDependencies>d3d11.lib;dxgi.lib;dwrite.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
+    <!-- Ahead of the app versions of these libraries, whose DLLs exist only with signed addresses. -->
+    <Link Condition="'$(Platform)' == 'ARM64'">
+      <AdditionalDependencies>$(VCToolsInstallDir)lib\arm64\msvcprt.lib;$(VCToolsInstallDir)lib\arm64\vcruntime.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
   </ItemDefinitionGroup>
 </Project>

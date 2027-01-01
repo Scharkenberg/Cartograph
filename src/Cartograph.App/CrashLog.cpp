@@ -83,7 +83,11 @@ namespace crashlog
 		{
 			switch (p->ExceptionRecord->ExceptionCode)
 			{
-			case EXCEPTION_ACCESS_VIOLATION: case EXCEPTION_ILLEGAL_INSTRUCTION: case EXCEPTION_STACK_OVERFLOW: case EXCEPTION_IN_PAGE_ERROR:
+			case EXCEPTION_ILLEGAL_INSTRUCTION: // Microsoft's start code tries one on ARM64 to learn about the processor
+				Write(L"unknown instruction, which may be part of a test:");
+				WriteAddress(L"in", p->ExceptionRecord->ExceptionAddress);
+				break;
+			case EXCEPTION_ACCESS_VIOLATION: case EXCEPTION_STACK_OVERFLOW: case EXCEPTION_IN_PAGE_ERROR:
 			case EXCEPTION_DATATYPE_MISALIGNMENT: case EXCEPTION_PRIV_INSTRUCTION: case EXCEPTION_INT_DIVIDE_BY_ZERO: case 0xC06D007E: case 0xC06D007F: // the last two: a library or function that is missing
 				static LONG count;
 				if (InterlockedIncrement(&count) <= 3) WriteException(*p->ExceptionRecord);

@@ -4,6 +4,7 @@ on:
     paths: ['src/**', 'tests/**', 'build/**', '.github/workflows/build.yml']
 permissions:
   contents: read
+  actions: read # the ARM64 test fetches the bundle
 concurrency: { group: build, cancel-in-progress: true }
 jobs:
   core:
@@ -22,6 +23,7 @@ jobs:
     # This image still has the ARM32 compiler and Windows SDK 19041.
     runs-on: windows-2022
     timeout-minutes: 20
+    outputs: { bundle: '${{ steps.bundle.outputs.artifact-id }}', cer: '${{ steps.cer.outputs.artifact-id }}' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build one bundle for all processors
@@ -33,11 +35,29 @@ jobs:
         run: tests\run-app.ps1 -Folder dist
       # archive: false gives the file itself, not a .zip around it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: bundle
         if: success() || failure()
         with: { path: dist/Cartograph.appxbundle, archive: false }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: cer
         if: success() || failure()
         with: { path: dist/Cartograph.cer, archive: false }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: success() || failure()
         with: { name: symbols, path: out/symbols }
+  arm64:
+    needs: app
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run the same bundle on ARM64
+        timeout-minutes: 7
+        shell: powershell
+        env: { GH_TOKEN: '${{ github.token }}', BUNDLE: '${{ needs.app.outputs.bundle }}', CER: '${{ needs.app.outputs.cer }}' }
+        run: |
+          mkdir dist | Out-Null
+          foreach ($f in @{ 'Cartograph.appxbundle' = $env:BUNDLE; 'Cartograph.cer' = $env:CER }.GetEnumerator()) {
+            curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o "dist\$($f.Key)" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($f.Value)/zip"
+          }
+          tests\run-app.ps1 -Folder dist

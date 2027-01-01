@@ -32,12 +32,20 @@ foreach ($p in $platforms) {
 	$to = "$work\unpacked-$p"
 	Run "$kit\makeappx.exe" unpack /o /p $appx[0].FullName /d $to
 	Run "$kit\makeappx.exe" unpack /o /p (Get-ChildItem "$($appx[0].DirectoryName)\Dependencies\$name\*VCLibs*.appx")[0].FullName /d "$work\vclibs-$p"
+	$from = "$work\vclibs-$p"
+	if ($p -eq 'ARM64') { $from = "$vs\VC\Redist\MSVC\14.29.30133\arm64\Microsoft.VC142.CRT" } # see Cartograph.props
 	# The libraries that the app needs, and those that these need.
 	$look = [Collections.Generic.Queue[string]]::new([string[]](Get-ChildItem $to -Include *.exe, *.dll -Recurse).FullName)
 	while ($look.Count) {
 		& $dumpbin /dependents $look.Dequeue() | Select-String '^\s+(\S+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value } | ForEach-Object {
-			$from = "$work\vclibs-$p\$_"
-			if ((Test-Path $from) -and -not (Test-Path "$to\$_")) { Copy-Item $from $to; $look.Enqueue("$to\$_") }
+			if ((Test-Path "$from\$_") -and -not (Test-Path "$to\$_")) { Copy-Item "$from\$_" $to; $look.Enqueue("$to\$_") }
+		}
+	}
+	if ($p -eq 'ARM64') {
+		foreach ($f in Get-ChildItem $to -File -Include *.exe, *.dll -Recurse) {
+			$signed = (& $dumpbin /disasm $f.FullName | Select-String '\bpacibsp\b').Count
+			"ARM64 $($f.Name): $signed functions with signed return addresses"
+			if ($signed -gt 1) { throw "$($f.Name) would end the app on build 15254." }
 		}
 	}
 	$m = "$to\AppxManifest.xml"
