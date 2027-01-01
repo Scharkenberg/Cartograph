@@ -205,6 +205,7 @@ struct App : ApplicationT<App>
 		}
 		if (!chrome) co_return;
 		if (Has(L"settings")) chrome->ShowSettings(true);
+		if (Has(L"opened")) chrome->OpenRegion(1);
 		if (Has(L"showlog")) ShowLog(0);
 		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
@@ -225,8 +226,10 @@ struct App : ApplicationT<App>
 			co_await resume_after(std::chrono::seconds(1));
 			co_await resume_foreground(dispatcher);
 			if (Has(L"pick")) chrome->PickFirst();
+			if (Has(L"measure")) chrome->StartMeasure();
 			if (auto const from = arguments.find(L"from="); from != arguments.npos && swscanf_s(arguments.c_str() + from, L"from=%lf,%lf", &latitude, &longitude) == 2)
-				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude });
+				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude }, chrome->Chosen());
+			if (Has(L"tohere")) chrome->StartRoute({}, chrome->Chosen());
 			if (Has(L"turns")) chrome->ShowTurns(true);
 			if (auto const go = arguments.find(L"drive="); go != arguments.npos && swscanf_s(arguments.c_str() + go, L"drive=%lf", &latitude) == 1)
 			{

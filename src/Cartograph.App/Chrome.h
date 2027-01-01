@@ -32,6 +32,8 @@ struct Chrome
 
 	enum class Look { System, Light, Dark };
 	void SetLook(Look look, bool remember);
+	void OpenRegion(uint32_t id); // tells what its size is made of
+	void StartMeasure(); // from the chosen place
 	static bool WantsDark(); // as the user chose, for a page without a map
 	void ShowSettings(bool show);
 	void ShowSource(); // after the key changed
@@ -43,7 +45,9 @@ struct Chrome
 	void SearchAlong(winrt::Cartograph::Maps::Highlight kind); // along the route
 	void ShowLayers(); // the choice of what the map shows
 	void ShowTurns(bool show); // of the route
-	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from); // to the chosen place; from nowhere: from the user
+	// Either end can be left open, and is then asked for.
+	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from, std::optional<winrt::Cartograph::Maps::Spot> to);
+	std::optional<winrt::Cartograph::Maps::Spot> const& Chosen() const { return m_spot; }
 	void StartDrive(double skip = 0); // along the route
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
@@ -71,6 +75,8 @@ private:
 	void EndRoute();
 	winrt::fire_and_forget FindRoute();
 	void FindWhere(Pick what); // searches for an end of the route or a stop
+	void UseHere(Pick what); // the user's place, for that end or stop
+	winrt::Cartograph::Maps::Spot Placed(winrt::Cartograph::Maps::Spot const& end) const; // with where the user is now, if it is that
 	void ListVias();
 	winrt::fire_and_forget FindAlong();
 	void AddVia(winrt::Cartograph::Maps::AlongSpot const& found);
@@ -78,13 +84,14 @@ private:
 	void Choose(size_t route);
 	void ShowChoices(); // all of them, on the map
 	void ListSteps();
+	winrt::Windows::UI::Xaml::Controls::Button PlaceRow(winrt::Cartograph::Maps::Spot const& spot, std::wstring const& line, std::wstring const& aside);
 	void Show(double south, double west, double north, double east); // in the part of the map that is free
 
 	struct Area { double south, west, north, east; };
 	Area Framed() const; // what the frame on the map holds
 	void WriteArea();
 	winrt::fire_and_forget LoadArea();
-	void ShowRegions(); // after they changed
+	void ShowRegions(bool again = false); // after they changed, or again with what else is known
 	winrt::fire_and_forget ShowOffers(); // ready-made regions, from the network
 	winrt::fire_and_forget Install(winrt::hstring id);
 	void Share();
@@ -125,7 +132,7 @@ private:
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
-	std::optional<winrt::Cartograph::Maps::Spot> m_from; // of the route; none: the user's place. The spot is its end.
+	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
@@ -138,6 +145,9 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;
 	std::vector<std::pair<winrt::Cartograph::Maps::OfflineRegion, winrt::Windows::UI::Xaml::Controls::TextBlock>> m_regions; // as listed
+	std::vector<winrt::Cartograph::Maps::RegionOffer> m_offers; // ready-made regions, also those that are here
+	winrt::hstring m_installing; // the one that is on its way
+	uint32_t m_opened{}; // the region whose size is explained
 	winrt::Windows::System::Display::DisplayRequest m_awake{ nullptr }; // while a region loads
 	bool m_loadingArea{}, m_credited{}; // the map data's makers were named once
 	Bar m_bar{ Bar::Home }, m_before{ Bar::Home }; // before the layers

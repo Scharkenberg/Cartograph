@@ -18,15 +18,24 @@ public static class Launcher {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
-foreach ($arguments in 'map log dark region=dresden size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.1631,13.4700 drive=150',
-	'map log light size=1000,600 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.1631,13.4700 drive=14000') {
+foreach ($arguments in 'map log light region=dresden size=360,640 view=51.0504,13.7373,16,0,0',
+	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick',
+	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick tohere',
+	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=kirche',
+	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick measure',
+	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 layers',
+	'map log light size=360,640 view=51.0504,13.7373,16,0,0 area',
+	'map log light size=360,640 view=51.0504,13.7373,16,0,0 settings opened',
+	'map log dark size=1000,600 view=51.0504,13.7373,16,0,0 settings opened',
+	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 along',
+	'map log dark size=1000,600 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460') {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
-	Start-Sleep 17
+	Start-Sleep $(if ($arguments -match 'region=') { 20 } else { 10 })
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"
 	$text
-	if ($arguments -match ' light ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
+	if ($arguments -match 'region=' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
 	if (-not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles') { 'FAILED'; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
