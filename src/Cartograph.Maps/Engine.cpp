@@ -1,7 +1,6 @@
 #include "Engine.h"
 #include "Log.h"
 #include <d3d11.h>
-#include <thread>
 #include <windows.ui.xaml.media.dxinterop.h>
 #include <winrt/Windows.Devices.Input.h>
 #include <winrt/Windows.Storage.h>
@@ -144,7 +143,7 @@ namespace carto
 		{
 			try { MakeRenderer(); return; }
 			catch (...) { if (i == 3) throw; }
-			std::this_thread::sleep_for(500ms); // a driver takes a moment
+			Sleep(500); // a driver takes a moment
 		}
 	}
 
