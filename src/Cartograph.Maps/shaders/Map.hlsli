@@ -10,7 +10,7 @@ cbuffer Draw : register(b0)
 
 float4 Project(float2 p)
 {
-	float3 const q = float3(p, 1);
-	float const w = dot(row2.xyz, q);
+	const float3 q = float3(p, 1);
+	const float w = dot(row2.xyz, q);
 	return float4(dot(row0.xyz, q), dot(row1.xyz, q), 0.5 * w, w);
 }
