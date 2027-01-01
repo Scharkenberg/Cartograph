@@ -423,8 +423,7 @@ namespace carto
 			m_fingers.clear();
 		}
 		Log(L"touch: %zu down at %.0f %.0f, id %u", m_fingers.size() + 1, at.x, at.y, p.PointerId());
-		// Windows keeps a finger with the window it came down on by itself; only a mouse or pen has to be held.
-		if (p.PointerDevice().PointerDeviceType() != Windows::Devices::Input::PointerDeviceType::Touch) m_input.SetPointerCapture();
+		m_input.SetPointerCapture();
 		m_motion.on = false;
 		m_speed = m_speedAt = {};
 		m_fingers[p.PointerId()] = { at };
