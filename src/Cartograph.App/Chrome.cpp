@@ -1206,10 +1206,10 @@ void Chrome::ListRoutes()
 		length.Text(Length(route.Meters()));
 		length.FontSize(14);
 		length.Opacity(0.7);
-		auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(route.Seconds()));
-		double const more = route.Seconds() - m_route.Seconds();
+		auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::minutes(Minutes(route.Seconds())));
+		int const more = Minutes(route.Seconds()) - Minutes(m_route.Seconds()); // as the times are shown
 		aside.Text(chosen ? Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)
-			: hstring(std::abs(more) < 30 ? std::wstring(L"=") : (more > 0 ? L"+" : L"\u2212") + TimeText(std::abs(more))));
+			: hstring(more == 0 ? std::wstring() : (more > 0 ? L"+" : L"\u2212") + TimeText(std::abs(more) * 60)));
 		aside.FontSize(15);
 		aside.HorizontalAlignment(HorizontalAlignment::Right);
 		aside.VerticalAlignment(VerticalAlignment::Center);

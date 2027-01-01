@@ -19,9 +19,11 @@ std::wstring Length(double meters)
 	return text;
 }
 
+int Minutes(double seconds) { return std::max(1, int(seconds / 60 + 0.5)); }
+
 std::wstring TimeText(double seconds)
 {
-	int const minutes = std::max(1, int(seconds / 60 + 0.5));
+	int const minutes = Minutes(seconds);
 	return minutes < 60 ? std::to_wstring(minutes) + L" min" : std::to_wstring(minutes / 60) + L" h " + std::to_wstring(minutes % 60) + L" min";
 }
 

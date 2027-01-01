@@ -7,6 +7,7 @@
 #include <winrt/Windows.UI.Xaml.Controls.h>
 
 std::wstring Length(double meters);
+int Minutes(double seconds); // as TimeText shows them, for sums that add up
 std::wstring TimeText(double seconds);
 
 // What to do in words, its icon, and whether that is drawn the other way round.

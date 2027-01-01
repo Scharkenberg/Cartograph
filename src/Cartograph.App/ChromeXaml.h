@@ -110,7 +110,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
   <ControlTemplate x:Key="TurnFerry" TargetType="ContentControl"><Canvas Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Canvas.Left="2" Canvas.Top="1" Foreground="{ThemeResource Ink}" Text="&#xE7E3;"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnArrive" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M12,2 C8,2 5,5 5,9 C5,14 12,22 12,22 C12,22 19,14 19,9 C19,5 16,2 12,2 Z M12,6.5 A2.5,2.5 0 1 1 11.99,6.5 Z" Fill="{ThemeResource Accent}"/></Canvas></ControlTemplate>
 
-  <ControlTemplate x:Key="KindFood" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="{TemplateBinding Foreground}" Text="&#xE807;"/></Grid></ControlTemplate>
+  <ControlTemplate x:Key="KindFood" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M6,3 L6,8 M8.5,3 L8.5,21 M11,3 L11,8 M6,8 A2.5,2.5 0 0 0 11,8" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/><Path Data="M18,3 L18,21 L16.2,21 L16.2,14 L14,14 C14,8 15,4 18,3 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>>
   <ControlTemplate x:Key="KindStop" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="{TemplateBinding Foreground}" Text="&#xE806;"/></Grid></ControlTemplate>
   <ControlTemplate x:Key="KindTrain" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="{TemplateBinding Foreground}" Text="&#xE7C0;"/></Grid></ControlTemplate>
 )" LR"(  <ControlTemplate x:Key="KindShop" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="{TemplateBinding Foreground}" Text="&#xE719;"/></Grid></ControlTemplate>
@@ -137,7 +137,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
     <Path Data="M21,3 C17.7,3 15,5.7 15,9 C15,13 21,21 21,21 C21,21 27,13 27,9 C27,5.7 24.3,3 21,3 Z M21,7 A2.2,2.2 0 1 1 20.99,7 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="WayFrom" TargetType="ContentControl"><Canvas Width="28" Height="24"><Path Data="M15,12 L26,12 M22,7.5 L26.5,12 L22,16.5" Stroke="{TemplateBinding Foreground}" StrokeThickness="2"/>
 )" LR"(    <Path Data="M7,3 C3.7,3 1,5.7 1,9 C1,13 7,21 7,21 C7,21 13,13 13,9 C13,5.7 10.3,3 7,3 Z M7,7 A2.2,2.2 0 1 1 6.99,7 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
-  <ControlTemplate x:Key="Globe" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M12,3 A9,9 0 1 1 11.99,3 Z M12,3 A4,9 0 1 1 11.99,3 Z M3,12 L21,12" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="Axes" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M4,3 L4,20 L21,20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/><Path Data="M4,10 L14,10 L14,20" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.4" StrokeDashArray="1.5,1.5"/><Path Data="M14,7.5 A2.5,2.5 0 1 1 13.99,7.5 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>>
   <Style x:Key="Layer" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="64"/>
     <Setter Property="FontSize" Value="12"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -283,7 +283,7 @@ LR"(
           <Button x:Name="SpotSave" Grid.Column="2" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Save" ToolTipService.ToolTip="Save"><TextBlock x:Name="SpotSaveSign" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE734;"/></Button>
           <Button x:Name="SpotShare" Grid.Column="3" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Share" ToolTipService.ToolTip="Share"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE72D;"/></Button>
           <Button x:Name="SpotMeasure" Grid.Column="4" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Measure" ToolTipService.ToolTip="Measure"><ContentControl Template="{StaticResource Ruler}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
-          <Button x:Name="SpotWhere" Grid.Column="5" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Coordinates" ToolTipService.ToolTip="Coordinates"><ContentControl Template="{StaticResource Globe}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
+          <Button x:Name="SpotWhere" Grid.Column="5" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Coordinates" ToolTipService.ToolTip="Coordinates"><ContentControl Template="{StaticResource Axes}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
         </Grid>
       </Grid>
 
@@ -430,12 +430,12 @@ LR"(
         <Grid Height="52">
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE896;"/>
           <TextBlock Text="Offline use" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="36,0,64,0"/>
-          <ToggleSwitch x:Name="KeyAllows" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-4,0" AutomationProperties.Name="Offline use"/>
+          <ToggleSwitch x:Name="KeyAllows" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Offline use"/>
         </Grid>
         <Grid Height="52">
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE8F0;"/>
           <TextBlock Text="Navigation" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="36,0,64,0"/>
-          <ToggleSwitch x:Name="KeyGuides" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-4,0" AutomationProperties.Name="Navigation"/>
+          <ToggleSwitch x:Name="KeyGuides" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Navigation"/>
         </Grid>
           <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource Soft}" FontSize="13" Margin="36,0,0,0" Text="If your CARTO terms allow it"/>
         </StackPanel>
@@ -444,7 +444,7 @@ LR"(
         <Grid Height="52">
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE916;"/>
           <TextBlock Text="Frame times" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="36,0,64,0"/>
-          <ToggleSwitch x:Name="StatsRow" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-4,0" AutomationProperties.Name="Frame times"/>
+          <ToggleSwitch x:Name="StatsRow" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Frame times"/>
         </Grid>
         <Button x:Name="LogRow" Style="{StaticResource Row}" Height="52" Margin="-16,0"><Grid>
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE8A5;"/>
