@@ -21,13 +21,15 @@ namespace carto
 {
 	enum class Travel { Car, Bike, Foot };
 	enum class RoadKind : uint8_t { Motorway, Trunk, Primary, Secondary, Tertiary, Minor, Residential, Service, Track, Path, Steps, Ferry, Link };
-	enum class Turn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop };
+	enum class Turn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop, RampLeft, RampRight, Merge };
 
 	struct Instruction
 	{
 		Turn turn{};
 		int exit{}; // of a roundabout
-		std::string name; // of the road that follows
+		// Of the road that follows, each may be empty: its name, its numbers ("B 6;B 173"), and what the signs say. Those of a
+		// ramp are of the road it leads to.
+		std::string name, ref, toward;
 		double meters{}, seconds{}; // until the next step
 		size_t point{}; // where, in the line
 	};
@@ -81,6 +83,10 @@ namespace carto
 
 	// The fastest way through these points, over all the regions. Nothing when there is none, or when `stop` says so.
 	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop = {});
+
+	// Up to three other ways between the ends of a route, the fastest first: little slower, and for a good part elsewhere. None for
+	// a route with stops.
+	std::vector<Route> FindAlternatives(std::vector<std::shared_ptr<Roads>> const& regions, Route const& route, std::function<bool()> const& stop = {});
 
 	// Places of a category, or with these words, that the route through these points can visit with at most so many more meters,
 	// in the order in which it comes by. Nothing when there is no way, or when `stop` says so.

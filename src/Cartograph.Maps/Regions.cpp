@@ -438,6 +438,18 @@ namespace carto
 		return route;
 	}
 
+	std::vector<Route> Regions::OtherWays(Route const& route)
+	{
+		uint32_t const now = m_ways;
+		auto const start = std::chrono::steady_clock::now();
+		std::vector<Route> found;
+		try { found = FindAlternatives(OpenRoads(), route, [&] { return now != m_ways; }); }
+		catch (std::exception const& e) { Log(L"route: %hs", e.what()); }
+		if (now != m_ways) found.clear();
+		Log(L"route: %zu others, %lld ms", found.size(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return found;
+	}
+
 	void Regions::Pause(uint32_t id)
 	{
 		std::lock_guard const lock(m_lock);

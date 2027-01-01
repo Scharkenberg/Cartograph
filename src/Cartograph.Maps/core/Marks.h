@@ -16,7 +16,7 @@ namespace carto
 	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, unused[2]; };
 
 	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Count };
-	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, Food, Fuel, Stops, Toilets, Count }; // the palette of the shader
+	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, Food, Fuel, Stops, Toilets, Other, Count }; // the palette of the shader
 	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
 
 	// Draws the shapes into the first MarkCell rows of the texture.
@@ -30,12 +30,16 @@ namespace carto
 		std::optional<Point> pin, here;
 		std::vector<Point> line;
 		std::vector<Point> route; // thousands of points; drawn without those that make no difference at this zoom
+		struct Other { uint32_t index; std::vector<Point> line; };
+		std::vector<Other> others; // the routes that were not chosen, and their numbers
 		std::vector<Point> stops, dots; // the start of the route and where it stops; places that were found
 		double accuracy{};                                          // of the user's place, in meters
 		double heading{ std::numeric_limits<double>::quiet_NaN() }; // radians, clockwise from north
 
-		bool Any() const { return pin || here || !line.empty() || !route.empty() || !dots.empty(); }
+		bool Any() const { return pin || here || !line.empty() || !route.empty() || !others.empty() || !dots.empty(); }
 		// Placed for this very view.
 		void Build(Camera const& camera, std::vector<LabelVertex>& out) const;
+		// The route under a finger, unless the chosen one is as near.
+		std::optional<uint32_t> OtherAt(Point at, double within) const;
 	};
 }

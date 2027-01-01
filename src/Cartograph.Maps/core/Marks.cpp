@@ -70,6 +70,24 @@ namespace carto
 		}
 	}
 
+	std::optional<uint32_t> Marks::OtherAt(Point at, double within) const
+	{
+		auto const Away = [&](std::vector<Point> const& line) {
+			double nearest = 1;
+			for (size_t i = 1; i < line.size(); ++i)
+			{
+				Point const e{ line[i].x - line[i - 1].x, line[i].y - line[i - 1].y }, w{ at.x - line[i - 1].x, at.y - line[i - 1].y };
+				double const l = Dot(e, e), t = l > 0 ? std::clamp(Dot(w, e) / l, 0.0, 1.0) : 0;
+				nearest = std::min(nearest, std::hypot(w.x - e.x * t, w.y - e.y * t));
+			}
+			return nearest;
+		};
+		std::optional<uint32_t> found;
+		double best = others.empty() ? 0 : std::min(within, Away(route) - within / 4);
+		for (auto const& o : others) if (double const d = Away(o.line); d < best) { best = d; found = o.index; }
+		return found;
+	}
+
 	void Marks::Build(Camera const& camera, std::vector<LabelVertex>& out) const
 	{
 		double const scale = camera.Scale(), dpi = camera.dpi;
@@ -88,30 +106,31 @@ namespace carto
 				out.push_back({ float(at.x), float(at.y), float(-y / l * side), float(x / l * side), u, k & 2 ? v1 : v0, 0, uint8_t(color), {} });
 			}
 		};
-		if (!route.empty())
-		{
-			// A tilted map shows more than its own size ahead.
-			double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch)), wide = 5 * dpi, half = wide / 2 * MarkCell / 20; // the bar fills 20 of its rows
-			Point last = plane(route[0]);
-			double heading = 0;
+		// A tilted map shows more than its own size ahead.
+		double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch));
+		auto const way = [&](std::vector<Point> const& points, MarkColor color, double least, size_t most) {
+			double const wide = 5 * dpi, half = wide / 2 * MarkCell / 20; // the bar fills 20 of its rows
+			Point last = points.empty() ? Point{} : plane(points[0]);
+			double before = 0;
 			size_t count = 0;
-			for (size_t i = 1; i < route.size() && count < 1200; ++i)
+			for (size_t i = 1; i < points.size() && count < most; ++i)
 			{
-				Point const p = plane(route[i]);
-				double const length = std::hypot(p.x - last.x, p.y - last.y);
-				if (length < 3 * dpi && i + 1 < route.size()) continue;
+				Point const p = plane(points[i]);
+				if (std::hypot(p.x - last.x, p.y - last.y) < least * dpi && i + 1 < points.size()) continue;
 				bool const seen = std::min(last.x, p.x) < reach && std::max(last.x, p.x) > -reach && std::min(last.y, p.y) < reach && std::max(last.y, p.y) > -reach;
 				if (seen)
 				{
 					double const now = std::atan2(p.y - last.y, p.x - last.x);
-					if (std::abs(std::remainder(now - heading, 2 * Pi)) > 0.25) AddMark(out, MarkShape::Disc, last, wide / DiscShare, MarkColor::Here);
-					stroke(last, p, half, MarkColor::Here);
-					heading = now;
+					if (std::abs(std::remainder(now - before, 2 * Pi)) > 0.25) AddMark(out, MarkShape::Disc, last, wide / DiscShare, color);
+					stroke(last, p, half, color);
+					before = now;
 					++count;
 				}
 				last = p;
 			}
-		}
+		};
+		for (auto const& o : others) way(o.line, MarkColor::Other, 6, 220);
+		way(route, MarkColor::Here, 3, 1200);
 		for (auto const& p : stops) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Text);
 		for (auto const& p : dots) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Accent);
 		if (here)

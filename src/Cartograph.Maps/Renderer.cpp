@@ -248,6 +248,8 @@ namespace carto
 		m_constants.palette[3] = theme.accent;
 		m_constants.palette[4] = m_constants.palette[5] = theme.here;
 		m_constants.palette[5].a = 0.2f;
+		auto const Mix = [](float a, float b) { return a * 0.5f + b * 0.5f; };
+		m_constants.palette[size_t(MarkColor::Other)] = { Mix(theme.here.r, theme.land.r), Mix(theme.here.g, theme.land.g), Mix(theme.here.b, theme.land.b) };
 		std::copy(theme.kinds.begin(), theme.kinds.end(), m_constants.palette + size_t(MarkColor::Food));
 		auto const draw = [&](ID3D11Buffer* vertices, size_t count, Point center, double zoom, double bearing) {
 			uint32_t const stride = sizeof(LabelVertex), offset = 0;

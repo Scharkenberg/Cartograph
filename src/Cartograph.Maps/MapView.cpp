@@ -139,9 +139,18 @@ namespace winrt::Cartograph::Maps::implementation
 			}
 			catch (hresult_error const&) {} // the window is closing
 		};
+		m_engine->routeTouched = [weak = get_weak(), dispatcher = Dispatcher()](uint32_t index) {
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, index] {
+					if (auto const self = weak.get()) self->m_routeTapped(*self, index);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
+		};
 		m_engine->SetPin(m_marks.pin);
 		m_engine->SetLine(m_marks.line);
-		m_engine->SetRoute(m_marks.route, m_marks.stops);
+		m_engine->SetRoute(m_marks.route, m_marks.stops, m_marks.others);
 		m_engine->SetDots(m_dots);
 		m_engine->SetHere(m_marks.here, m_marks.accuracy);
 		m_engine->SetHeading(m_marks.heading);
@@ -337,7 +346,7 @@ namespace winrt::Cartograph::Maps::implementation
 		for (auto const& s : m_route.steps)
 		{
 			auto const at = m_route.line.at(s.point);
-			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360 });
+			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360 });
 		}
 		m_steps = single_threaded_vector(std::move(steps)).GetView();
 	}
@@ -353,17 +362,35 @@ namespace winrt::Cartograph::Maps::implementation
 		co_return make<implementation::Route>(std::move(*route));
 	}
 
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> MapView::FindAlternativesAsync(Cartograph::Maps::Route route)
+	{
+		auto const regions = m_regions;
+		co_await resume_background();
+		std::vector<Cartograph::Maps::Route> found;
+		if (route) for (auto& r : regions->OtherWays(get_self<implementation::Route>(route)->Get())) found.push_back(make<implementation::Route>(std::move(r)));
+		co_return single_threaded_vector(std::move(found)).GetView();
+	}
+
 	void MapView::ShowRoute(Cartograph::Maps::Route const& route)
+	{
+		std::vector<Cartograph::Maps::Route> routes;
+		if (route) routes.push_back(route);
+		ShowRoutes(single_threaded_vector(std::move(routes)).GetView(), 0);
+	}
+
+	void MapView::ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen)
 	{
 		m_marks.route.clear();
 		m_marks.stops.clear();
-		if (route)
+		m_marks.others.clear();
+		for (uint32_t i = 0; routes && i < routes.Size(); ++i)
 		{
-			auto const& r = get_self<implementation::Route>(route)->Get();
+			auto const& r = get_self<implementation::Route>(routes.GetAt(i))->Get();
+			if (i != chosen) { m_marks.others.push_back({ i, r.line }); continue; }
 			m_marks.route = r.line;
 			for (auto const& s : r.steps) if (s.turn == carto::Turn::Start || s.turn == carto::Turn::Stop) m_marks.stops.push_back(r.line.at(s.point));
 		}
-		if (m_engine) m_engine->SetRoute(m_marks.route, m_marks.stops);
+		if (m_engine) m_engine->SetRoute(m_marks.route, m_marks.stops, m_marks.others);
 	}
 
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> MapView::FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters)
