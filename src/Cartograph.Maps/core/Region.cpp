@@ -6,6 +6,18 @@
 
 namespace carto
 {
+	Area AreaOf(Outline const& outline)
+	{
+		double left = 1, top = 1, right = 0, bottom = 0;
+		for (auto const& polygon : outline) for (auto const& ring : polygon) for (auto const p : ring)
+		{
+			left = std::min(left, p.x); right = std::max(right, p.x);
+			top = std::min(top, p.y); bottom = std::max(bottom, p.y);
+		}
+		auto const latitude = [](double y) { return std::atan(std::sinh(Pi * (1 - 2 * y))) * 180 / Pi; };
+		return { latitude(bottom), (left - 0.5) * 360, latitude(top), (right - 0.5) * 360 };
+	}
+
 	RegionPlan::RegionPlan(Area const& area, int maxZoom)
 	{
 		Point const a = FromLatLon(area.north, area.west), b = FromLatLon(area.south, area.east);
@@ -38,6 +50,39 @@ namespace carto
 		auto const& l = m_levels[z];
 		index -= l.first;
 		return { int(z), l.x + int(index % uint32_t(l.width)), l.y + int(index / uint32_t(l.width)) };
+	}
+
+	std::vector<bool> RegionPlan::Touching(Outline const& outline) const
+	{
+		std::vector<bool> touched(count);
+		int const z = int(m_levels.size()) - 1;
+		double const side = std::exp2(z);
+		auto const& level = m_levels.back();
+		auto const mark = [&](double x, double y) { if (auto const i = Find({ z, int(std::floor(x)), int(std::floor(y)) })) touched[*i] = true; };
+		std::vector<double> crossings;
+		for (auto const& polygon : outline)
+		{
+			for (auto const& ring : polygon) for (size_t i = 0; i + 1 < ring.size(); ++i)
+			{
+				double const x = ring[i].x * side, y = ring[i].y * side, dx = ring[i + 1].x * side - x, dy = ring[i + 1].y * side - y;
+				int const steps = int(std::max(std::abs(dx), std::abs(dy)) * 8) + 1;
+				for (int k = 0; k <= steps; ++k) mark(x + dx * k / steps, y + dy * k / steps);
+			}
+			// Inside: between the crossings of the line through the middle of each row.
+			for (int row = level.y; row < level.y + level.height; ++row)
+			{
+				double const y = (row + 0.5) / side;
+				crossings.clear();
+				for (auto const& ring : polygon) for (size_t i = 0; i + 1 < ring.size(); ++i)
+					if (Point const a = ring[i], b = ring[i + 1]; (a.y > y) != (b.y > y)) crossings.push_back((a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y)) * side);
+				std::sort(crossings.begin(), crossings.end());
+				for (size_t i = 0; i + 1 < crossings.size(); i += 2)
+					for (double x = std::ceil(crossings[i] - 0.5) + 0.5; x < crossings[i + 1]; ++x) mark(x, row + 0.5);
+			}
+		}
+		for (uint32_t i = count; i-- > 0;)
+			if (auto const t = At(i); touched[i] && t.z) touched[*Find({ t.z - 1, t.x / 2, t.y / 2 })] = true;
+		return touched;
 	}
 
 	namespace

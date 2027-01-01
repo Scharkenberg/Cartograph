@@ -2,6 +2,7 @@
 // was cut off goes on where it stopped.
 #pragma once
 #include "Source.h"
+#include "core/Guide.h"
 #include "core/Region.h"
 #include <chrono>
 #include <map>
@@ -10,7 +11,10 @@ namespace carto
 {
 	enum class RegionState { Loading, Paused, Ready, Failed };
 
-	struct RegionInfo { uint32_t id{}, tiles{}, ready{}; uint64_t bytes{}; RegionState state{}; bool fromCarto{}; Area area; std::string name; };
+	struct RegionInfo { uint32_t id{}, tiles{}, ready{}; uint64_t bytes{}; RegionState state{}; bool fromCarto{}; Area area; std::string name; bool hasGuide{}; };
+
+	// A ready-made region: the map along its border, and its towns, addresses and places.
+	struct Offer { winrt::hstring id, name, group; uint32_t day{}; uint64_t bytes{}; bool installed{}, newer{}; };
 
 	struct Regions : std::enable_shared_from_this<Regions>
 	{
@@ -28,10 +32,16 @@ namespace carto
 		bool UsesCarto() const { std::lock_guard const lock(m_lock); return CanUseCarto(); }
 
 		winrt::Windows::Foundation::IAsyncAction Add(std::string name, Area area);
+		winrt::Windows::Foundation::IAsyncAction Offers(std::shared_ptr<std::vector<Offer>> offers); // what is published, into `offers`
+		winrt::Windows::Foundation::IAsyncAction Install(winrt::hstring id); // or brings its places up to date
 		void Pause(uint32_t id);
 		void Resume(uint32_t id);
 		void Remove(uint32_t id);
 		std::vector<RegionInfo> List() const;
+
+		// Among the towns, addresses and places of all regions.
+		std::vector<Found> Find(std::string const& query, Point center, size_t most);
+		std::optional<Details> Lookup(Point at, std::string const& name);
 
 		bool Has(TileId t) const { return Depth(t) > 0; }
 		int Depth(TileId t) const; // the highest zoom of the region that holds this tile, or 0
@@ -43,23 +53,28 @@ namespace carto
 			RegionHead head;
 			RegionPlan plan;
 			std::vector<Stored> tiles;
-			uint32_t ready{};
+			uint32_t wanted{}, ready{}; // tiles: inside the region, and loaded
 			uint64_t end{};
 			RegionState state{};
 			winrt::file_handle file;
+			std::shared_ptr<Guide> guide; // once it is needed
+			bool hasGuide{};
 			bool Read(uint64_t at, void* to, size_t size) const;
 			bool Write(uint64_t at, void const* from, size_t size) const;
 		};
 
 		// All of these are called with the lock held.
 		bool CanUseCarto() const { return m_keyAllows && !m_key.empty(); }
-		std::shared_ptr<Region> Load(std::wstring const& path) const;
+		std::shared_ptr<Region> Load(uint32_t id) const;
+		uint32_t Create(std::shared_ptr<Region> region, std::string const& name, Area const& area, bool carto);
+		std::vector<std::shared_ptr<Guide>> Guides();
 		void Continue(); // what was interrupted goes on by itself, but not at the user's cost
 		void Pump();
 		void Arrived(uint32_t run, uint32_t index, Source::Result result, std::span<uint8_t const> data);
 		void Stop(Region& region, RegionState state, wchar_t const* why);
 		void Tell(bool now);
 		std::wstring Path(uint32_t id) const { return m_folder + L"\\" + std::to_wstring(id) + L".region"; }
+		std::wstring GuidePath(uint32_t id) const { return m_folder + L"\\" + std::to_wstring(id) + L".guide"; }
 
 		std::wstring m_folder;
 		mutable std::mutex m_lock;

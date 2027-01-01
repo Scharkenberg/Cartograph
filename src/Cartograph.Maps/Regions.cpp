@@ -1,8 +1,10 @@
 #include "Regions.h"
 #include "Log.h"
 #include <algorithm>
+#include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.System.Threading.h>
+#include <winrt/Windows.Web.Http.Filters.h>
 
 using namespace winrt;
 
@@ -10,6 +12,39 @@ namespace carto
 {
 	namespace
 	{
+		constexpr wchar_t Published[] = L"https://github.com/Scharkenberg/Cartograph/releases/download/regions/";
+
+		Windows::Foundation::IAsyncOperation<Windows::Storage::Streams::IBuffer> Get(hstring file)
+		{
+			Windows::Web::Http::Filters::HttpBaseProtocolFilter filter;
+			filter.CacheControl().ReadBehavior(Windows::Web::Http::Filters::HttpCacheReadBehavior::MostRecent);
+			filter.CacheControl().WriteBehavior(Windows::Web::Http::Filters::HttpCacheWriteBehavior::NoCache);
+			co_return co_await Windows::Web::Http::HttpClient(filter).GetBufferAsync(Windows::Foundation::Uri(Published + file));
+		}
+
+		std::shared_ptr<Guide> OpenGuide(std::wstring const& path)
+		{
+			auto const file = std::make_shared<file_handle>(CreateFile2(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, nullptr));
+			if (!*file) throw std::runtime_error("the file of places cannot be opened");
+			return std::make_shared<Guide>([file](uint64_t at, uint32_t size) {
+				if (size > 32u << 20) throw std::runtime_error("damaged region data");
+				std::vector<uint8_t> data(size);
+				OVERLAPPED place{};
+				place.Offset = DWORD(at);
+				place.OffsetHigh = DWORD(at >> 32);
+				DWORD done = 0;
+				if (size && (!ReadFile(file->get(), data.data(), size, &done, &place) || done != size)) throw std::runtime_error("damaged region data");
+				return data;
+			});
+		}
+
+		void CopyText(std::string const& text, std::span<char> to)
+		{
+			size_t length = std::min(text.size(), to.size() - 1);
+			while (length < text.size() && length && (text[length] & 0xC0) == 0x80) --length; // not through the middle of a letter
+			std::copy_n(text.data(), length, to.data());
+		}
+
 		constexpr DWORD ShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 
 		OVERLAPPED Place(uint64_t at)
@@ -46,27 +81,31 @@ namespace carto
 		return !size || (WriteFile(file.get(), from, DWORD(size), &done, &place) && done == size);
 	}
 
-	std::shared_ptr<Regions::Region> Regions::Load(std::wstring const& path) const
+	std::shared_ptr<Regions::Region> Regions::Load(uint32_t id) const
 	try
 	{
 		auto region = std::make_shared<Region>();
 		auto& r = *region;
-		r.file.attach(CreateFile2(path.c_str(), GENERIC_READ | GENERIC_WRITE, ShareAll, OPEN_EXISTING, nullptr));
+		r.file.attach(CreateFile2(Path(id).c_str(), GENERIC_READ | GENERIC_WRITE, ShareAll, OPEN_EXISTING, nullptr));
 		LARGE_INTEGER size{};
 		if (!r.file || !GetFileSizeEx(r.file.get(), &size) || !r.Read(0, &r.head, sizeof r.head) || r.head.mark != RegionHead::Mark || r.head.maxZoom > 16) return nullptr;
-		r.head.name[sizeof r.head.name - 1] = 0;
+		r.head.name[sizeof r.head.name - 1] = r.head.source[sizeof r.head.source - 1] = 0;
 		r.plan = RegionPlan(r.head.area, int(r.head.maxZoom));
 		r.tiles.resize(r.plan.count);
 		if (!r.Read(sizeof r.head, r.tiles.data(), r.tiles.size() * sizeof(Stored))) return nullptr;
 		r.end = sizeof r.head + r.tiles.size() * sizeof(Stored);
+		r.wanted = r.plan.count;
 		for (auto& t : r.tiles)
 		{
-			if (!t.value) continue;
+			if (t.value == Stored::Outside) --r.wanted;
+			if (!t.IsHere()) continue;
 			if (t.At() + t.Size() > uint64_t(size.QuadPart)) { t = {}; continue; } // the phone went off in between
 			r.end = std::max(r.end, t.At() + t.Size());
 			++r.ready;
 		}
-		r.state = r.ready == r.plan.count ? RegionState::Ready : RegionState::Paused;
+		WIN32_FILE_ATTRIBUTE_DATA about;
+		r.hasGuide = GetFileAttributesExW(GuidePath(id).c_str(), GetFileExInfoStandard, &about);
+		r.state = r.ready == r.wanted ? RegionState::Ready : RegionState::Paused;
 		return region;
 	}
 	catch (std::exception const&) { return nullptr; }
@@ -84,8 +123,8 @@ namespace carto
 			do
 			{
 				auto const id = uint32_t(wcstoul(found.cFileName, nullptr, 10));
-				auto region = id ? Load(Path(id)) : nullptr;
-				Log(L"region %u: %ls, %u of %u tiles, %llu KB", id, region ? L"here" : L"cannot be read", region ? region->ready : 0, region ? region->plan.count : 0, static_cast<unsigned long long>(region ? region->end >> 10 : 0));
+				auto region = id ? Load(id) : nullptr;
+				Log(L"region %u: %ls, %u of %u tiles, %llu KB", id, region ? L"here" : L"cannot be read", region ? region->ready : 0, region ? region->wanted : 0, static_cast<unsigned long long>(region ? region->end >> 10 : 0));
 				if (region) m_regions[id] = std::move(region);
 			} while (FindNextFileW(search, &found));
 			FindClose(search);
@@ -145,25 +184,163 @@ namespace carto
 
 		auto region = std::make_shared<Region>();
 		auto& r = *region;
-		r.head.maxZoom = uint32_t(source->MaxZoom());
-		r.head.fromCarto = carto;
-		r.head.area = area;
-		size_t length = std::min(name.size(), sizeof r.head.name - 1);
-		while (length < name.size() && length && (name[length] & 0xC0) == 0x80) --length; // not through the middle of a letter
-		std::copy_n(name.data(), length, r.head.name);
 		r.plan = RegionPlan(area, source->MaxZoom());
 		if (r.plan.count > (carto ? CartoTiles : FreeTiles)) throw hresult_invalid_argument(L"The area is too large for one download.");
+		r.head.maxZoom = uint32_t(source->MaxZoom());
 		r.tiles.resize(r.plan.count);
-		r.end = sizeof r.head + r.tiles.size() * sizeof(Stored);
 
 		std::lock_guard const lock(m_lock);
+		Create(std::move(region), name, area, carto);
+		Pump();
+		Tell(true);
+	}
+
+	// Writes the file with the plan and the tiles that are set already.
+	uint32_t Regions::Create(std::shared_ptr<Region> region, std::string const& name, Area const& area, bool carto)
+	{
+		auto& r = *region;
+		r.head.fromCarto = carto;
+		r.head.area = area;
+		CopyText(name, r.head.name);
+		r.wanted = uint32_t(std::count_if(r.tiles.begin(), r.tiles.end(), [](Stored t) { return !t.value; }));
+		r.end = sizeof r.head + r.tiles.size() * sizeof(Stored);
 		uint32_t const id = m_regions.empty() ? 1 : m_regions.rbegin()->first + 1;
 		r.file.attach(CreateFile2(Path(id).c_str(), GENERIC_READ | GENERIC_WRITE, ShareAll, CREATE_ALWAYS, nullptr));
 		if (!r.file || !r.Write(0, &r.head, sizeof r.head) || !r.Write(sizeof r.head, r.tiles.data(), r.tiles.size() * sizeof(Stored))) throw_last_error();
-		Log(L"region %u: new, %u tiles to zoom %u from %ls", id, r.plan.count, r.head.maxZoom, carto ? L"CARTO" : L"OpenFreeMap");
-		m_regions[id] = region;
+		Log(L"region %u: new, %u tiles to zoom %u from %ls", id, r.wanted, r.head.maxZoom, carto ? L"CARTO" : L"OpenFreeMap");
+		m_regions[id] = std::move(region);
+		return id;
+	}
+
+	Windows::Foundation::IAsyncAction Regions::Offers(std::shared_ptr<std::vector<Offer>> offers)
+	{
+		auto const self = shared_from_this();
+		co_await resume_background();
+		Open();
+		auto const data = co_await Get(L"regions.json");
+		auto const list = Windows::Data::Json::JsonArray::Parse(to_hstring(std::string_view(reinterpret_cast<char const*>(data.data()), data.Length())));
+		for (auto const& value : list)
+		{
+			auto const o = value.GetObject();
+			Offer offer{ o.GetNamedString(L"id"), o.GetNamedString(L"name"), o.GetNamedString(L"group"), uint32_t(o.GetNamedNumber(L"day")), uint64_t(o.GetNamedNumber(L"bytes")) };
+			std::shared_ptr<Guide> guide;
+			{
+				std::lock_guard const lock(m_lock);
+				for (auto const& [id, r] : m_regions)
+					if (r->head.source == to_string(offer.id))
+					{
+						offer.installed = true;
+						Guides();
+						guide = r->guide;
+					}
+			}
+			offer.newer = offer.installed && (!guide || guide->Day() < offer.day);
+			offers->push_back(std::move(offer));
+		}
+	}
+
+	Windows::Foundation::IAsyncAction Regions::Install(hstring id)
+	{
+		auto const self = shared_from_this();
+		co_await resume_background();
+		Open();
+		auto const source = to_string(id);
+		auto const data = co_await Get(id + L".guide");
+		auto const fresh = m_folder + L"\\" + id + L".new";
+		{
+			file_handle const file{ CreateFile2(fresh.c_str(), GENERIC_WRITE, 0, CREATE_ALWAYS, nullptr) };
+			DWORD done = 0;
+			if (!file || !WriteFile(file.get(), data.data(), data.Length(), &done, nullptr) || done != data.Length()) throw_last_error();
+		}
+		auto guide = OpenGuide(fresh); // throws when it is damaged
+		auto const take = [&](uint32_t to, Region& r) { // with the lock held
+			guide = nullptr;
+			r.guide = nullptr;
+			if (!MoveFileExW(fresh.c_str(), GuidePath(to).c_str(), MOVEFILE_REPLACE_EXISTING)) throw_last_error();
+			r.hasGuide = true;
+			Log(L"region %u: places are here, %u KB", to, data.Length() >> 10);
+		};
+		bool carto;
+		hstring key;
+		{
+			std::lock_guard const lock(m_lock);
+			for (auto const& [number, r] : m_regions)
+				if (r->head.source == source) { take(number, *r); Tell(true); co_return; }
+			carto = CanUseCarto();
+			if (carto) key = m_key;
+		}
+		auto const server = std::make_shared<Source>(key, true);
+		co_await server->Learn();
+
+		auto const name = guide->Name();
+		auto const area = AreaOf(guide->Shape());
+		auto region = std::make_shared<Region>();
+		auto& r = *region;
+		// OpenFreeMap's limit leaves out the last zooms of a large region; they come from the network when they are looked at.
+		for (int zoom = server->MaxZoom();; --zoom)
+		{
+			r.plan = RegionPlan(area, zoom);
+			auto const touched = r.plan.Touching(guide->Shape());
+			if (std::count(touched.begin(), touched.end(), true) > std::ptrdiff_t(carto ? CartoTiles : FreeTiles)) continue;
+			r.head.maxZoom = uint32_t(zoom);
+			r.tiles.resize(r.plan.count);
+			for (uint32_t i = 0; i < r.plan.count; ++i) if (!touched[i]) r.tiles[i].value = Stored::Outside;
+			break;
+		}
+		CopyText(source, r.head.source);
+
+		std::lock_guard const lock(m_lock);
+		take(Create(region, name, area, carto), r);
 		Pump();
 		Tell(true);
+	}
+
+	std::vector<std::shared_ptr<Guide>> Regions::Guides()
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		for (auto const& [id, r] : m_regions)
+		{
+			if (r->hasGuide && !r->guide)
+			{
+				try { r->guide = OpenGuide(GuidePath(id)); }
+				catch (std::exception const& e) { r->hasGuide = false; Log(L"region %u: %hs", id, e.what()); }
+			}
+			if (r->guide) guides.push_back(r->guide);
+		}
+		return guides;
+	}
+
+	std::vector<Found> Regions::Find(std::string const& query, Point center, size_t most)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		auto const start = std::chrono::steady_clock::now();
+		std::vector<Found> all;
+		for (auto const& g : guides)
+		{
+			try { for (auto& f : g->Find(query, center, most)) all.push_back(std::move(f)); }
+			catch (std::exception const& e) { Log(L"search: %hs", e.what()); }
+		}
+		if (!guides.empty()) Log(L"search: %zu found in %zu regions, %lld ms", all.size(), guides.size(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return all;
+	}
+
+	std::optional<Details> Regions::Lookup(Point at, std::string const& name)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		for (auto const& g : guides)
+		{
+			try { if (auto found = g->Lookup(at, name)) return found; }
+			catch (std::exception const& e) { Log(L"place: %hs", e.what()); }
+		}
+		return {};
 	}
 
 	void Regions::Pause(uint32_t id)
@@ -196,6 +373,7 @@ namespace carto
 		std::lock_guard const lock(m_lock);
 		if (!m_regions.erase(id)) return;
 		DeleteFileW(Path(id).c_str()); // goes when the last reader has closed it
+		DeleteFileW(GuidePath(id).c_str());
 		Log(L"region %u: removed", id);
 		Pump();
 		Tell(true);
@@ -205,7 +383,7 @@ namespace carto
 	{
 		std::lock_guard const lock(m_lock);
 		std::vector<RegionInfo> list;
-		for (auto const& [id, r] : m_regions) list.push_back({ id, r->plan.count, r->ready, r->end, r->state, r->head.fromCarto != 0, r->head.area, r->head.name });
+		for (auto const& [id, r] : m_regions) list.push_back({ id, r->wanted, r->ready, r->end, r->state, r->head.fromCarto != 0, r->head.area, r->head.name, r->hasGuide });
 		return list;
 	}
 
@@ -214,7 +392,7 @@ namespace carto
 		std::lock_guard const lock(m_lock);
 		int depth = 0;
 		for (auto const& [id, r] : m_regions)
-			if (auto const i = r->plan.Find(t); i && r->tiles[*i].value) depth = std::max(depth, int(r->head.maxZoom));
+			if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere()) depth = std::max(depth, int(r->head.maxZoom));
 		return depth;
 	}
 
@@ -225,7 +403,7 @@ namespace carto
 		{
 			std::lock_guard const lock(m_lock);
 			for (auto const& [id, r] : m_regions)
-				if (auto const i = r->plan.Find(t); i && r->tiles[*i].value && (!from || r->head.maxZoom > from->head.maxZoom)) { from = r; stored = r->tiles[*i]; }
+				if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere() && (!from || r->head.maxZoom > from->head.maxZoom)) { from = r; stored = r->tiles[*i]; }
 		}
 		if (!from) return {};
 		std::vector<uint8_t> data(stored.Size());
@@ -325,8 +503,8 @@ namespace carto
 				r.end += data.size();
 				++r.ready;
 				m_errors = 0;
-				if (r.ready % 1000 == 0) Log(L"region %u: %u of %u tiles, %llu KB", m_active, r.ready, r.plan.count, static_cast<unsigned long long>(r.end >> 10));
-				if (!r.head.fromCarto && r.end > FreeBytes && r.ready < r.plan.count) Stop(r, RegionState::Failed, L"more than OpenFreeMap allows in one download");
+				if (r.ready % 1000 == 0) Log(L"region %u: %u of %u tiles, %llu KB", m_active, r.ready, r.wanted, static_cast<unsigned long long>(r.end >> 10));
+				if (!r.head.fromCarto && r.end > FreeBytes && r.ready < r.wanted) Stop(r, RegionState::Failed, L"more than OpenFreeMap allows in one download");
 			}
 		}
 		Pump();
@@ -337,7 +515,7 @@ namespace carto
 	{
 		region.state = state;
 		for (auto const& [id, r] : m_regions)
-			if (r.get() == &region) Log(L"region %u: %ls, %u of %u tiles, %llu KB", id, why, r->ready, r->plan.count, static_cast<unsigned long long>(r->end >> 10));
+			if (r.get() == &region) Log(L"region %u: %ls, %u of %u tiles, %llu KB", id, why, r->ready, r->wanted, static_cast<unsigned long long>(r->end >> 10));
 		Tell(true);
 	}
 

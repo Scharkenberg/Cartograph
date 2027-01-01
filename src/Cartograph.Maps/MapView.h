@@ -16,6 +16,9 @@ namespace winrt::Cartograph::Maps::implementation
 		uint32_t CountTiles(double south, double west, double north, double east) const;
 		uint32_t OfflineLimit() const { return m_regions->UsesCarto() ? carto::Regions::CartoTiles : carto::Regions::FreeTiles; }
 		Windows::Foundation::IAsyncAction DownloadRegionAsync(hstring name, double south, double west, double north, double east);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<RegionOffer>> GetRegionOffersAsync();
+		Windows::Foundation::IAsyncAction InstallRegionAsync(hstring id) { return m_regions->Install(id); }
+		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
 		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
 		void RemoveRegion(uint32_t id) { m_regions->Remove(id); }

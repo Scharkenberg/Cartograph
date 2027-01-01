@@ -251,7 +251,18 @@ namespace carto
 		m_shared.follows = false;
 	}
 
-	std::vector<Found> Engine::Search(std::string const& query) { return m_store->Find(query, View().center, 30); }
+	// Regions know more than the tiles that were on the screen, so what both have comes from them.
+	std::vector<Found> Engine::Search(std::string const& query)
+	{
+		auto const center = View().center;
+		auto found = m_regions->Find(query, center, 30);
+		size_t const known = found.size();
+		for (auto& f : m_store->Find(query, center, 30))
+			if (std::none_of(found.begin(), found.begin() + std::ptrdiff_t(known), [&](Found const& k) { return k.name == f.name && Meters(k.at, f.at) < (f.wide ? 5000 : 200); })) found.push_back(std::move(f));
+		std::stable_sort(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.score < b.score; });
+		if (found.size() > 30) found.resize(30);
+		return found;
+	}
 
 	void Engine::Trim()
 	{
