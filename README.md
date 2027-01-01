@@ -26,7 +26,9 @@ Regions for use without the network: `DownloadRegionAsync(name, south, west, nor
 
 Ready-made regions add every town, address and place: `GetRegionOffersAsync` lists them, `InstallRegionAsync(id)` loads one with the map along its border. `SearchAsync` then finds all of it without the network, and `GetDetailsAsync` gives a place's address, hours, phone and website. The workflow "Regions" makes them from OpenStreetMap when someone starts it; a new region is one more line in `regions/regions.txt`.
 
-They hold the roads too: `FindRouteAsync` gives the fastest way by car, by bike or on foot with its turns, without the network and across regions that touch, and `ShowRoute` draws it.
+They hold the roads too: `FindRouteAsync` gives the fastest way by car, by bike or on foot with its turns, without the network and across regions that touch, and `ShowRoutes` draws it with its alternatives.
+
+Turn by turn: `Guidance` turns each position into the next step, what is left and when to speak; `Guide` moves the map along, tilted and turned, and `EndGuide` stops that. `AvoidsCarto` leaves CARTO's tiles out meanwhile, because its public terms forbid navigation in vehicles.
 
 ## Third party
 
