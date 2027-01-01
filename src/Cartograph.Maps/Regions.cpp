@@ -22,11 +22,11 @@ namespace carto
 			co_return co_await Windows::Web::Http::HttpClient(filter).GetBufferAsync(Windows::Foundation::Uri(Published + file));
 		}
 
-		std::shared_ptr<Guide> OpenGuide(std::wstring const& path)
+		Guide::Read ReaderOf(std::wstring const& path)
 		{
 			auto const file = std::make_shared<file_handle>(CreateFile2(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, nullptr));
 			if (!*file) throw std::runtime_error("the file of places cannot be opened");
-			return std::make_shared<Guide>([file](uint64_t at, uint32_t size) {
+			return [file](uint64_t at, uint32_t size) {
 				if (size > 32u << 20) throw std::runtime_error("damaged region data");
 				std::vector<uint8_t> data(size);
 				OVERLAPPED place{};
@@ -35,8 +35,10 @@ namespace carto
 				DWORD done = 0;
 				if (size && (!ReadFile(file->get(), data.data(), size, &done, &place) || done != size)) throw std::runtime_error("damaged region data");
 				return data;
-			});
+			};
 		}
+
+		std::shared_ptr<Guide> OpenGuide(std::wstring const& path) { return std::make_shared<Guide>(ReaderOf(path)); }
 
 		void CopyText(std::string const& text, std::span<char> to)
 		{
@@ -222,8 +224,10 @@ namespace carto
 		for (auto const& value : list)
 		{
 			auto const o = value.GetObject();
-			Offer offer{ o.GetNamedString(L"id"), o.GetNamedString(L"name"), o.GetNamedString(L"group"), uint32_t(o.GetNamedNumber(L"day")), uint64_t(o.GetNamedNumber(L"bytes")) };
+			// Not straight to 64 bits: the 32-bit library has no function for that.
+			Offer offer{ o.GetNamedString(L"id"), o.GetNamedString(L"name"), o.GetNamedString(L"group"), uint32_t(o.GetNamedNumber(L"day")), uint32_t(o.GetNamedNumber(L"bytes")) };
 			std::shared_ptr<Guide> guide;
+			WIN32_FILE_ATTRIBUTE_DATA file{};
 			{
 				std::lock_guard const lock(m_lock);
 				for (auto const& [id, r] : m_regions)
@@ -232,9 +236,10 @@ namespace carto
 						offer.installed = true;
 						Guides();
 						guide = r->guide;
+						GetFileAttributesExW(GuidePath(id).c_str(), GetFileExInfoStandard, &file);
 					}
 			}
-			offer.newer = offer.installed && (!guide || guide->Day() < offer.day);
+			offer.newer = offer.installed && (!guide || guide->Day() < offer.day || (guide->Day() == offer.day && file.nFileSizeLow != DWORD(offer.bytes))); // the same data, in a better file
 			offers->push_back(std::move(offer));
 		}
 	}
@@ -341,6 +346,30 @@ namespace carto
 			catch (std::exception const& e) { Log(L"place: %hs", e.what()); }
 		}
 		return {};
+	}
+
+	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by)
+	{
+		uint32_t const now = ++m_ways;
+		std::vector<std::wstring> paths;
+		{
+			std::lock_guard const lock(m_lock);
+			for (auto const& [id, r] : m_regions) if (r->hasGuide) paths.push_back(GuidePath(id));
+		}
+		auto const start = std::chrono::steady_clock::now();
+		std::optional<Route> route;
+		size_t count = 0;
+		try
+		{
+			std::vector<std::shared_ptr<Roads>> roads;
+			for (auto const& path : paths) if (auto r = Roads::Open(ReaderOf(path))) roads.push_back(std::move(r));
+			count = roads.size();
+			if (count) route = FindRoute(roads, through, by, [&] { return now != m_ways; });
+		}
+		catch (std::exception const& e) { Log(L"route: %hs", e.what()); }
+		Log(L"route: %ls in %zu regions, %.0f km, %lld ms", route ? L"found" : now != m_ways ? L"given up" : L"none", count, route ? route->meters / 1000 : 0,
+			static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return route;
 	}
 
 	void Regions::Pause(uint32_t id)

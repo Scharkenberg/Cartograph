@@ -129,6 +129,7 @@ namespace winrt::Cartograph::Maps::implementation
 		};
 		m_engine->SetPin(m_marks.pin);
 		m_engine->SetLine(m_marks.line);
+		m_engine->SetRoute(m_marks.route);
 		m_engine->SetHere(m_marks.here, m_marks.accuracy);
 		m_engine->SetHeading(m_marks.heading);
 		m_engine->Follow(m_follows);
@@ -304,6 +305,39 @@ namespace winrt::Cartograph::Maps::implementation
 		co_await resume_background();
 		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name)).value_or(carto::Details{});
 		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website) };
+	}
+
+	Route::Route(carto::Route route) : m_route(std::move(route))
+	{
+		auto const Latitude = [](double y) { return std::atan(std::sinh(carto::Pi * (1 - 2 * y))) * 180 / carto::Pi; };
+		double left = 1, right = 0, top = 1, bottom = 0;
+		for (auto const& p : m_route.line) { left = std::min(left, p.x); right = std::max(right, p.x); top = std::min(top, p.y); bottom = std::max(bottom, p.y); }
+		m_south = Latitude(bottom); m_north = Latitude(top);
+		m_west = (left - 0.5) * 360; m_east = (right - 0.5) * 360;
+		std::vector<RouteStep> steps;
+		for (auto const& s : m_route.steps)
+		{
+			auto const at = m_route.line.at(s.point);
+			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360 });
+		}
+		m_steps = single_threaded_vector(std::move(steps)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> MapView::FindRouteAsync(array_view<double const> places, RouteMode mode)
+	{
+		std::vector<carto::Point> through;
+		for (uint32_t i = 0; i + 1 < places.size(); i += 2) through.push_back(carto::FromLatLon(places[i], places[i + 1]));
+		auto const regions = m_regions;
+		co_await resume_background();
+		auto route = through.size() > 1 ? regions->Way(through, static_cast<carto::Travel>(mode)) : std::nullopt;
+		if (!route) co_return nullptr;
+		co_return make<implementation::Route>(std::move(*route));
+	}
+
+	void MapView::ShowRoute(Cartograph::Maps::Route const& route)
+	{
+		m_marks.route = route ? get_self<implementation::Route>(route)->Line() : std::vector<carto::Point>{};
+		if (m_engine) m_engine->SetRoute(m_marks.route);
 	}
 
 	double MapView::Latitude() const

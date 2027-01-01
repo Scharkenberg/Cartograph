@@ -74,6 +74,44 @@ namespace carto
 	{
 		double const scale = camera.Scale(), dpi = camera.dpi;
 		auto const plane = [&](Point p) { return Point{ (p.x - camera.center.x) * scale, (p.y - camera.center.y) * scale }; };
+		auto const [u0, v0, u1, v1] = Cell(MarkShape::Bar);
+		float const u = (u0 + u1) / 2;
+		auto const stroke = [&](Point a, Point b, double half, MarkColor color) {
+			// Across the line as the screen shows it, leaving out what the perspective adds.
+			double const c = std::cos(camera.bearing), s = std::sin(camera.bearing), dx = b.x - a.x, dy = b.y - a.y;
+			double const x = dx * c + dy * s, y = (-dx * s + dy * c) * std::cos(camera.pitch), l = std::hypot(x, y);
+			if (l < 1e-6) return;
+			for (int k = 0; k < 4; ++k)
+			{
+				Point const& at = k & 1 ? b : a;
+				double const side = k & 2 ? half : -half;
+				out.push_back({ float(at.x), float(at.y), float(-y / l * side), float(x / l * side), u, k & 2 ? v1 : v0, 0, uint8_t(color), {} });
+			}
+		};
+		if (!route.empty())
+		{
+			// A tilted map shows more than its own size ahead.
+			double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch)), half = 4 * 1.5 * dpi;
+			Point last = plane(route[0]);
+			double heading = 0;
+			size_t count = 0;
+			for (size_t i = 1; i < route.size() && count < 1200; ++i)
+			{
+				Point const p = plane(route[i]);
+				double const length = std::hypot(p.x - last.x, p.y - last.y);
+				if (length < 3 * dpi && i + 1 < route.size()) continue;
+				bool const seen = std::min(last.x, p.x) < reach && std::max(last.x, p.x) > -reach && std::min(last.y, p.y) < reach && std::max(last.y, p.y) > -reach;
+				if (seen)
+				{
+					double const now = std::atan2(p.y - last.y, p.x - last.x);
+					if (std::abs(std::remainder(now - heading, 2 * Pi)) > 0.25) AddMark(out, MarkShape::Disc, last, 8 * dpi / DiscShare, MarkColor::Here);
+					stroke(last, p, half, MarkColor::Here);
+					heading = now;
+					++count;
+				}
+				last = p;
+			}
+		}
 		if (here)
 		{
 			Point const at = plane(*here);
@@ -81,29 +119,14 @@ namespace carto
 			double const meters = 40075016.686 / std::cosh(Pi * (1 - 2 * here->y)) / scale, r = accuracy / meters;
 			if (r > 14 * dpi)
 			{
-				auto const [u0, v0, u1, v1] = Cell(MarkShape::Disc);
+				auto const [l, t, r1, b] = Cell(MarkShape::Disc);
 				for (int i = 0; i < 4; ++i)
-					out.push_back({ float(at.x + (i & 1 ? r : -r) / DiscShare), float(at.y + (i & 2 ? r : -r) / DiscShare), 0, 0, i & 1 ? u1 : u0, i & 2 ? v1 : v0, 0, uint8_t(MarkColor::Around), {} });
+					out.push_back({ float(at.x + (i & 1 ? r : -r) / DiscShare), float(at.y + (i & 2 ? r : -r) / DiscShare), 0, 0, i & 1 ? r1 : l, i & 2 ? b : t, 0, uint8_t(MarkColor::Around), {} });
 			}
 			if (!std::isnan(heading)) AddMark(out, MarkShape::Arrow, at, 42 * dpi, MarkColor::Here, 0, heading - camera.bearing);
 			AddMark(out, MarkShape::Disc, at, 16 * dpi / DiscShare, MarkColor::Here);
 		}
-		auto const [u0, v0, u1, v1] = Cell(MarkShape::Bar);
-		float const u = (u0 + u1) / 2;
-		for (size_t i = 1; i < line.size(); ++i)
-		{
-			Point const a = plane(line[i - 1]), b = plane(line[i]);
-			// Across the line as the screen shows it, leaving out what the perspective adds.
-			double const c = std::cos(camera.bearing), s = std::sin(camera.bearing), dx = b.x - a.x, dy = b.y - a.y;
-			double const x = dx * c + dy * s, y = (-dx * s + dy * c) * std::cos(camera.pitch), l = std::hypot(x, y), half = 3.2 * 1.5 * dpi;
-			if (l < 1e-6) continue;
-			for (int k = 0; k < 4; ++k)
-			{
-				Point const& at = k & 1 ? b : a;
-				double const side = k & 2 ? half : -half;
-				out.push_back({ float(at.x), float(at.y), float(-y / l * side), float(x / l * side), u, k & 2 ? v1 : v0, 0, uint8_t(MarkColor::Accent), {} });
-			}
-		}
+		for (size_t i = 1; i < line.size(); ++i) stroke(plane(line[i - 1]), plane(line[i]), 3.2 * 1.5 * dpi, MarkColor::Accent);
 		for (auto const& p : line) AddMark(out, MarkShape::Disc, plane(p), 9 * dpi / DiscShare, MarkColor::Accent);
 		if (pin) AddMark(out, MarkShape::Pin, plane(*pin), 48 * dpi, MarkColor::Accent, -(PinTip - 32) / MarkCell * 48 * dpi);
 	}

@@ -36,6 +36,7 @@ namespace carto
 		void SetPin(std::optional<Point> at);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
+		void SetRoute(std::vector<Point> route) { Post([this, route = std::move(route)]() mutable { m_marks.route = std::move(route); m_dirty = true; }); }
 		void SetHere(std::optional<Point> at, double accuracy);
 		void SetHeading(double radians);
 		void Follow(bool follow);
