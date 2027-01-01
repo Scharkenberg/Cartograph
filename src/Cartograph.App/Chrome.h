@@ -38,6 +38,7 @@ struct Chrome
 	void Search(std::wstring const& text); // opens the search
 	bool PickFirst(); // of what was found
 	void ChooseArea(); // to download
+	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from); // to the chosen place; from nowhere: from the user
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
@@ -50,7 +51,7 @@ private:
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
 
-	enum class Bar { Home, Search, Spot, Measure, Area };
+	enum class Bar { Home, Search, Spot, Measure, Area, Route };
 	void ShowBar(Bar bar);
 	void EndSearch();
 	winrt::fire_and_forget FindNames(std::wstring text);
@@ -59,6 +60,12 @@ private:
 	winrt::fire_and_forget FindDetails(winrt::Cartograph::Maps::Spot spot);
 	void Measure(double latitude, double longitude);
 	void ShowMeasured();
+
+	void EndRoute();
+	void FindWhere(bool start); // searches for an end of the route
+	winrt::fire_and_forget FindRoute();
+	void ListSteps();
+	void Show(double south, double west, double north, double east); // in the part of the map that is free
 
 	struct Area { double south, west, north, east; };
 	Area Framed() const; // what the frame on the map holds
@@ -100,6 +107,11 @@ private:
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
+	std::optional<winrt::Cartograph::Maps::Spot> m_from; // of the route; none: the user's place. The spot is its end.
+	winrt::Cartograph::Maps::Route m_route{ nullptr };
+	winrt::Cartograph::Maps::RouteMode m_mode{};
+	int m_routes{}; // searches so far
+	enum class Pick { Nothing, From, To } m_pick{}; // what the search is for
 	std::vector<double> m_line; // latitude, longitude, latitude...
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;

@@ -277,7 +277,7 @@ struct App : ApplicationT<App>
 
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
-	// and "pick" takes the first that was found.
+	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -310,6 +310,8 @@ struct App : ApplicationT<App>
 			co_await resume_after(std::chrono::seconds(1));
 			co_await resume_foreground(dispatcher);
 			if (Has(L"pick")) chrome->PickFirst();
+			if (auto const from = arguments.find(L"from="); from != arguments.npos && swscanf_s(arguments.c_str() + from, L"from=%lf,%lf", &latitude, &longitude) == 2)
+				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude });
 		}
 	}
 
