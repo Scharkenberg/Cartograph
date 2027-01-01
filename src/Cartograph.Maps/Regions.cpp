@@ -246,7 +246,7 @@ namespace carto
 		Open();
 		auto const source = to_string(id);
 		auto const data = co_await Get(id + L".guide");
-		auto const fresh = m_folder + L"\\" + id + L".new";
+		std::wstring const fresh{ m_folder + L"\\" + id + L".new" };
 		{
 			file_handle const file{ CreateFile2(fresh.c_str(), GENERIC_WRITE, 0, CREATE_ALWAYS, nullptr) };
 			DWORD done = 0;

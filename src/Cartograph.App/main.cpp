@@ -2,6 +2,7 @@
 // Launch arguments, for tests: "basic" draws as on the oldest phones, "light" and "dark" set the look, "log" puts the
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
 // "view=latitude,longitude,zoom,bearing,pitch" opens there, "offline=south,west,north,east" loads that region,
+// "region=dresden" installs that ready-made one,
 // "size=width,height", "settings", "area", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
@@ -262,6 +263,8 @@ struct App : ApplicationT<App>
 		double south, west, north, east;
 		if (auto const at = arguments.find(L"offline="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"offline=%lf,%lf,%lf,%lf", &south, &west, &north, &east) == 4)
 			map.DownloadRegionAsync(L"Test", south, west, north, east);
+		wchar_t id[32]{};
+		if (auto const at = arguments.find(L"region="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"region=%31ls", id, unsigned(std::size(id))) == 1) map.InstallRegionAsync(id);
 
 		chrome = std::make_unique<Chrome>(map, Has(L"log"));
 		chrome->showLog = [this] { ShowLog(0); };

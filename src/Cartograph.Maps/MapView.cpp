@@ -281,7 +281,7 @@ namespace winrt::Cartograph::Maps::implementation
 		auto const engine = m_engine;
 		co_await resume_background();
 		std::vector<Spot> found;
-		if (engine) for (auto const& f : engine->Search(to_string(text))) 
+		if (engine) for (auto const& f : engine->Search(to_string(text)))
 		{
 			found.push_back(ToSpot(f.at, f.name, f.kind));
 			found.back().Town = to_hstring(f.town);
