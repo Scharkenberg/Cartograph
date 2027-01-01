@@ -17,10 +17,6 @@ jobs:
           - { platform: ARM, for: phones }
           - { platform: Win32, for: emulators }
           - { platform: ARM64, for: arm64 }
-          # Experiments: can the minimum go below 14393? Own identity, so they install beside the default.
-          - { platform: ARM, for: phones-min10586, min: 10586 }
-          - { platform: ARM, for: phones-min10240, min: 10240 }
-          - { platform: Win32, for: emulators-min10586, min: 10586 }
     defaults: { run: { shell: pwsh, working-directory: probe } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,16 +27,10 @@ jobs:
           Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { "$($_.Name) arm-cl=$(Test-Path "$($_.FullName)\bin\Hostx64\arm\cl.exe") arm-store=$(Test-Path "$($_.FullName)\lib\arm\store")" }
           Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\um\arm\d3d11.lib") arm64=$(Test-Path "$($_.FullName)\um\arm64\d3d11.lib")" }
           Get-ChildItem "$vs\MSBuild\Microsoft\VC\v170\Application Type\Windows Store\10.0\Platforms" -Name
-      - name: Lower the minimum
-        if: matrix.min
-        run: |
-          $m = Get-Content Package.appxmanifest -Raw
-          $m = $m.Replace('Name="Cartograph.Probe"', 'Name="Cartograph.Probe${{ matrix.min }}"').Replace('Cartograph probe', 'Probe ${{ matrix.min }}').Replace('5b1f3a52-6a0e-4f0e-9a51-0f6b7f0f7d11', [guid]::NewGuid()).Replace('10.0.14393.0', '10.0.${{ matrix.min }}.0')
-          Set-Content Package.appxmanifest $m
       - name: Build
         run: |
           nuget restore packages.config -PackagesDirectory packages
-          & "$env:VS\MSBuild\Current\Bin\MSBuild.exe" CartographProbe.vcxproj /p:Configuration=Release /p:Platform=${{ matrix.platform }} /p:WindowsTargetPlatformMinVersion=10.0.${{ matrix.min || 14393 }}.0 /v:m /nologo
+          & "$env:VS\MSBuild\Current\Bin\MSBuild.exe" CartographProbe.vcxproj /p:Configuration=Release /p:Platform=${{ matrix.platform }} /v:m /nologo
           if ($LASTEXITCODE) { exit 1 }
       - name: Sign with a throwaway certificate
         run: |
