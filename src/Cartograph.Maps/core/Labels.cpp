@@ -41,7 +41,7 @@ namespace carto
 		struct Candidate { Name const* name; TileId tile; double importance; };
 	}
 
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight)
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight, uint32_t layers, Numbers const& numbers)
 	{
 		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {} };
 		double const scale = camera.Scale(), dpi = camera.dpi;
@@ -85,7 +85,7 @@ namespace carto
 				Point const origin{ tile.id.x * side - camera.center.x * scale, tile.id.y * side - camera.center.y * scale };
 				for (auto const& p : tile.mesh->pois)
 				{
-					if (p.rank > most || (highlighted && p.category != highlight)) continue;
+					if (p.rank > most || (highlighted ? p.category != highlight : !(layers & LayerOf(p.category)))) continue;
 					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }, at = camera.ToScreen(world(anchor));
 					if (onScreen(at)) dots.push_back({ tile.mesh.get(), &p, anchor, at });
 				}
@@ -122,7 +122,7 @@ namespace carto
 				}
 				if (!named && !highlighted) continue;
 				taken.Take(spot);
-				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, poi->category == Category::Other ? MarkColor::Muted : MarkColor(int(MarkColor::Food) + int(poi->category) - int(Category::Food)));
+				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, CanHighlight(poi->category) ? MarkColor(int(MarkColor::Food) + int(poi->category) - int(Category::Food)) : MarkColor::Muted);
 				out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 				++placedDots;
 			}
@@ -233,6 +233,44 @@ namespace carto
 			}
 		}
 		placePois(false);
+
+		auto const& style = GetTextStyle(Text::Number);
+		if (!(layers & Layers::HouseNumbers) || camera.zoom < style.minZoom) return out;
+		struct House { std::string_view text; Point anchor, at; };
+		std::vector<House> houses;
+		auto const add = [&](std::string_view text, Point anchor) {
+			Point const at = camera.ToScreen(world(anchor));
+			if (onScreen(at)) houses.push_back({ text, anchor, at });
+		};
+		for (auto const& tile : tiles)
+		{
+			double const side = scale / std::exp2(tile.id.z);
+			Point const origin{ tile.id.x * side - camera.center.x * scale, tile.id.y * side - camera.center.y * scale };
+			for (auto const& n : tile.mesh->numbers) add(tile.mesh->TextOf(n), { origin.x + n.x * side / TileExtent, origin.y + n.y * side / TileExtent });
+		}
+		for (auto const& [text, at] : numbers) add(text, { (at.x - camera.center.x) * scale, (at.y - camera.center.y) * scale });
+		// From the middle outwards, so that it is the edge that goes without when there are too many.
+		auto const away = [&](House const& h) { return std::hypot(h.anchor.x, h.anchor.y); };
+		std::sort(houses.begin(), houses.end(), [&](House const& a, House const& b) { return std::pair{ away(a), a.text } < std::pair{ away(b), b.text }; });
+		double const size = PixelSize(style, dpi);
+		size_t count = 0;
+		for (auto const& h : houses)
+		{
+			if (count >= 300) break;
+			auto& same = placed[h.text]; // a house and the shops in it all carry its number
+			if (std::any_of(same.begin(), same.end(), [&](Point o) { return std::hypot(o.x - h.at.x, o.y - h.at.y) < 40 * dpi; })) continue;
+			Shape const& shape = shaper.Get(std::string(h.text), style.strong, false);
+			double const hw = shape.width * size / 2 + 2 * dpi, hh = shape.height * size / 2;
+			Box const box{ h.at.x - hw, h.at.y - hh, h.at.x + hw, h.at.y + hh };
+			if (shape.glyphs.empty() || !taken.Free(box)) continue;
+			taken.Take(box);
+			same.push_back(h.at);
+			for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
+				out.vertices.push_back({ float(h.anchor.x), float(h.anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + ToRow(h.at.y + g.base * size)),
+					i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, 1, {} });
+			++count;
+		}
+		out.names += count;
 		return out;
 	}
 }

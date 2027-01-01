@@ -321,11 +321,18 @@ namespace carto
 			return it != m_tiles.end() && it->second.ready;
 		}, [this](TileId t) { return m_regions->Depth(t); });
 		std::vector<std::pair<TileId, GpuTile const*>> tiles;
+		uint32_t origin = 0;
 		for (auto const t : cover.shown)
 		{
 			auto& entry = m_tiles[t.Key()];
 			entry.used = m_frame;
 			tiles.emplace_back(t, &entry.tile);
+			origin |= entry.origin;
+		}
+		if (origin && origin != m_origin)
+		{
+			m_origin = origin;
+			if (originChanged) originChanged(origin);
 		}
 		AskForTiles(cover.wanted);
 		DropOldTiles();
@@ -342,7 +349,7 @@ namespace carto
 		if (first) Log(L"frame %llu: drawing %zu tiles", static_cast<unsigned long long>(m_frame), tiles.size());
 		m_markVertices.clear();
 		m_marks.Build(m_camera, m_markVertices);
-		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices);
+		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, m_settings.layers);
 		double const work = Seconds(Clock::now() - start) * 1000;
 
 		if (start - m_powerChecked > 2s)
@@ -427,7 +434,7 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, whole](auto&&) {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, nearby = m_nearby, whole](auto&&) {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
@@ -439,7 +446,23 @@ namespace carto
 				where = places->Find(camera, tiles);
 				if (pin) address = places->AddressOf(*pin, tiles);
 				glyphs->MakeRoom();
-				set = PlaceLabels(camera, tiles, *glyphs, highlight);
+				// Tiles have house numbers only at their highest zoom, and not all sources do. Regions know them too.
+				bool const more = (layers & Layers::HouseNumbers) && camera.zoom >= GetTextStyle(Text::Number).minZoom && std::all_of(tiles.begin(), tiles.end(), [](NamedTile const& t) { return t.mesh->numbers.empty(); });
+				if (more)
+				{
+					double const reach = std::hypot(camera.width, camera.height) / 2 / camera.Scale();
+					Point const c = camera.center;
+					uint32_t const changes = regions->GuideChanges();
+					if (changes != nearby->changes || c.x - reach < nearby->from.x || c.y - reach < nearby->from.y || c.x + reach > nearby->to.x || c.y + reach > nearby->to.y)
+					{
+						nearby->changes = changes;
+						nearby->from = { c.x - reach * 2, c.y - reach * 2 };
+						nearby->to = { c.x + reach * 2, c.y + reach * 2 };
+						nearby->numbers = regions->Numbers(nearby->from, nearby->to);
+					}
+				}
+				static Numbers const none;
+				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none);
 				changed = glyphs->TakeChanged();
 				if (whole) changed = { 0, Glyphs::AtlasSize };
 				auto const at = glyphs->Pixels().begin();
@@ -488,7 +511,8 @@ namespace carto
 
 	void Engine::Load(TileId id)
 	{
-		Source::Done done = [self = shared_from_this(), id, generation = m_generation](Source::Result result, std::span<uint8_t const> data) {
+		auto const origin = std::make_shared<uint32_t>(); // set when a region has the tile
+		Source::Done done = [self = shared_from_this(), id, origin, generation = m_generation](Source::Result result, std::span<uint8_t const> data) {
 			auto mesh = std::make_shared<TileMesh>();
 			if (result == Source::Result::Ready)
 			{
@@ -496,7 +520,7 @@ namespace carto
 				try
 				{
 					*mesh = BuildTile(data);
-					Log(L"tile %d/%d/%d: %zu vertices, %zu names, %zu places, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), mesh->pois.size(), Seconds(Clock::now() - begin) * 1000);
+					Log(L"tile %d/%d/%d: %zu vertices, %zu names, %zu places, %zu house numbers, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), mesh->pois.size(), mesh->numbers.size(), Seconds(Clock::now() - begin) * 1000);
 					self->m_store->Add(id, *mesh);
 				}
 				catch (std::exception const& e)
@@ -505,27 +529,32 @@ namespace carto
 					result = Source::Result::None;
 				}
 			}
-			self->Post([self = self.get(), id, generation, result, mesh] {
+			self->Post([self = self.get(), id, generation, result, mesh, origin] {
 				std::optional<GpuTile> tile;
 				if (self->m_renderer && generation == self->m_generation && (result == Source::Result::Ready || result == Source::Result::None))
 					tile = self->m_renderer->Upload(std::move(*mesh));
-				self->Arrived(generation, id, result, std::move(tile));
+				self->Arrived(generation, id, result, std::move(tile), *origin);
 			});
 		};
-		if (m_regions->Has(id)) LoadStored(id, std::move(done));
+		if (m_regions->Has(id)) LoadStored(id, origin, std::move(done));
 		else Source::Fetch(m_source, id, std::move(done));
 	}
 
-	fire_and_forget Engine::LoadStored(TileId id, Source::Done done)
+	fire_and_forget Engine::LoadStored(TileId id, std::shared_ptr<uint32_t> origin, Source::Done done)
 	{
 		auto const regions = m_regions;
 		auto const source = m_source;
 		co_await resume_background();
-		if (auto const data = regions->Read(id)) done(data->empty() ? Source::Result::None : Source::Result::Ready, *data);
+		bool carto = false;
+		if (auto const data = regions->Read(id, carto))
+		{
+			*origin = carto ? Origin::OfflineCarto : Origin::OfflineFree;
+			done(data->empty() ? Source::Result::None : Source::Result::Ready, *data);
+		}
 		else Source::Fetch(source, id, std::move(done));
 	}
 
-	void Engine::Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile)
+	void Engine::Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile, uint32_t origin)
 	{
 		if (generation != m_generation) return;
 		--m_loading;
@@ -542,6 +571,7 @@ namespace carto
 		{
 			entry.tile = std::move(*tile);
 			entry.ready = true;
+			entry.origin = origin ? origin : m_source->IsCarto() ? uint32_t(Origin::OnlineCarto) : uint32_t(Origin::OnlineFree);
 			entry.used = m_frame;
 			m_bytes += entry.tile.bytes;
 			m_namesStale = true;

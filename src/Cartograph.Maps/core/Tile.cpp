@@ -167,7 +167,7 @@ namespace carto
 				size_t n = 0;
 				for (auto const& r : rings) n += r.size();
 				if (n < 3 || n > 65535) return;
-				Part& part = parts[0];
+				Part& part = parts[size_t(fill == Fill::Building ? Line::Buildings : Line::None)];
 				uint32_t const base = Begin(part, n);
 				for (auto const& r : rings) for (auto const& p : r)
 					part.vertices.push_back({ int16_t(p[0]), int16_t(p[1]), uint8_t(fill), 0, 0, 0 });
@@ -339,7 +339,7 @@ namespace carto
 				else if (r.field == 5 && r.wire == 0) extent = int(std::clamp<uint64_t>(r.Varint(), 1, 65536));
 				else r.Skip();
 			}
-			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place", "poi",
+			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place", "poi", "housenumber",
 				"buildings", "boundaries", "roads", "places", "pois" }; // these five are the Protomaps schema's
 			if (std::find(std::begin(used), std::end(used), layerName) == std::end(used)) return;
 
@@ -350,7 +350,7 @@ namespace carto
 				Attributes a;
 				Protomaps p;
 				std::string_view layer = layerName;
-				std::string_view name;
+				std::string_view name, number;
 				int rank = 50;
 				uint64_t type = 0;
 				std::span<uint8_t const> geometry;
@@ -372,6 +372,7 @@ namespace carto
 							else if (key == "intermittent") a.intermittent = value.number != 0;
 							else if (key == "rank") rank = int(std::clamp<int64_t>(value.number, 0, 99));
 							else if (key == "name") name = value.text;
+							else if (key == "housenumber" || key == "addr_housenumber") number = value.text;
 							else if (key == "kind") p.kind = value.text;
 							else if (key == "kind_detail") p.detail = value.text;
 							else if (key == "cuisine") p.cuisine = value.text;
@@ -387,10 +388,21 @@ namespace carto
 
 				if (!p.kind.empty()) FromProtomaps(p, type, layer, a, rank);
 
+				if (layer == "housenumber")
+				{
+					if (type != 1 || number.empty() || number.size() > 12) continue; // longer ones are lists
+					ReadGeometry(geometry, extent, parts, true);
+					if (parts.empty()) continue;
+					auto const [x, y] = parts[0][0];
+					if (x < 0 || x >= TileExtent || y < 0 || y >= TileExtent) continue; // a neighbor's
+					out.mesh.numbers.push_back({ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), uint8_t(number.size()) });
+					out.mesh.poiText.append(number);
+					continue;
+				}
 				if (layer == "poi")
 				{
 					auto const category = CategoryFor(a);
-					if (type != 1 || a.cls == "entrance" || (name.empty() && category == Category::Other)) continue;
+					if (type != 1 || a.cls == "entrance" || (name.empty() && !CanHighlight(category))) continue;
 					ReadGeometry(geometry, extent, parts, true);
 					if (parts.empty()) continue;
 					auto const [x, y] = parts[0][0];

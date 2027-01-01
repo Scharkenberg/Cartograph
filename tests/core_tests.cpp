@@ -180,9 +180,9 @@ Picture Draw(Camera const& cam, std::vector<NamedTile> const& tiles, bool dark, 
 					{
 						v = &t.mesh->vertices[b.baseVertex + t.mesh->indices[b.firstIndex + i + k]];
 						auto const un = [](uint8_t q) { return (q - 128) / 63.0; };
-						c[k] = line == Line::None ? corner(m, v->x, v->y, 0, 0) : corner(m, v->x + un(v->a) * half, v->y + un(v->b) * half, un(v->c), un(v->d));
+						c[k] = line <= Line::Buildings ? corner(m, v->x, v->y, 0, 0) : corner(m, v->x + un(v->a) * half, v->y + un(v->b) * half, un(v->c), un(v->d));
 					}
-					if (line == Line::None) { Color const f = theme.fills[v->a]; pic.Triangle(c[0], c[1], c[2], [&](auto const&, double, double) { return f; }); }
+					if (line <= Line::Buildings) { Color const f = theme.fills[v->a]; pic.Triangle(c[0], c[1], c[2], [&](auto const&, double, double) { return f; }); }
 					else pic.Triangle(c[0], c[1], c[2], [&](auto const& uv, double x, double y) {
 						auto const d = [&](double px, double py) { Point const p = uv(px, py); return std::hypot(p.x, p.y); };
 						double const at = d(x, y), step = std::abs(d(x + 1, y) - at) + std::abs(d(x, y + 1) - at);
@@ -195,6 +195,7 @@ Picture Draw(Camera const& cam, std::vector<NamedTile> const& tiles, bool dark, 
 		}
 	};
 	pass(Line::None, {}, 0);
+	pass(Line::Buildings, {}, 0);
 	LinePasses passes;
 	for (size_t i = 0, n = GetLinePasses(theme, cam.zoom, passes); i < n; ++i) pass(passes[i].line, passes[i].color, passes[i].width);
 
@@ -222,7 +223,7 @@ Picture Draw(Camera const& cam, std::vector<NamedTile> const& tiles, bool dark, 
 double FillArea(TileMesh const& m, Fill fill)
 {
 	double a = 0;
-	for (auto const& b : m.batches) if (b.line == Line::None) for (uint32_t i = 0; i < b.indexCount; i += 3)
+	for (auto const& b : m.batches) if (b.line <= Line::Buildings) for (uint32_t i = 0; i < b.indexCount; i += 3)
 	{
 		Vertex const* v[3];
 		for (int k = 0; k < 3; ++k) v[k] = &m.vertices[b.baseVertex + m.indices[b.firstIndex + i + k]];
@@ -317,6 +318,7 @@ int main(int argc, char** argv)
 		landuse.Add(3, { Rect(1000, 600, 1100, 700) }, { { "kind", "farmland" } });
 		building.Add(3, { Rect(2000, 0, 2100, 100) }, { { "kind", "building" } });
 		building.Add(3, { Rect(2000, 0, 2050, 50) }, { { "kind", "building_part" } });
+		building.Add(1, { { { 2050, 50 } } }, { { "kind", "address" }, { "addr_housenumber", "12a" } });
 		road.Add(2, { { { 0, 2000 }, { 4096, 2000 } } }, { { "kind", "major_road" }, { "kind_detail", "secondary_link" }, { "name", "Ring" } });
 		road.Add(2, { { { 0, 3000 }, { 4096, 3000 } } }, { { "kind", "ferry" }, { "name", "Ferry" } });
 		place.Add(1, { { { 2000, 2000 } } }, { { "kind", "locality" }, { "kind_detail", "town" }, { "name", "Smallville" } });
@@ -329,6 +331,7 @@ int main(int argc, char** argv)
 		CHECK(has(Line::Medium) && has(Line::Waterway) && !has(Line::Minor) && !has(Line::Major));
 		auto const named = [&](Text kind, std::string_view text) { return std::any_of(m.names.begin(), m.names.end(), [&](Name const& n) { return n.kind == kind && n.text == text; }); };
 		CHECK(m.names.size() == 3 && named(Text::Water, "Lake") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
+		CHECK(m.numbers.size() == 1 && m.TextOf(m.numbers[0]) == "12a" && m.numbers[0].x == 2050);
 		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
 	}
 
@@ -396,6 +399,11 @@ int main(int argc, char** argv)
 		c.zoom = 17; c.center = { (id.x + 1000 / 4096.0) / 16384.0, (id.y + 1000 / 4096.0) / 16384.0 };
 		LabelSet const set = PlaceLabels(c, one, shaper);
 		CHECK(count(set, "cafe") == 1);
+		CHECK(count(PlaceLabels(c, one, shaper, Category::Other, Layers::Usual), "cafe") == 0);
+		Numbers const houses{ { "7", c.center }, { "7", c.center }, { "9", { c.center.x + 60 / c.Scale(), c.center.y } } };
+		CHECK(PlaceLabels(c, {}, shaper, Category::Other, Layers::Usual, houses).names == 2 && PlaceLabels(c, {}, shaper, Category::Other, Layers::Paths, houses).names == 0);
+		LinePasses passes;
+		for (size_t i = 0, n = GetLinePasses(GetTheme(true), 17, passes, Layers::Food); i < n; ++i) CHECK(passes[i].line != Line::Path && passes[i].line != Line::BuildingEdge);
 		for (auto const& s : set.spots) if (s.kind == "cafe") CHECK(Meters(s.at, c.center) < 1);
 
 		// The marks stand where they should, and the distance fields are whole.

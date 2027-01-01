@@ -34,6 +34,9 @@ namespace carto
 
 	struct NamedTile { TileId id; std::shared_ptr<TileMesh const> mesh; };
 
-	// Every place of the highlighted category gets a dot, and comes before all names.
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight = Category::Other);
+	using Numbers = std::vector<std::pair<std::string, Point>>; // of houses
+
+	// Every place of the highlighted category gets a dot, and comes before all names. Else the layers say which places there are.
+	// House numbers come last; `numbers` are more than those of the tiles.
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight = Category::Other, uint32_t layers = Layers::All, Numbers const& numbers = {});
 }

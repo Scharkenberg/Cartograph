@@ -81,6 +81,33 @@ namespace Cartograph.Maps
 	// The places that the map can bring out with a dot for each.
 	enum Highlight { None, Food, Fuel, Stops, Toilets };
 
+	// What the map shows. Hidden things cost nothing. Filling stations and toilets are among the other places.
+	[flags]
+	enum MapLayers
+	{
+		None = 0x0,
+		Food = 0x1,
+		Shops = 0x2,
+		Stops = 0x4,
+		Sights = 0x8,
+		OtherPlaces = 0x10,
+		HouseNumbers = 0x20, // from zoom 17
+		Buildings = 0x40,
+		Paths = 0x80
+	};
+
+	// Where the tiles on the screen come from: a region on the device or the network, and whose they are. More than one while
+	// they are mixed.
+	[flags]
+	enum MapOrigin
+	{
+		None = 0x0,
+		OfflineCarto = 0x1,
+		OfflineOpenFreeMap = 0x2,
+		OnlineCarto = 0x4,
+		OnlineOpenFreeMap = 0x8
+	};
+
 	enum RegionState { Loading, Paused, Ready, Failed };
 
 	// A part of the map that is kept on the device. The area is in degrees.
@@ -132,7 +159,15 @@ namespace Cartograph.Maps
 		event Windows.Foundation.EventHandler<Spot> SpotTapped;
 		event Windows.Foundation.EventHandler<Spot> SpotHeld;
 
+		// Shown even when its layer is not, and then no other places are.
 		Highlight Highlighted;
+
+		// At first stops, sights, house numbers, buildings and paths.
+		MapLayers Layers;
+
+		// None until the first tile is there. The event comes on the thread of the control.
+		MapOrigin Origin{ get; };
+		event Windows.Foundation.EventHandler<Object> OriginChanged;
 
 		// One pin, and one line through places, given as latitude, longitude, latitude and so on. An empty line goes.
 		void ShowPin(Double latitude, Double longitude);
@@ -187,6 +222,8 @@ namespace Cartograph.Maps
 
 		// Keeps the names of the map's makers clear of what the app puts over the map.
 		Windows.UI.Xaml.Thickness CreditMargin;
+		// An app that hides them has to show them elsewhere.
+		Boolean IsCreditVisible;
 
 		// Frame times, memory and the graphics adapter, to read.
 		String Diagnostics{ get; };
