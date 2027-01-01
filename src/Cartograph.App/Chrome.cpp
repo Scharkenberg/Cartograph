@@ -885,7 +885,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 		row.Click([action](auto&&, auto&&) { action(); });
 		if (!s.HasAddresses || m_street) { list.Children().Append(row); return; }
 		ContentControl sign;
-		sign.Template(m_root.Resources().Lookup(box_value(L"KindHouse")).as<ControlTemplate>());
+		sign.Template(m_root.Resources().Lookup(box_value(L"AddNumber")).as<ControlTemplate>());
 		sign.IsTabStop(false);
 		Button number;
 		number.Style(StyleOf(m_root, L"Tool"));
