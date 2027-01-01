@@ -19,7 +19,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Chrome.cpp" />
     <ClCompile Include="CrashLog.cpp" />
+    <ClInclude Include="Chrome.h;ChromeXaml.h" />
     <ClInclude Include="CrashLog.h" />
     <Midl Include="App.idl" />
     <AppxManifest Include="Package.appxmanifest" />

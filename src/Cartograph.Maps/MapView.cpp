@@ -1,5 +1,6 @@
 #include "MapView.h"
 #include "Log.h"
+#include <atomic>
 #include <cstdarg>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Connectivity.h>
@@ -78,6 +79,14 @@ namespace winrt::Cartograph::Maps::implementation
 				if (auto const self = weak.get()) self->Credit(carto);
 			});
 		};
+		// At most one is on its way, so that a slow thread never falls behind. It reads the view only when it arrives.
+		m_engine->viewChanged = [weak = get_weak(), dispatcher = Dispatcher(), waiting = std::make_shared<std::atomic<bool>>()] {
+			if (waiting->exchange(true)) return;
+			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [weak, waiting] {
+				*waiting = false;
+				if (auto const self = weak.get()) self->m_viewChanged(*self, nullptr);
+			});
+		};
 		std::weak_ptr<carto::Engine> const engine = m_engine;
 		m_network = NetworkInformation::NetworkStatusChanged([engine](auto&&) { if (auto const e = engine.lock()) e->Retry(); });
 		m_suspending = Application::Current().Suspending([engine](auto&&, auto&&) { if (auto const e = engine.lock()) e->Trim(); });
@@ -122,14 +131,27 @@ namespace winrt::Cartograph::Maps::implementation
 		m_credit.Text(carto ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO" : L"OpenFreeMap \u00A9 OpenMapTiles, data from OpenStreetMap");
 	}
 
+	carto::Camera MapView::Target(double latitude, double longitude, double zoom, double bearing, double pitch)
+	{
+		carto::Camera target;
+		target.center = carto::FromLatLon(latitude, longitude);
+		target.zoom = zoom;
+		target.bearing = bearing * carto::Pi / 180;
+		target.pitch = pitch * carto::Pi / 180;
+		target.Clamp();
+		return target;
+	}
+
 	void MapView::SetView(double latitude, double longitude, double zoom, double bearing, double pitch)
 	{
-		m_camera.center = carto::FromLatLon(latitude, longitude);
-		m_camera.zoom = zoom;
-		m_camera.bearing = bearing * carto::Pi / 180;
-		m_camera.pitch = pitch * carto::Pi / 180;
-		m_camera.Clamp();
+		m_camera = Target(latitude, longitude, zoom, bearing, pitch);
 		if (m_engine) m_engine->SetView(m_camera.center, m_camera.zoom, m_camera.bearing, m_camera.pitch);
+	}
+
+	void MapView::MoveTo(double latitude, double longitude, double zoom, double bearing, double pitch)
+	{
+		m_camera = Target(latitude, longitude, zoom, bearing, pitch);
+		if (m_engine) m_engine->MoveTo(m_camera.center, m_camera.zoom, m_camera.bearing, m_camera.pitch);
 	}
 
 	double MapView::Latitude() const

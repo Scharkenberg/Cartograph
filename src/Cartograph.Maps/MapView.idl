@@ -12,11 +12,24 @@ namespace Cartograph.Maps
 
 		// Degrees; the bearing turns clockwise from north, the pitch goes from 0 to 60.
 		void SetView(Double latitude, Double longitude, Double zoom, Double bearing, Double pitch);
+		// The same, but moves there smoothly. A far place is cut to, so that nothing in between is loaded.
+		void MoveTo(Double latitude, Double longitude, Double zoom, Double bearing, Double pitch);
 		Double Latitude{ get; };
 		Double Longitude{ get; };
 		Double Zoom{ get; };
 		Double Bearing{ get; };
 		Double Pitch{ get; };
+
+		// On the thread of the control: with every frame while the map turns or tilts, else a few times a second while it
+		// moves, and once more when it rests.
+		event Windows.Foundation.EventHandler<Object> ViewChanged;
+
+		// The place in the middle and the town around it, guessed from the names nearby; empty when there is none.
+		String Place{ get; };
+		String Region{ get; };
+
+		// Keeps the names of the map's makers clear of what the app puts over the map.
+		Windows.UI.Xaml.Thickness CreditMargin;
 
 		// Frame times, memory and the graphics adapter, to read.
 		String Diagnostics{ get; };

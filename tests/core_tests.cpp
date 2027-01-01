@@ -2,6 +2,7 @@
 // same arithmetic as the shaders. With a path as argument the pictures are written there.
 #include "../src/Cartograph.Maps/core/Cover.h"
 #include "../src/Cartograph.Maps/core/Labels.h"
+#include "../src/Cartograph.Maps/core/Places.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -306,6 +307,24 @@ int main(int argc, char** argv)
 			CHECK(dx > -0.62 * std::hypot(dx, dy));
 		}
 		if (!out.empty() && (i == 0 || i == 1 || i == 14)) Draw(cam, tiles, i != 1, set).Save(out + "/view" + std::to_string(i) + ".ppm");
+	}
+
+	// The place in the middle: the nearest quarter with its town, also when the town's own tile is out of sight.
+	{
+		auto const named = [](std::vector<Name> names) { auto m = std::make_shared<TileMesh>(); m->names = std::move(names); return m; };
+		NamedTile const near{ id, named({ { Text::Suburb, 1, "Altstadt", { { 1000, 1000 } } }, { Text::Quarter, 1, "Neumarkt", { { 2100, 2000 } } }, { Text::Road, 1, "Ring", { { 2048, 2048 } } } }) };
+		NamedTile const town{ { 14, id.x + 2, id.y }, named({ { Text::City, 1, "Dresden", { { 0, 0 } } } }) };
+		Places places;
+		Camera c;
+		c.zoom = 15;
+		c.center = { (id.x + 0.5) / 16384.0, (id.y + 0.5) / 16384.0 };
+		CHECK((places.Find(c, { near }) == Whereabouts{ "Neumarkt", "" }));
+		CHECK((places.Find(c, { near, town }) == Whereabouts{ "Neumarkt", "Dresden" }));
+		CHECK((places.Find(c, { near }) == Whereabouts{ "Neumarkt", "Dresden" }));
+		c.zoom = 10;
+		CHECK((places.Find(c, {}) == Whereabouts{ "Dresden", "" }));
+		c.center.x += 0.1;
+		CHECK((places.Find(c, {}) == Whereabouts{}));
 	}
 
 	// Real tiles, when given.

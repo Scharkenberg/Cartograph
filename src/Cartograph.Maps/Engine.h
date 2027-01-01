@@ -3,6 +3,7 @@
 #include "Glyphs.h"
 #include "Renderer.h"
 #include "Source.h"
+#include "core/Places.h"
 #include <chrono>
 #include <deque>
 #include <mutex>
@@ -25,14 +26,17 @@ namespace carto
 		void Stop() { Post([this] { m_stop = true; }); }
 		void Resize(double width, double height, float scaleX, float scaleY);
 		std::function<void(bool carto)> sourceChanged; // called on the map's thread
+		std::function<void()> viewChanged;            // the same
 
 		void SetKey(winrt::hstring key);
 		void SetDark(bool dark) { Post([this, dark] { m_settings.dark = dark; m_dirty = true; }); }
 		void SetView(Point center, double zoom, double bearing, double pitch);
+		void MoveTo(Point center, double zoom, double bearing, double pitch); // smoothly
 		void Retry(); // the network is back
 		void Trim() { Post([this] { if (m_renderer) m_renderer->Trim(); }); }
 
 		Camera View() const { std::lock_guard const lock(m_sharedLock); return m_shared.camera; }
+		std::pair<winrt::hstring, winrt::hstring> Place() const { std::lock_guard const lock(m_sharedLock); return { m_shared.place, m_shared.region }; }
 		std::wstring Diagnostics() const;
 
 	private:
@@ -41,7 +45,8 @@ namespace carto
 
 		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; uint64_t used{}; };
 		struct Finger { Point at; };
-		struct Motion { bool on{}; double t{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}; Point world, screen; };
+		// Zooms around a point that stays in its place on the screen, or travels to another center.
+		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; };
 
 		void Post(std::function<void()> work);
 		void Run();
@@ -49,6 +54,7 @@ namespace carto
 		void MakeRenderer();
 		void Frame(double seconds);
 		void Advance(double seconds);
+		void TellView(bool rests);
 		bool Moving() const { return m_motion.on || std::hypot(m_speed.x, m_speed.y) > 0; }
 
 		void AskForTiles(std::vector<TileId> const& wanted);
@@ -84,6 +90,7 @@ namespace carto
 		size_t m_bytes{};
 
 		std::shared_ptr<Glyphs> m_glyphs;
+		std::shared_ptr<Places> m_places = std::make_shared<Places>(); // for the thread that places names
 		bool m_placing{}, m_namesStale{ true }, m_newAtlas{ true };
 		Clock::time_point m_placedAt{};
 
@@ -96,10 +103,13 @@ namespace carto
 		Point m_pressedPoint, m_tappedPoint;
 		bool m_wasTap{};
 		Motion m_motion;
+		Camera m_told;              // the view that the app knows
+		bool m_untold{ true };      // it has not been told yet that the map rests
+		Clock::time_point m_toldAt{};
 		Clock::time_point m_powerChecked{};
 		bool m_saving{};
 
-		struct Shared { Camera camera; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; };
+		struct Shared { Camera camera; winrt::hstring place, region; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; };
 		mutable std::mutex m_sharedLock;
 		Shared m_shared;
 		size_t m_nameCount{};

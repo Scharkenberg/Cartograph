@@ -88,6 +88,7 @@ namespace carto
 						Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, turned %.0f, tilted %.0f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_camera.bearing * 180 / Pi, m_camera.pitch * 180 / Pi, m_tiles.size(), m_bytes >> 10);
 					}
 					resting = true;
+					TellView(true);
 					dispatcher.ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
 					continue;
 				}
@@ -177,6 +178,28 @@ namespace carto
 		});
 	}
 
+	void Engine::MoveTo(Point center, double zoom, double bearing, double pitch)
+	{
+		Post([=, this] {
+			if (!m_fingers.empty()) return;
+			m_speed = {};
+			Motion m{ .on = true, .travels = true, .length = 0.4, .zoom0 = m_camera.zoom, .zoom1 = zoom, .bearing0 = m_camera.bearing, .bearing1 = bearing,
+				.pitch0 = m_camera.pitch, .pitch1 = pitch, .from = m_camera.center, .to = center };
+			double const away = std::hypot(center.x - m.from.x, center.y - m.from.y) * TileDips * m_camera.dpi * std::exp2(std::min(zoom, m.zoom0));
+			if (away > 2 * std::max(m_camera.width, m_camera.height) || std::abs(zoom - m.zoom0) > 4)
+			{
+				// Too far: starts right above the target.
+				m.from = center;
+				m.zoom0 = std::max(Camera::MinZoom, zoom - 0.5);
+				m.bearing0 = bearing;
+				m.pitch0 = pitch;
+			}
+			m.bearing1 = m.bearing0 + std::remainder(m.bearing1 - m.bearing0, 2 * Pi); // the short way
+			m_motion = m;
+			m_dirty = true;
+		});
+	}
+
 	void Engine::Retry()
 	{
 		Post([this] {
@@ -240,8 +263,12 @@ namespace carto
 		m_work += work;
 		m_worst = std::max(m_worst, work);
 		++m_counted;
+		{
+			std::lock_guard const lock(m_sharedLock);
+			m_shared.camera = m_camera;
+		}
+		TellView(false);
 		std::lock_guard const lock(m_sharedLock);
-		m_shared.camera = m_camera;
 		m_shared.workMs = m_work / m_counted;
 		m_shared.worstMs = m_worst;
 		if (m_busy > 0.2) m_shared.fps = (m_counted - 1) / m_busy;
@@ -252,16 +279,32 @@ namespace carto
 		m_shared.frames = m_frame;
 	}
 
+	// Tells the app about a new view: at once when it turned or tilted, else now and then, and at last when it rests.
+	void Engine::TellView(bool rests)
+	{
+		auto const now = Clock::now();
+		bool const turned = m_camera.bearing != m_told.bearing || m_camera.pitch != m_told.pitch;
+		bool const moved = turned || m_camera.zoom != m_told.zoom || m_camera.center.x != m_told.center.x || m_camera.center.y != m_told.center.y;
+		m_untold = m_untold || moved;
+		if (!(rests ? m_untold : turned || (moved && now - m_toldAt > 200ms))) return;
+		if (rests) m_untold = false;
+		m_told = m_camera;
+		m_toldAt = now;
+		if (viewChanged) viewChanged();
+	}
+
 	void Engine::Advance(double seconds)
 	{
 		if (m_motion.on)
 		{
-			m_motion.t = std::min(1.0, m_motion.t + seconds / 0.3);
+			m_motion.t = std::min(1.0, m_motion.t + seconds / m_motion.length);
 			double const k = 1 - std::pow(1 - m_motion.t, 3);
 			m_camera.zoom = m_motion.zoom0 + (m_motion.zoom1 - m_motion.zoom0) * k;
 			m_camera.bearing = m_motion.bearing0 + (m_motion.bearing1 - m_motion.bearing0) * k;
+			m_camera.pitch = m_motion.pitch0 + (m_motion.pitch1 - m_motion.pitch0) * k;
+			if (m_motion.travels) m_camera.center = { m_motion.from.x + (m_motion.to.x - m_motion.from.x) * k, m_motion.from.y + (m_motion.to.y - m_motion.from.y) * k };
 			m_camera.Clamp();
-			m_camera.Hold(m_motion.world, m_motion.screen);
+			if (!m_motion.travels) m_camera.Hold(m_motion.world, m_motion.screen);
 			m_namesStale = true;
 			if (m_motion.t >= 1) m_motion.on = false;
 			m_dirty = true;
@@ -283,13 +326,15 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, camera = m_camera, tiles = std::move(tiles), whole](auto&&) {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, tiles = std::move(tiles), whole](auto&&) {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
 			std::pair<int, int> changed{};
+			Whereabouts where;
 			try
 			{
+				where = places->Find(camera, tiles);
 				glyphs->MakeRoom();
 				set = PlaceLabels(camera, tiles, *glyphs);
 				changed = glyphs->TakeChanged();
@@ -299,9 +344,15 @@ namespace carto
 			}
 			catch (...) { Log(L"names: %ls", to_message().c_str()); } // a map without names is better than none
 			Log(L"names: %zu placed in %.0f ms", set.names, Seconds(Clock::now() - begin) * 1000);
-			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed]() mutable {
+			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed, place = to_hstring(where.place), region = to_hstring(where.region)]() mutable {
 				self->m_placing = false;
 				self->m_dirty = true;
+				{
+					std::lock_guard const lock(self->m_sharedLock);
+					self->m_untold = self->m_untold || place != self->m_shared.place || region != self->m_shared.region;
+					self->m_shared.place = std::move(place);
+					self->m_shared.region = std::move(region);
+				}
 				if (!self->m_renderer) return;
 				if (!rows.empty()) self->m_renderer->SetAtlas(rows, changed.first, changed.second);
 				self->m_nameCount = set.names;
@@ -543,7 +594,8 @@ namespace carto
 	void Engine::ZoomTo(double zoom, double bearing, Point screen)
 	{
 		m_speed = {};
-		m_motion = { true, 0, m_camera.zoom, std::clamp(zoom, Camera::MinZoom, Camera::MaxZoom), m_camera.bearing, bearing, m_camera.ToWorld(screen), screen };
+		m_motion = { .on = true, .length = 0.3, .zoom0 = m_camera.zoom, .zoom1 = std::clamp(zoom, Camera::MinZoom, Camera::MaxZoom), .bearing0 = m_camera.bearing, .bearing1 = bearing,
+			.pitch0 = m_camera.pitch, .pitch1 = m_camera.pitch, .world = m_camera.ToWorld(screen), .screen = screen };
 		m_dirty = true;
 	}
 

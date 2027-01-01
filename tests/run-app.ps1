@@ -76,14 +76,27 @@ public static class Touch {
   }
 }
 '@
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Frame {
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, R_, B; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out R r);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int w, int h, uint flags);
+  // Puts the app's window into the corner of the screen and says where its edges are.
+  public static R Place() { var w = FindWindow("ApplicationFrameWindow", "Cartograph"); SetWindowPos(w, IntPtr.Zero, 0, 0, 0, 0, 5); System.Threading.Thread.Sleep(500); R r; GetWindowRect(w, out r); return r; }
+}
+'@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
 if ($NoMouse) { 'The mouse is not tested here.' }
 foreach ($case in @(
-	@{ name = 'flat'; args = 'map log view=51.0504,13.7373,14.3,0,0' },
+	@{ name = 'flat'; args = 'map log dark open view=51.0504,13.7373,14.3,0,0'; rests = $true },
 	@{ name = 'basic'; args = 'map log basic view=51.0504,13.7373,15.6,35,50' },
 	@{ name = 'light'; args = 'map log light basic view=51.0504,13.7373,13.2,0,0'; moves = $true },
 	@{ name = 'touch'; args = 'map log view=51.0504,13.7373,13,0,0'; touches = $true },
+	@{ name = 'phone'; args = 'map log dark size=360,640 view=51.0504,13.7373,15.2,30,45'; drags = $true },
+	@{ name = 'small phone'; args = 'map log light size=320,533 view=51.0504,13.7373,13.5,0,0' },
 	@{ name = 'crash'; args = 'map crash'; crashes = $true },
 	@{ name = 'report'; args = ''; reports = $true })) {
 	$id = 0
@@ -108,6 +121,21 @@ foreach ($case in @(
 		[Touch]::Down(0, 500, 300); foreach ($i in 1..20) { [Touch]::Move(0, 500 + $i * 5, 300 + $i * 5) }; Start-Sleep -Milliseconds 90; [Touch]::Up(0)
 		Start-Sleep 3
 	}
+	if ($case.rests) {
+		# A map that nobody touches must draw nothing.
+		$frames = { [regex]::Matches((Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8), 'rest: ').Count }
+		$before = & $frames; Start-Sleep 4; $after = & $frames
+		"rests: $before before, $after after"
+		if ($before -ne $after) { $failed = $true }
+	}
+	if ($case.drags -and -not $NoMouse) {
+		# A finger pulls the sheet up by its head.
+		$r = [Frame]::Place(); $x = [int](($r.L + $r.R_) / 2); $y = $r.B - 45
+		"window: $($r.L) $($r.T) $($r.R_) $($r.B)"
+		[Touch]::Start()
+		[Touch]::Down(0, $x, $y); foreach ($i in 1..25) { [Touch]::Move(0, $x, $y - $i * 12) }; [Touch]::Up(0)
+		Start-Sleep 2
+	}
 	if ($case.moves -and -not $NoMouse) {
 		# Drags the map with a flick, then zooms in with the wheel: 4 notches are two zoom levels.
 		[Windows.Forms.Cursor]::Position = '500,420'
@@ -124,6 +152,7 @@ foreach ($case in @(
 	$text = if ($log) { Get-Content $log.FullName -Raw -Encoding UTF8 } else { '' }
 	$text
 	if ($case.moves -and -not $NoMouse -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
+	if ($case.drags -and -not $NoMouse -and $text -notmatch 'the sheet opens') { 'The sheet did not open.'; $failed = $true }
 	if ($case.touches -and -not $NoMouse) {
 		$rests = [regex]::Matches($text, 'rest: .* zoom ([\d.]+), turned (-?\d+), tilted (\d+)')
 		$zoomed = $rests | Where-Object { [double] $_.Groups[1].Value -gt 14 -and [int] $_.Groups[2].Value -eq 0 }
