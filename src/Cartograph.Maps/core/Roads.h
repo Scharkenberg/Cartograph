@@ -1,0 +1,74 @@
+// The roads of a region and the way from one place to another on them.
+//
+// They follow the directory in a region file (Guide.h): their own directory of GuideHead::roads bytes, then the blocks.
+//   directory: profiles (kind, km/h by car there and back, by bike there and back, on foot, roundabout), node blocks (size,
+//              size of the shapes, x, y, width, height of everything in it); the blocks of nodes, then those of shapes.
+//   nodes:     where roads meet, in the order of a curve that keeps neighbors together, PerBlock in each block. x and y in the
+//              block; arcs << 4 | has bans << 3 | closed to cars << 2 | outside the region << 1 | traffic lights; each arc: step
+//              to the other node, decimeters, profile << 1 | against the drawn direction; with bans: how many, and the pairs of
+//              arcs (from, to) that no car may take one after the other.
+//   shapes:    the block's road names, then for every node and each of its arcs in the drawn direction: name, points in
+//              between, and the steps to each.
+// A road that crosses the border is in both regions, with the same points: there a way goes on in the other file.
+#pragma once
+#include "Guide.h"
+#include <array>
+#include <memory>
+#include <unordered_map>
+
+namespace carto
+{
+	enum class Travel { Car, Bike, Foot };
+	enum class RoadKind : uint8_t { Motorway, Trunk, Primary, Secondary, Tertiary, Minor, Residential, Service, Track, Path, Steps, Ferry, Link };
+	enum class Turn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive };
+
+	struct Instruction
+	{
+		Turn turn{};
+		int exit{}; // of a roundabout
+		std::string name; // of the road that follows
+		double meters{}, seconds{}; // until the next step
+		size_t point{}; // where, in the line
+	};
+
+	struct Route { std::vector<Point> line; std::vector<Instruction> steps; double meters{}, seconds{}; };
+
+	struct Roads
+	{
+		static constexpr uint32_t PerBlock = 256;
+
+		struct Profile
+		{
+			RoadKind kind{};
+			uint8_t car{}, carBack{}, bike{}, bikeBack{}, foot{}, roundabout{}; // km/h, 0: not allowed
+			uint8_t Speed(Travel by, bool back) const { return by == Travel::Car ? back ? carBack : car : by == Travel::Bike ? back ? bikeBack : bike : foot; }
+			auto operator<=>(Profile const&) const = default;
+		};
+		struct Arc { uint32_t to, decimeters; uint16_t profile; bool back; };
+		struct Node { uint32_t x, y, first; uint8_t count; bool lights, outside, closed; };
+		struct Nodes { std::vector<Node> nodes; std::vector<Arc> arcs; std::vector<std::array<uint32_t, 2>> bans; }; // bans: node << 8 | from, to; sorted
+		struct Shape { std::string name; std::vector<Point> between; };
+
+		// Null when the file has no roads. Throws std::runtime_error when it is damaged, and so do the others.
+		static std::shared_ptr<Roads> Open(Guide::Read read);
+
+		std::vector<Profile> const& Profiles() const { return m_profiles; }
+		size_t Blocks() const { return m_blocks.size(); }
+		std::shared_ptr<Nodes const> Load(size_t block);
+		std::shared_ptr<std::vector<Shape> const> Shapes(size_t block); // by arc; those against the drawn direction are empty
+		double Distance(size_t block, Point p) const; // at most this far is anything in it, in meters
+		std::optional<uint32_t> Find(uint32_t x, uint32_t y); // the node right there
+
+	private:
+		struct Block { uint64_t at, shapesAt; uint32_t size, shapesSize, x, y, width, height; };
+		Guide::Read m_read;
+		std::vector<Profile> m_profiles;
+		std::vector<Block> m_blocks;
+		// What was used lately stays unpacked.
+		std::unordered_map<size_t, std::shared_ptr<Nodes const>> m_nodes;
+		std::unordered_map<size_t, std::shared_ptr<std::vector<Shape> const>> m_shapes;
+	};
+
+	// The fastest way through these points, over all the regions. Nothing when there is none, or when `stop` says so.
+	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop = {});
+}
