@@ -1,7 +1,5 @@
 #pragma once
 #include "Engine.h"
-#include "core/Guidance.h"
-#include "Guidance.g.h"
 #include "MapView.g.h"
 #include "Route.g.h"
 
@@ -23,16 +21,6 @@ namespace winrt::Cartograph::Maps::implementation
 		carto::Route m_route;
 		Windows::Foundation::Collections::IVectorView<RouteStep> m_steps;
 		double m_south{}, m_west{}, m_north{}, m_east{};
-	};
-
-	struct Guidance : GuidanceT<Guidance>
-	{
-		explicit Guidance(Cartograph::Maps::Route const& route) : m_guidance(get_self<Route>(route)->Get()) {}
-		GuidanceState Update(double latitude, double longitude, double accuracy, double heading, double speed);
-		GuidancePoint At(double meters) const;
-
-	private:
-		carto::Guidance m_guidance;
 	};
 
 	struct MapView : MapViewT<MapView>
@@ -150,5 +138,4 @@ namespace winrt::Cartograph::Maps::implementation
 namespace winrt::Cartograph::Maps::factory_implementation
 {
 	struct MapView : MapViewT<MapView, implementation::MapView> {};
-	struct Guidance : GuidanceT<Guidance, implementation::Guidance> {};
 }

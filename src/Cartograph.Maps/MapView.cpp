@@ -1,4 +1,5 @@
 #include "MapView.h"
+#include "Guidance.h"
 #include "Log.h"
 #include <atomic>
 #include <cstdarg>
