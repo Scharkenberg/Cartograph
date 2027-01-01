@@ -1,5 +1,4 @@
 #include "MapView.h"
-#include "MapView.g.cpp"
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.UI.h>
