@@ -22,9 +22,16 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - shell: pwsh
+      # The files are kept as they are, without a .zip around them, which "gh run download" does not know.
+      - shell: bash
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh run download ${{ inputs.run }} -R ${{ github.repository }} -n Cartograph.appxbundle -n Cartograph.cer -D dist; Get-ChildItem dist -Recurse -File | Move-Item -Destination dist -Force -ErrorAction SilentlyContinue; Get-ChildItem dist
+        run: |
+          mkdir dist
+          for f in Cartograph.appxbundle Cartograph.cer; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${{ inputs.run }}/artifacts" -q ".artifacts[]|select(.name==\"$f\").id")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > dist/$f
+          done
+          ls -l dist
       - shell: powershell
         env: { CASES: "${{ matrix.line }}" }
         run: |
