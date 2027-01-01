@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Connectivity.h>
+#include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -66,22 +67,43 @@ namespace winrt::Cartograph::Maps::implementation
 		Children().Append(m_creditBack);
 		IsDark(true);
 
+		m_regions = std::make_shared<carto::Regions>(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\regions");
+		m_regions->changed = [weak = get_weak(), dispatcher = Dispatcher()] {
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [weak] {
+					auto const self = weak.get();
+					if (!self) return;
+					self->Credit();
+					self->m_regionsChanged(*self, nullptr);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
+		};
+
 		m_panel.SizeChanged([this](auto&&, auto&&) { Resize(); });
 		m_panel.CompositionScaleChanged([this](auto&&, auto&&) { Resize(); });
 		Loaded([this](auto&&, auto&&) { Show(); });
 		Unloaded([this](auto&&, auto&&) { Hide(); });
 	}
 
-	MapView::~MapView() { Hide(); }
+	MapView::~MapView()
+	{
+		Hide();
+		m_regions->Close();
+	}
 
 	void MapView::Show()
 	{
 		if (m_engine) return;
 		carto::Log(L"control: shown");
-		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera);
+		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera, m_regions);
 		m_engine->sourceChanged = [weak = get_weak(), dispatcher = Dispatcher()](bool carto) {
 			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, carto] {
-				if (auto const self = weak.get()) self->Credit(carto);
+				auto const self = weak.get();
+				if (!self) return;
+				self->m_fromCarto = carto;
+				self->Credit();
 			});
 		};
 		// At most one is on its way, so that a slow thread never falls behind. It reads the view only when it arrives.
@@ -111,7 +133,10 @@ namespace winrt::Cartograph::Maps::implementation
 		m_engine->SetHeading(m_marks.heading);
 		m_engine->Follow(m_follows);
 		std::weak_ptr<carto::Engine> const engine = m_engine;
-		m_network = NetworkInformation::NetworkStatusChanged([engine](auto&&) { if (auto const e = engine.lock()) e->Retry(); });
+		m_network = NetworkInformation::NetworkStatusChanged([engine, regions = m_regions](auto&&) {
+			regions->Wake();
+			if (auto const e = engine.lock()) e->Retry();
+		});
 		m_suspending = Application::Current().Suspending([engine](auto&&, auto&&) { if (auto const e = engine.lock()) e->Trim(); });
 		Resize();
 		m_engine->Start();
@@ -138,6 +163,7 @@ namespace winrt::Cartograph::Maps::implementation
 	void MapView::CartoKey(hstring const& value)
 	{
 		m_settings.key = value;
+		m_regions->SetKey(value, m_keyAllowsOffline);
 		if (m_engine) m_engine->SetKey(value);
 	}
 
@@ -151,9 +177,36 @@ namespace winrt::Cartograph::Maps::implementation
 		if (m_engine) m_engine->SetDark(value);
 	}
 
-	void MapView::Credit(bool carto)
+	void MapView::KeyAllowsOffline(bool value)
 	{
-		m_credit.Text(carto ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO" : L"OpenFreeMap \u00A9 OpenMapTiles, data from OpenStreetMap");
+		m_keyAllowsOffline = value;
+		m_regions->SetKey(m_settings.key, value);
+	}
+
+	uint32_t MapView::CountTiles(double south, double west, double north, double east) const
+	try { return carto::RegionPlan({ south, west, north, east }, carto::Source::LastMaxZoom(m_regions->UsesCarto())).count; }
+	catch (std::exception const&) { return UINT32_MAX; }
+
+	Windows::Foundation::IAsyncAction MapView::DownloadRegionAsync(hstring name, double south, double west, double north, double east)
+	{
+		return m_regions->Add(to_string(name), { south, west, north, east });
+	}
+
+	Windows::Foundation::Collections::IVectorView<OfflineRegion> MapView::Regions() const
+	{
+		std::vector<OfflineRegion> list;
+		for (auto const& r : m_regions->List())
+			list.push_back({ r.id, to_hstring(r.name), r.area.south, r.area.west, r.area.north, r.area.east, r.tiles, r.ready, r.bytes, static_cast<RegionState>(r.state), r.fromCarto });
+		return single_threaded_vector(std::move(list)).GetView();
+	}
+
+	// Everyone whose tiles can be on the screen, from the network or from a region.
+	void MapView::Credit()
+	{
+		bool carto = m_fromCarto, free = !m_fromCarto;
+		for (auto const& r : m_regions->List()) (r.fromCarto ? carto : free) = true;
+		m_credit.Text(carto && free ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO, OpenFreeMap \u00A9 OpenMapTiles"
+			: carto ? L"\u00A9 OpenStreetMap contributors \u00A9 CARTO" : L"OpenFreeMap \u00A9 OpenMapTiles, data from OpenStreetMap");
 	}
 
 	carto::Camera MapView::Target(double latitude, double longitude, double zoom, double bearing, double pitch)

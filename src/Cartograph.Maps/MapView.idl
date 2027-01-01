@@ -20,6 +20,24 @@ namespace Cartograph.Maps
 	// The places that the map can bring out with a dot for each.
 	enum Highlight { None, Food, Fuel, Stops, Toilets };
 
+	enum RegionState { Loading, Paused, Ready, Failed };
+
+	// A part of the map that is kept on the device. The area is in degrees.
+	struct OfflineRegion
+	{
+		UInt32 Id;
+		String Name;
+		Double South;
+		Double West;
+		Double North;
+		Double East;
+		UInt32 Tiles;
+		UInt32 TilesReady;
+		UInt64 Bytes;
+		RegionState State;
+		Boolean FromCarto;
+	};
+
 	// A vector map. Needs the internetClient capability.
 	[default_interface]
 	runtimeclass MapView : Windows.UI.Xaml.Controls.Grid
@@ -71,6 +89,20 @@ namespace Cartograph.Maps
 		// Looks through the names of all tiles that the map has loaded in the last 30 days, without the network. The best and
 		// nearest come first. An older search that still runs gives nothing.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > SearchAsync(String text);
+
+		// Regions to use without the network, in LocalState\regions. They load one after the other, go on after a restart when the
+		// connection costs nothing, and are drawn before anything from the network. They come from CARTO only when the user says
+		// that the terms of their key allow it, which the public ones do not; else from OpenFreeMap, in small areas.
+		Boolean KeyAllowsOffline;
+		UInt32 CountTiles(Double south, Double west, Double north, Double east);
+		UInt32 OfflineLimit{ get; }; // tiles in one download
+		// Ends when the download has begun; fails when the server cannot be reached, refuses the key, or the area is too large.
+		Windows.Foundation.IAsyncAction DownloadRegionAsync(String name, Double south, Double west, Double north, Double east);
+		void PauseRegion(UInt32 id);
+		void ResumeRegion(UInt32 id);
+		void RemoveRegion(UInt32 id);
+		Windows.Foundation.Collections.IVectorView<OfflineRegion> Regions{ get; };
+		event Windows.Foundation.EventHandler<Object> RegionsChanged; // on the thread of the control, twice a second at most while loading
 
 		// Keeps the names of the map's makers clear of what the app puts over the map.
 		Windows.UI.Xaml.Thickness CreditMargin;

@@ -13,6 +13,7 @@
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Markup.h>
@@ -99,6 +100,8 @@ namespace
 		return kind;
 	}
 
+	std::wstring NameOf(Spot const& s) { return !s.Name.empty() ? std::wstring(s.Name) : s.Kind.empty() ? Coordinates(s.Latitude, s.Longitude) : Kind(std::wstring(s.Kind)); }
+
 	// How close a place wants to be seen.
 	double ZoomFor(std::wstring_view kind)
 	{
@@ -179,11 +182,13 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 
 	m_map.SpotTapped([this](auto&&, Spot const& s) {
 		if (m_bar == Bar::Measure) Measure(s.Latitude, s.Longitude);
+		else if (m_bar == Bar::Area) return;
 		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
 		else if (m_spot) Deselect();
 	});
 	m_map.SpotHeld([this](auto&&, Spot s) {
 		if (m_bar == Bar::Measure) { Measure(s.Latitude, s.Longitude); return; }
+		if (m_bar == Bar::Area) return;
 		crashlog::Write(L"app: a pin dropped");
 		Select(s, false);
 	});
@@ -265,6 +270,19 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	auto const settings = Settings();
 	SetLook(static_cast<Look>(std::clamp(unbox_value_or<int32_t>(settings.TryLookup(L"look"), 0), 0, 2)), false);
 	ShowStats(unbox_value_or<bool>(settings.TryLookup(L"stats"), false));
+	Find<Button>(L"AreaChoose").Click([this](auto&&, auto&&) { ChooseArea(); });
+	Find<Button>(L"AreaCancel").Click([this](auto&&, auto&&) { Back(); });
+	Find<Button>(L"AreaLoad").Click([this](auto&&, auto&&) { LoadArea(); });
+	m_map.RegionsChanged([this](auto&&, auto&&) { ShowRegions(); });
+	ShowRegions();
+	auto const allows = Find<ToggleSwitch>(L"KeyAllows");
+	allows.IsOn(unbox_value_or<bool>(settings.TryLookup(L"keyOffline"), false));
+	m_map.KeyAllowsOffline(allows.IsOn());
+	allows.Toggled([this, allows = make_weak(allows)](auto&&, auto&&) {
+		bool const on = allows.get().IsOn();
+		m_map.KeyAllowsOffline(on);
+		Settings().Insert(L"keyOffline", box_value(on));
+	});
 	auto const stats = Find<ToggleSwitch>(L"StatsRow");
 	stats.IsOn(m_showStats);
 	stats.Toggled([this, stats = make_weak(stats)](auto&&, auto&&) {
@@ -306,6 +324,7 @@ void Chrome::Arrange()
 	m_sheet.as<Border>().Padding(m_wide ? Thickness{} : Thickness{ left, 0, right, bottom });
 	Find<Grid>(L"Settings").Padding({ left, top, right, bottom });
 	m_left = left;
+	m_top = top;
 	m_bottom = bottom;
 	Find(L"Shade").Height(top > 0 ? top + 16 : 0); // keeps the clock and the window's buttons readable
 	auto const tools = Find(L"Tools");
@@ -325,6 +344,9 @@ void Chrome::Clear()
 	double const sheet = m_wide ? 0 : m_sheet.ActualHeight();
 	if (!m_wide && m_bar == Bar::Search) return; // all is covered
 	m_map.CreditMargin({ 0, 0, 0, sheet });
+	// The frame keeps clear of the sheet, the clock and the makers' names.
+	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, 12, sheet + (m_wide ? m_bottom + 28 : 28) });
+	if (m_bar == Bar::Area) WriteArea();
 	// On a phone the makers' names take the whole width, so the scale goes above them.
 	Find(L"Scale").Margin({ m_left + 12, 0, 0, m_wide ? m_bottom + 10 : sheet + 24 });
 }
@@ -349,6 +371,7 @@ void Chrome::Write()
 		for (size_t i = 2; i + 1 < m_line.size(); i += 2) meters += Meters(m_line[i - 2], m_line[i - 1], m_line[i], m_line[i + 1]);
 		SetText(Find<TextBlock>(L"Measured"), Length(meters));
 	}
+	else if (m_bar == Bar::Area) WriteArea();
 	else if (m_spot) WriteSpot();
 
 	// The longest round distance that fits into 76 DIPs.
@@ -431,6 +454,7 @@ bool Chrome::Back()
 {
 	if (Find(L"Settings").Visibility() == Visibility::Visible) ShowSettings(false);
 	else if (m_bar == Bar::Search) EndSearch();
+	else if (m_bar == Bar::Area) { ShowBar(Bar::Home); ShowSettings(true); }
 	else if (m_bar == Bar::Measure || m_spot) Deselect();
 	else if (m_map.Highlighted() != Cartograph::Maps::Highlight::None) Highlight(Cartograph::Maps::Highlight::None);
 	else return false;
@@ -447,6 +471,8 @@ void Chrome::ShowBar(Bar bar)
 	show(L"SearchBar", bar == Bar::Search);
 	show(L"SpotBar", bar == Bar::Spot);
 	show(L"MeasureBar", bar == Bar::Measure);
+	show(L"AreaBar", bar == Bar::Area);
+	show(L"Frame", bar == Bar::Area);
 	Arrange();
 }
 
@@ -632,6 +658,174 @@ void Chrome::OpenGeo(std::wstring const& link)
 	if (zoom >= 1) Go({ latitude, longitude, std::min(zoom, 20.0), 0, 0 });
 }
 
+// ---- offline maps ----
+
+// North up and flat, so that the frame is the area.
+void Chrome::ChooseArea()
+{
+	ShowSettings(false);
+	Deselect();
+	m_map.IsFollowing(false);
+	auto const v = Now();
+	Go({ v.latitude, v.longitude, v.zoom, 0, 0 });
+	ShowBar(Bar::Area);
+	Write();
+}
+
+Chrome::Area Chrome::Framed() const
+{
+	constexpr double pi = 3.14159265358979;
+	auto const v = Now();
+	auto const m = Find(L"Frame").Margin();
+	double const world = 512 * std::exp2(v.zoom), width = m_root.ActualWidth(), height = m_root.ActualHeight();
+	double const middle = std::asinh(std::tan(v.latitude * pi / 180));
+	// Both corners from the middle of the map, turned when the user has turned it: the area then holds the whole frame.
+	double const c = std::cos(v.bearing * pi / 180), s = std::sin(v.bearing * pi / 180);
+	Area a{ 90, 180, -90, -180 };
+	for (double const x : { m.Left - width / 2, width / 2 - m.Right })
+		for (double const y : { m.Top - height / 2, height / 2 - m.Bottom })
+		{
+			double const longitude = v.longitude + (x * c - y * s) / world * 360, latitude = std::atan(std::sinh(middle - (x * s + y * c) / world * 2 * pi)) * 180 / pi;
+			a = { std::min(a.south, latitude), std::min(a.west, longitude), std::max(a.north, latitude), std::max(a.east, longitude) };
+		}
+	return { std::max(a.south, -85.0), std::max(a.west, -180.0), std::min(a.north, 85.0), std::min(a.east, 180.0) };
+}
+
+void Chrome::WriteArea()
+{
+	auto const v = Now();
+	std::wstring const place(m_map.Place());
+	SetText(Find<TextBlock>(L"AreaName"), place.empty() ? Coordinates(v.latitude, v.longitude) : place);
+	auto const a = Framed();
+	// Far out the count would not even fit.
+	uint32_t const tiles = v.zoom < 6 || a.south >= a.north || a.west >= a.east ? UINT32_MAX : m_map.CountTiles(a.south, a.west, a.north, a.east);
+	bool const fits = tiles <= m_map.OfflineLimit();
+	wchar_t text[160];
+	if (fits) swprintf_s(text, L"Downloads what is in the frame, about %.0f MB. It loads while the app is open.", std::max(1.0, tiles * 0.0145));
+	else swprintf_s(text, L"Too large for one download. Zoom in.");
+	if (!m_loadingArea) SetText(Find<TextBlock>(L"AreaAbout"), text);
+	Find<Button>(L"AreaLoad").IsEnabled(fits && !m_loadingArea);
+	Find<Button>(L"AreaLoad").Opacity(fits && !m_loadingArea ? 1 : 0.4);
+}
+
+fire_and_forget Chrome::LoadArea()
+{
+	if (m_loadingArea) co_return;
+	m_loadingArea = true;
+	auto const a = Framed();
+	auto const name = Find<TextBlock>(L"AreaName").Text();
+	auto const about = Find<TextBlock>(L"AreaAbout");
+	WriteArea();
+	about.Text(L"Starting");
+	std::wstring problem;
+	try { co_await m_map.DownloadRegionAsync(name, a.south, a.west, a.north, a.east); }
+	catch (hresult_error const& e) { problem = L"The download did not start: " + std::wstring(e.message()); }
+	m_loadingArea = false;
+	if (m_bar != Bar::Area) co_return; // the user went on
+	WriteArea();
+	if (!problem.empty()) about.Text(problem);
+	else
+	{
+		ShowBar(Bar::Home);
+		ShowSettings(true); // the list shows how far it is
+	}
+}
+
+void Chrome::ShowRegions()
+{
+	using Cartograph::Maps::OfflineRegion;
+	using Cartograph::Maps::RegionState;
+	auto const regions = m_map.Regions();
+	bool loading = false, same = regions.Size() == m_regions.size();
+	for (uint32_t i = 0; i < regions.Size(); ++i)
+	{
+		auto const r = regions.GetAt(i);
+		loading = loading || r.State == RegionState::Loading;
+		same = same && m_regions[i].first.Id == r.Id && m_regions[i].first.State == r.State;
+	}
+	// The download stops when the screen goes dark.
+	if (loading && !m_awake) { m_awake = Windows::System::Display::DisplayRequest(); m_awake.RequestActive(); }
+	else if (!loading && m_awake) { m_awake.RequestRelease(); m_awake = nullptr; }
+
+	auto const list = Find<StackPanel>(L"Regions");
+	if (!same)
+	{
+		list.Children().Clear();
+		m_regions.clear();
+		for (OfflineRegion const& r : regions)
+		{
+			TextBlock name, about;
+			name.Text(r.Name);
+			name.FontSize(15);
+			name.TextTrimming(TextTrimming::CharacterEllipsis);
+			about.FontSize(13);
+			about.Opacity(0.7);
+			about.TextTrimming(TextTrimming::CharacterEllipsis);
+			StackPanel both;
+			both.Children().Append(name);
+			both.Children().Append(about);
+			Button row;
+			row.Style(StyleOf(m_root, L"Row"));
+			row.Content(both);
+			row.Click([this, r](auto&&, auto&&) {
+				ShowSettings(false);
+				m_map.IsFollowing(false);
+				// The whole area, seen from above.
+				double const zoom = std::log2(360 / std::max(1e-4, r.East - r.West) * m_root.ActualWidth() / 512);
+				Go({ (r.South + r.North) / 2, (r.West + r.East) / 2, std::clamp(zoom, 2.0, 16.0), 0, 0 });
+			});
+			auto const tool = [&](wchar_t const* glyph, wchar_t const* label) {
+				TextBlock sign;
+				sign.Style(StyleOf(m_root, L"Glyph"));
+				sign.Text(glyph);
+				Button b;
+				b.Style(StyleOf(m_root, L"Tool"));
+				b.Content(sign);
+				Automation::AutomationProperties::SetName(b, label);
+				return b;
+			};
+			Grid line;
+			for (bool const fills : { true, false, false })
+			{
+				ColumnDefinition column;
+				if (!fills) column.Width(GridLengthHelper::Auto());
+				line.ColumnDefinitions().Append(column);
+			}
+			line.Children().Append(row);
+			if (r.State != RegionState::Ready)
+			{
+				bool const pauses = r.State == RegionState::Loading;
+				auto const b = tool(pauses ? L"\uE769" : L"\uE768", pauses ? L"Pause" : L"Go on");
+				b.Click([this, id = r.Id, pauses](auto&&, auto&&) { pauses ? m_map.PauseRegion(id) : m_map.ResumeRegion(id); });
+				Grid::SetColumn(b, 1);
+				line.Children().Append(b);
+			}
+			auto const b = tool(L"\uE74D", L"Delete");
+			MenuFlyoutItem remove;
+			remove.Text(L"Delete this area");
+			remove.Click([this, id = r.Id](auto&&, auto&&) { m_map.RemoveRegion(id); });
+			MenuFlyout menu;
+			menu.Items().Append(remove);
+			b.Flyout(menu);
+			Grid::SetColumn(b, 2);
+			line.Children().Append(b);
+			list.Children().Append(line);
+			m_regions.emplace_back(r, about);
+		}
+		Find(L"NoRegions").Visibility(m_regions.empty() ? Visibility::Visible : Visibility::Collapsed);
+	}
+	for (uint32_t i = 0; i < regions.Size(); ++i)
+	{
+		auto const r = regions.GetAt(i);
+		wchar_t text[120];
+		double const size = r.Bytes / 1e6;
+		unsigned const part = r.Tiles ? unsigned(100.0 * r.TilesReady / r.Tiles) : 0;
+		if (r.State == RegionState::Ready) swprintf_s(text, L"%.1f MB from %ls", size, r.FromCarto ? L"CARTO" : L"OpenFreeMap");
+		else swprintf_s(text, L"%ls at %u %%, %.1f MB", r.State == RegionState::Loading ? L"Loading" : r.State == RegionState::Paused ? L"Paused" : L"Stopped by an error", part, size);
+		SetText(m_regions[i].second, text);
+	}
+}
+
 // ---- my location ----
 
 // Off, following, off again; a map that was dragged away first comes back.
@@ -751,6 +945,7 @@ void Chrome::ShowSource()
 {
 	bool const own = !m_map.CartoKey().empty();
 	Find<TextBlock>(L"Source").Text(own ? L"CARTO, with your key. OpenFreeMap steps in when CARTO refuses it." : L"OpenFreeMap. With a CARTO key of your own, the map comes from CARTO.");
+	Find(L"KeyOffline").Visibility(own ? Visibility::Visible : Visibility::Collapsed);
 	Find<Button>(L"SourceRow").Content(box_value(own ? L"Change the CARTO key" : L"Enter a CARTO key"));
 }
 

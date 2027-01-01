@@ -1,8 +1,8 @@
 // The app around the map control: its start, the user's CARTO key and the page with the log. Chrome.h has all that lies on the map.
 // Launch arguments, for tests: "basic" draws as on the oldest phones, "light" and "dark" set the look, "log" puts the
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
-// "view=latitude,longitude,zoom,bearing,pitch" opens there,
-// "size=width,height", "settings", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
+// "view=latitude,longitude,zoom,bearing,pitch" opens there, "offline=south,west,north,east" loads that region,
+// "size=width,height", "settings", "area", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
 #include <stdexcept>
@@ -115,7 +115,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"settings") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -259,6 +259,9 @@ struct App : ApplicationT<App>
 			swscanf_s(arguments.c_str() + at, L"view=%lf,%lf,%lf,%lf,%lf", &v.latitude, &v.longitude, &v.zoom, &v.bearing, &v.pitch);
 		else Chrome::LastView(v);
 		map.SetView(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch);
+		double south, west, north, east;
+		if (auto const at = arguments.find(L"offline="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"offline=%lf,%lf,%lf,%lf", &south, &west, &north, &east) == 4)
+			map.DownloadRegionAsync(L"Test", south, west, north, east);
 
 		chrome = std::make_unique<Chrome>(map, Has(L"log"));
 		chrome->showLog = [this] { ShowLog(0); };
@@ -269,7 +272,7 @@ struct App : ApplicationT<App>
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
 
-	// For tests: "size=width,height" makes the window as small as a phone, "settings" opens that page,
+	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found.
 	fire_and_forget PrepareTest()
@@ -286,6 +289,7 @@ struct App : ApplicationT<App>
 		}
 		if (!chrome) co_return;
 		if (Has(L"settings")) chrome->ShowSettings(true);
+		if (Has(L" area")) chrome->ChooseArea();
 		using Cartograph::Maps::Highlight;
 		for (auto const& [word, kind] : { std::pair{ L"show=food", Highlight::Food }, { L"show=fuel", Highlight::Fuel }, { L"show=stops", Highlight::Stops }, { L"show=toilets", Highlight::Toilets } })
 			if (Has(word)) chrome->Highlight(kind);

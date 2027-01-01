@@ -77,6 +77,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </Grid>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+)" LR"(
   <Style x:Key="Filter" TargetType="ToggleButton">
     <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
     <Setter Property="Height" Value="44"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
@@ -103,6 +104,8 @@ constexpr wchar_t ChromeXaml[] = LR"(
 <Grid Background="{ThemeResource Ground}">
   <Grid x:Name="MapHost"/>
   <Border x:Name="Shade" VerticalAlignment="Top" IsHitTestVisible="False" Background="{ThemeResource Shade}"/>
+
+  <Border x:Name="Frame" Visibility="Collapsed" IsHitTestVisible="False" BorderBrush="{ThemeResource Ink}" BorderThickness="2"/>
 
   <StackPanel x:Name="Scale" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom">
     <TextBlock x:Name="ScaleText" FontSize="11" Foreground="{ThemeResource Ink}"/>
@@ -195,6 +198,16 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <Button x:Name="MeasureDone" Grid.Column="1" Style="{StaticResource Action}" Content="Done"/>
         </Grid>
       </StackPanel>
+
+      <StackPanel x:Name="AreaBar" Visibility="Collapsed">
+        <TextBlock x:Name="AreaName" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis" Margin="16,12,16,0"/>
+        <TextBlock x:Name="AreaAbout" FontSize="14" Foreground="{ThemeResource Soft}" TextWrapping="Wrap" Margin="16,2,16,10"/>
+        <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Button x:Name="AreaCancel" Style="{StaticResource Action}" Content="Cancel"/>
+          <Button x:Name="AreaLoad" Grid.Column="1" Style="{StaticResource Action}" Content="Download"/>
+        </Grid>
+      </StackPanel>
     </Grid>
   </Border>
 )" LR"(
@@ -206,13 +219,21 @@ constexpr wchar_t ChromeXaml[] = LR"(
     </StackPanel>
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
       <StackPanel Padding="16,8,16,24" MaxWidth="480" HorizontalAlignment="Left">
-        <TextBlock Text="Colors" FontSize="18" Margin="0,8,0,4"/>
+        <TextBlock Text="Offline maps" FontSize="18" Margin="0,8,0,4"/>
+        <TextBlock x:Name="NoRegions" TextWrapping="Wrap" Foreground="{ThemeResource Soft}" Text="Areas that you download work without a connection."/>
+        <StackPanel x:Name="Regions" Margin="-16,0,0,0"/>
+        <Button x:Name="AreaChoose" Content="Download an area" Margin="0,10,0,0"/>
+        <TextBlock Text="Colors" FontSize="18" Margin="0,24,0,4"/>
         <RadioButton x:Name="LookSystem" GroupName="Look" Content="Same as Windows"/>
         <RadioButton x:Name="LookLight" GroupName="Look" Content="Light"/>
         <RadioButton x:Name="LookDark" GroupName="Look" Content="Dark"/>
         <TextBlock Text="Map data" FontSize="18" Margin="0,24,0,4"/>
         <TextBlock x:Name="Source" TextWrapping="Wrap" Margin="0,0,0,10"/>
         <Button x:Name="SourceRow"/>
+        <StackPanel x:Name="KeyOffline" Margin="0,14,0,0">
+          <ToggleSwitch x:Name="KeyAllows" Header="My key allows offline maps"/>
+          <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource Soft}" FontSize="13" Text="CARTO's public terms do not allow them. Turn this on only if your own agreement with CARTO does. Otherwise offline maps come from OpenFreeMap."/>
+        </StackPanel>
         <TextBlock Text="Diagnostics" FontSize="18" Margin="0,24,0,4"/>
         <ToggleSwitch x:Name="StatsRow" Header="Frame times over the map"/>
         <Button x:Name="LogRow" Content="Open the log" Margin="0,10,0,0"/>

@@ -20,5 +20,7 @@ namespace carto
 		std::vector<TileId> shown;  // what to draw now from the tiles that are ready; they never overlap
 	};
 
-	Cover FindCover(Camera const& camera, int maxTileZoom, std::function<bool(TileId)> const& ready);
+	// A tile that is stored on the device knows how far down its region goes; for others `stored` gives 0, and the server's
+	// highest zoom counts.
+	Cover FindCover(Camera const& camera, int maxTileZoom, std::function<bool(TileId)> const& ready, std::function<int(TileId)> const& stored = {});
 }

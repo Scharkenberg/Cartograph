@@ -1,5 +1,6 @@
 // Everything around the map: the sheet, the map's tools, and the settings on a page of their own.
-// The sheet holds one thing at a time: the way to places, the search, the chosen place, or what is measured.
+// The sheet holds one thing at a time: the way to places, the search, the chosen place, what is measured,
+// or the area to download.
 // On narrow windows it lies at the bottom edge, on wide ones in the corner.
 #pragma once
 #include <unknwn.h>
@@ -12,6 +13,7 @@
 #include <winrt/Cartograph.Maps.h>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.System.Display.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
@@ -35,6 +37,7 @@ struct Chrome
 
 	void Search(std::wstring const& text); // opens the search
 	bool PickFirst(); // of what was found
+	void ChooseArea(); // to download
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
@@ -47,7 +50,7 @@ private:
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
 
-	enum class Bar { Home, Search, Spot, Measure };
+	enum class Bar { Home, Search, Spot, Measure, Area };
 	void ShowBar(Bar bar);
 	void EndSearch();
 	winrt::fire_and_forget FindNames(std::wstring text);
@@ -55,6 +58,12 @@ private:
 	void Deselect();
 	void Measure(double latitude, double longitude);
 	void ShowMeasured();
+
+	struct Area { double south, west, north, east; };
+	Area Framed() const; // what the frame on the map holds
+	void WriteArea();
+	winrt::fire_and_forget LoadArea();
+	void ShowRegions(); // after they changed
 	void Share();
 	void Uncover(winrt::Cartograph::Maps::Spot const& spot);
 	void LocateClick();
@@ -90,11 +99,14 @@ private:
 	std::vector<double> m_line; // latitude, longitude, latitude...
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;
+	std::vector<std::pair<winrt::Cartograph::Maps::OfflineRegion, winrt::Windows::UI::Xaml::Controls::TextBlock>> m_regions; // as listed
+	winrt::Windows::System::Display::DisplayRequest m_awake{ nullptr }; // while a region loads
+	bool m_loadingArea{};
 	Bar m_bar{ Bar::Home };
 	double m_keyboard{}; // height of the part that the keyboard covers
 	Look m_look{ Look::System };
 	bool m_wide{}, m_logStats{}, m_showStats{};
-	double m_left{}, m_bottom{}; // what the system covers there
+	double m_left{}, m_top{}, m_bottom{}; // what the system covers there
 	double m_zoomGoal{};   // of the last press, so that quick presses add up
 	uint64_t m_zoomedAt{};
 };
