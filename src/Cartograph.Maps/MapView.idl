@@ -7,6 +7,31 @@ namespace Cartograph.Maps
 		String Kind;
 		Double Latitude;
 		Double Longitude;
+		String Town; // only what SearchAsync finds in a region has one
+	};
+
+	// What a region knows about a place. Any of them may be empty; the hours are as in OpenStreetMap: "Mo-Fr 08:00-18:00".
+	struct PlaceDetails
+	{
+		String Street;
+		String Number;
+		String Postcode;
+		String Town;
+		String Hours;
+		String Phone;
+		String Website;
+	};
+
+	// A ready-made region that can be installed. Newer: the published one has later data than the one on the device.
+	struct RegionOffer
+	{
+		String Id;
+		String Name;
+		String Group;
+		UInt64 Bytes; // of its places and addresses, without the map
+		Windows.Foundation.DateTime Date;
+		Boolean Installed;
+		Boolean Newer;
 	};
 
 	// What is near a place, guessed from the names around it. Any of them may be empty.
@@ -36,6 +61,7 @@ namespace Cartograph.Maps
 		UInt64 Bytes;
 		RegionState State;
 		Boolean FromCarto;
+		Boolean HasPlaces; // towns, addresses and places for the search and GetDetailsAsync
 	};
 
 	// A vector map. Needs the internetClient capability.
@@ -98,11 +124,19 @@ namespace Cartograph.Maps
 		UInt32 OfflineLimit{ get; }; // tiles in one download
 		// Ends when the download has begun; fails when the server cannot be reached, refuses the key, or the area is too large.
 		Windows.Foundation.IAsyncAction DownloadRegionAsync(String name, Double south, Double west, Double north, Double east);
+		// The regions of regions/regions.txt: the map along the border, and with it every town, address and place. Both fail
+		// without a network. Installing one again brings its places up to date and keeps the map.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<RegionOffer> > GetRegionOffersAsync();
+		Windows.Foundation.IAsyncAction InstallRegionAsync(String id);
 		void PauseRegion(UInt32 id);
 		void ResumeRegion(UInt32 id);
 		void RemoveRegion(UInt32 id);
 		Windows.Foundation.Collections.IVectorView<OfflineRegion> Regions{ get; };
 		event Windows.Foundation.EventHandler<Object> RegionsChanged; // on the thread of the control, twice a second at most while loading
+
+		// Address, hours, phone and website of a place that was tapped or found, from the regions on the device. All empty when
+		// they do not know it.
+		Windows.Foundation.IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 
 		// Keeps the names of the map's makers clear of what the app puts over the map.
 		Windows.UI.Xaml.Thickness CreditMargin;

@@ -196,7 +196,7 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		std::vector<OfflineRegion> list;
 		for (auto const& r : m_regions->List())
-			list.push_back({ r.id, to_hstring(r.name), r.area.south, r.area.west, r.area.north, r.area.east, r.tiles, r.ready, r.bytes, static_cast<RegionState>(r.state), r.fromCarto });
+			list.push_back({ r.id, to_hstring(r.name), r.area.south, r.area.west, r.area.north, r.area.east, r.tiles, r.ready, r.bytes, static_cast<RegionState>(r.state), r.fromCarto, r.hasGuide });
 		return single_threaded_vector(std::move(list)).GetView();
 	}
 
@@ -281,8 +281,29 @@ namespace winrt::Cartograph::Maps::implementation
 		auto const engine = m_engine;
 		co_await resume_background();
 		std::vector<Spot> found;
-		if (engine) for (auto const& f : engine->Search(to_string(text))) found.push_back(ToSpot(f.at, f.name, f.kind));
+		if (engine) for (auto const& f : engine->Search(to_string(text))) 
+		{
+			found.push_back(ToSpot(f.at, f.name, f.kind));
+			found.back().Town = to_hstring(f.town);
+		}
 		co_return single_threaded_vector(std::move(found)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<RegionOffer>> MapView::GetRegionOffersAsync()
+	{
+		auto const offers = std::make_shared<std::vector<carto::Offer>>();
+		co_await m_regions->Offers(offers);
+		std::vector<RegionOffer> list;
+		for (auto const& o : *offers) list.push_back({ o.id, o.name, o.group, o.bytes, clock::from_time_t(time_t(o.day) * 86400), o.installed, o.newer });
+		co_return single_threaded_vector(std::move(list)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<PlaceDetails> MapView::GetDetailsAsync(Spot spot)
+	{
+		auto const regions = m_regions;
+		co_await resume_background();
+		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name)).value_or(carto::Details{});
+		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website) };
 	}
 
 	double MapView::Latitude() const

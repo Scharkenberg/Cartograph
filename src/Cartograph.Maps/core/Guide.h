@@ -13,6 +13,7 @@
 //              step << 4 | first word of the name << 3 | weight.
 #pragma once
 #include "Index.h"
+#include "Region.h"
 #include <functional>
 #include <optional>
 
@@ -26,9 +27,6 @@ namespace carto
 	};
 
 	struct Details { std::string street, number, postcode, town, hours, phone, website; };
-
-	using Ring = std::vector<Point>;
-	using Outline = std::vector<std::vector<Ring>>; // polygons, each with its outer ring and its holes
 
 	struct Guide
 	{
