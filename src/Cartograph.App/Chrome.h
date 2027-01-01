@@ -135,6 +135,7 @@ private:
 	Location m_location;
 	::Drive m_drive;
 	bool m_goLive{}; // once the route is found
+	bool m_rough{}; // the user's place is known only to some hundred meters
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
@@ -151,6 +152,8 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	std::optional<winrt::Cartograph::Maps::Spot> m_street; // whose number is being typed
 	std::vector<winrt::Cartograph::Maps::Spot> m_addresses; // of that street
+	std::wstring m_resultsFor; // these words
+	bool m_picksFirst{}; // once they are there
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;
 	std::vector<std::pair<winrt::Cartograph::Maps::OfflineRegion, winrt::Windows::UI::Xaml::Controls::TextBlock>> m_regions; // as listed
 	std::vector<winrt::Cartograph::Maps::RegionOffer> m_offers; // ready-made regions, also those that are here

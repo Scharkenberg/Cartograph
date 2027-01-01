@@ -223,7 +223,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); });
 	m_typing.Interval(std::chrono::milliseconds(150));
 	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Along) { FindAlong(); return; } FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
-	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Search) m_typing.Start(); });
+	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) { m_picksFirst = false; m_typing.Stop(); if (m_bar == Bar::Search) m_typing.Start(); });
 	Find<TextBox>(L"Query").KeyDown([this](auto&&, KeyRoutedEventArgs const& e) {
 		if (e.Key() == Windows::System::VirtualKey::Enter && PickFirst()) e.Handled(true);
 	});
@@ -376,8 +376,9 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 
 	Find<Button>(L"Locate").Click([this](auto&&, auto&&) { LocateClick(); });
 	m_location.moved = [this](double latitude, double longitude, double accuracy) {
-		bool const first = !m_here;
+		bool const first = !m_here || (m_rough && accuracy <= 150); // a radio mast comes before the satellites
 		m_here = { latitude, longitude };
+		m_rough = accuracy > 150;
 		if (m_drive.IsOn()) { m_drive.Moved(latitude, longitude, accuracy); return; }
 		m_map.ShowLocation(latitude, longitude, accuracy);
 		Write();
@@ -386,7 +387,9 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_location.turned = [this](double degrees) { if (m_drive.IsOn()) m_drive.Turned(degrees); else m_map.Heading(degrees); };
 	m_location.refused = [this] {
 		if (m_drive.IsOn()) EndDrive();
+		m_here.reset();
 		m_map.IsFollowing(false);
+		m_map.HideLocation();
 		ShowLocating();
 		if (IsHere(m_from)) m_from.reset();
 		if (IsHere(m_to)) m_to.reset();
@@ -668,7 +671,7 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	{
 	case VirtualKey::Add: case static_cast<VirtualKey>(0xBB): ZoomBy(1); break;
 	case VirtualKey::Subtract: case static_cast<VirtualKey>(0xBD): ZoomBy(-1); break;
-	case VirtualKey::N: NorthUp(); break;
+	case VirtualKey::N: if (m_bar == Bar::Drive) m_drive.SwitchNorth(); else NorthUp(); break;
 	case VirtualKey::Escape: if (!Back()) return; break;
 	default: return;
 	}
@@ -770,6 +773,8 @@ void Chrome::Search(std::wstring const& text)
 	ShowSettings(false);
 	m_results.clear();
 	m_street.reset();
+	m_resultsFor.clear();
+	m_picksFirst = false;
 	ShowBar(Bar::Search);
 	auto const box = Find<TextBox>(L"Query");
 	box.PlaceholderText(L"Search");
@@ -849,6 +854,8 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 	}
 	if (m_bar != Bar::Search || Find<TextBox>(L"Query").Text() != text) co_return; // there is a newer one
 	m_results = std::move(found);
+	m_resultsFor = text;
+	if (std::exchange(m_picksFirst, false) && PickFirst()) co_return;
 
 	auto const list = Find<StackPanel>(L"Results");
 	list.Children().Clear();
@@ -954,6 +961,14 @@ void Chrome::StartMeasure()
 
 bool Chrome::PickFirst()
 {
+	std::wstring const text(Find<TextBox>(L"Query").Text());
+	if (text != m_resultsFor) // faster than the search
+	{
+		m_typing.Stop();
+		m_picksFirst = true;
+		FindNames(text);
+		return true;
+	}
 	if (m_results.empty()) return false;
 	auto const first = m_results.front();
 	Select(first, true);
@@ -970,8 +985,6 @@ void Chrome::Select(Spot const& spot, bool go)
 		FindRoute();
 		return;
 	}
-	if (m_bar == Bar::Drive) EndDrive();
-	if (m_bar == Bar::Route || m_bar == Bar::Along) EndRoute(); // a link from another app
 	ShowSettings(false);
 	m_spot = spot;
 	m_details = {};
@@ -1048,6 +1061,11 @@ void Chrome::OpenGeo(std::wstring const& link)
 {
 	double latitude = 0, longitude = 0, zoom = 0;
 	if (swscanf_s(link.c_str(), L"geo:%lf,%lf", &latitude, &longitude) != 2 || !(std::abs(latitude) <= 90 && std::abs(longitude) <= 180)) return;
+	// It comes at any time, and ends what was going on.
+	m_pick = Pick::Nothing;
+	if (m_drive.IsOn()) EndDrive();
+	m_spot.reset();
+	EndRoute();
 	if (auto const z = link.find(L"z="); z != link.npos) swscanf_s(link.c_str() + z, L"z=%lf", &zoom);
 	std::wstring label;
 	if (auto const q = link.find(L"q="); q != link.npos)
@@ -1088,6 +1106,7 @@ void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 void Chrome::EndRoute()
 {
 	++m_routes; // what is still being searched comes too late
+	m_map.CancelRoutes();
 	m_route = nullptr;
 	m_choices.clear();
 	m_map.ShowRoutes(m_choices, 0);
@@ -1438,6 +1457,7 @@ void Chrome::BeginDrive(Drive::Kind kind)
 {
 	if (!m_route || m_drive.IsOn()) return;
 	++m_routes; // no other routes any more
+	m_map.CancelRoutes();
 	auto stops = m_vias;
 	stops.push_back(Placed(*m_to));
 	ShowBar(Bar::Drive);
@@ -1448,6 +1468,8 @@ void Chrome::BeginDrive(Drive::Kind kind)
 
 void Chrome::EndDrive()
 {
+	bool const arrived = m_drive.HasArrived();
+	if (size_t const all = m_vias.size() + 1, left = m_drive.StopsLeft(); left && left < all) m_vias.erase(m_vias.begin(), m_vias.begin() + (all - left)); // where the user was already
 	m_drive.Stop();
 	m_night.reset();
 	ApplyLook();
@@ -1456,6 +1478,7 @@ void Chrome::EndDrive()
 	m_sheet.as<Border>().UpdateLayout();
 	ShowBar(Bar::Route);
 	ShowLocating();
+	if (arrived) { EndRoute(); return; }
 	if (IsHere(m_from)) { FindRoute(); return; } // from where the user is now
 	m_map.ShowRoutes(m_choices, static_cast<uint32_t>(std::find(m_choices.begin(), m_choices.end(), m_route) - m_choices.begin()));
 	ShowChoices();
@@ -1841,10 +1864,18 @@ std::vector<Chrome::Place>::iterator Chrome::Saved(Spot const& spot)
 	return std::find_if(m_places.begin(), m_places.end(), [&](Place const& p) { return Same(p.spot.Latitude, spot.Latitude) && Same(p.spot.Longitude, spot.Longitude); });
 }
 
+static hstring PlacesSetting(int part) { return part ? L"places" + to_hstring(part) : hstring(L"places"); }
+
 // A line for each: the view, the name and the kind, which older lines lack.
 void Chrome::LoadPlaces()
 {
-	std::wstring const text(unbox_value_or<hstring>(Settings().TryLookup(L"places"), L""));
+	std::wstring text;
+	for (int i = 0;; ++i)
+	{
+		auto const part = Settings().TryLookup(PlacesSetting(i));
+		if (!part) break;
+		text += unbox_value_or<hstring>(part, L"");
+	}
 	for (size_t at = 0; at < text.size();)
 	{
 		size_t const end = std::min(text.find(L'\n', at), text.size()), tab = text.find(L'\t', at);
@@ -1861,20 +1892,19 @@ void Chrome::LoadPlaces()
 
 void Chrome::SavePlaces()
 {
-	// One setting holds 8 KB, which is 4,000 letters.
+	// One setting holds 8 KB, which is 4,000 letters, so there are as many as it takes.
 	std::wstring text;
-	size_t kept = 0;
+	int parts = 0;
 	for (auto const& p : m_places)
 	{
 		std::wstring name = NameOf(p.spot).substr(0, 80);
 		std::replace_if(name.begin(), name.end(), [](wchar_t c) { return c == L'\n' || c == L'\t'; }, L' ');
 		auto const line = ToText(p.view) + L'\t' + name + L'\t' + std::wstring(p.spot.Kind) + L'\n';
-		if (text.size() + line.size() > 3900) break;
+		if (text.size() + line.size() > 3900) Settings().Insert(PlacesSetting(parts++), box_value(std::exchange(text, {})));
 		text += line;
-		++kept;
 	}
-	m_places.resize(kept);
-	Settings().Insert(L"places", box_value(text));
+	Settings().Insert(PlacesSetting(parts++), box_value(text));
+	for (; Settings().HasKey(PlacesSetting(parts)); ++parts) Settings().Remove(PlacesSetting(parts));
 }
 
 // ---- settings ----

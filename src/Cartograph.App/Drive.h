@@ -3,6 +3,7 @@
 #pragma once
 #include "Location.h"
 #include "Voice.h"
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <string>
@@ -36,6 +37,8 @@ struct Drive
 	void Turned(double heading); // of the device
 	void Look(bool dark); // the app's
 	void SetVisible(bool visible);
+	bool HasArrived() const { return m_kind == Kind::Live && m_state.HasArrived; }
+	size_t StopsLeft() const { return m_stops.size() - (m_kind == Kind::Live ? std::min<size_t>(m_state.Stops, m_stops.size()) : 0); } // with the destination
 	void SwitchNorth(); // north up, or the way ahead
 	void Recenter();
 	void Arrange(double top, bool wide); // what the system covers there, and whether the sign stands beside the map
@@ -45,6 +48,8 @@ private:
 	using Element = winrt::Windows::UI::Xaml::FrameworkElement;
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
 	winrt::fire_and_forget KeepRunning();
+	winrt::fire_and_forget Finish();
+	void Release(); // the background
 	void Tick();
 	bool IsLost() const { return m_kind == Kind::Live && !m_state.HasArrived && m_silent > 6; }
 	void StepBy(int by); // at another turn of the preview
@@ -72,10 +77,13 @@ private:
 	winrt::Cartograph::Maps::GuidanceState m_state{};
 	std::vector<winrt::Cartograph::Maps::RouteStep> m_steps;
 	Kind m_kind{};
+	uint32_t m_drive{}, m_extension{}; // count them, for what ends later
+	uint64_t m_lastAt{}, m_nextSearch{}; // milliseconds since Windows started
+	bool m_extending{};
 	bool m_on{}, m_visible{ true }, m_north{}, m_mute{}, m_german{}, m_searching{}, m_wide{}, m_darkInk{}, m_dark{}, m_day{}, m_lit{};
 	double m_lastLatitude{}, m_lastLongitude{}; // where the last position was that counted
 	size_t m_turn{}; // in the preview
 	double m_along{}, m_speed{}, m_heading{}, m_zoom{}, m_compass{};
-	int m_pace{ 1 }, m_silent{}, m_apart{}, m_wait{}; // seconds without a position, without following, and until another search
+	int m_pace{ 1 }, m_silent{}, m_apart{}, m_failed{}; // seconds without a position and without following, searches without a way
 	uint32_t m_shown{ UINT32_MAX }; // the step on the sign
 };

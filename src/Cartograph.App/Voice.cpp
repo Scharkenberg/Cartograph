@@ -14,6 +14,7 @@ bool Voice::Start()
 	try
 	{
 		m_voice = SpeechSynthesizer();
+		if (!m_voice.Voice()) throw_hresult(HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
 		if (Windows::Foundation::Metadata::ApiInformation::IsTypePresent(L"Windows.Media.Playback.MediaPlaybackCommandManager"))
 		{
 			m_player = MediaPlayer();

@@ -29,6 +29,7 @@
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
+#include <algorithm>
 #include <cwchar>
 #include <memory>
 #include <string>
@@ -285,10 +286,18 @@ struct App : ApplicationT<App>
 		dialog.Content(content);
 		dialog.PrimaryButtonText(L"Save");
 		dialog.SecondaryButtonText(L"Cancel");
-		if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
-		SaveKey(box.Password());
-		map.CartoKey(box.Password());
-		chrome->ShowSource();
+		try
+		{
+			if (co_await dialog.ShowAsync() != ContentDialogResult::Primary) co_return;
+			// Pasted ones often have a space or a line's end around them.
+			std::wstring key(box.Password());
+			key.erase(0, std::min(key.find_first_not_of(L" \t\r\n"), key.size()));
+			key.erase(key.find_last_not_of(L" \t\r\n") + 1);
+			map.CartoKey(key);
+			chrome->ShowSource();
+			SaveKey(hstring(key));
+		}
+		catch (hresult_error const&) {} // another dialog is open, or Windows can't keep the key; already in the log
 	}
 };
 

@@ -64,6 +64,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, Kind kind)
 {
 	m_on = true;
+	++m_drive;
 	m_kind = kind;
 	m_route = std::move(route);
 	m_guidance = Guidance(m_route);
@@ -76,7 +77,8 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, Kind kin
 	m_along = m_speed = 0;
 	m_zoom = 17;
 	m_compass = m_heading = std::nan("");
-	m_silent = m_apart = m_wait = 0;
+	m_silent = m_apart = m_failed = 0;
+	m_lastAt = m_nextSearch = 0;
 	m_lastLatitude = m_lastLongitude = 0;
 	m_turn = 0;
 	m_pace = 1;
@@ -113,7 +115,7 @@ void Drive::Stop()
 	m_voice.Stop();
 	m_location.Precise(false);
 	if (m_awake) { m_awake.RequestRelease(); m_awake = nullptr; }
-	if (m_session) { m_session.Close(); m_session = nullptr; }
+	Release();
 	m_map.EndGuide();
 	m_map.IsFollowing(false);
 	m_map.AvoidsCarto(false);
@@ -122,14 +124,21 @@ void Drive::Stop()
 // So that the voice goes on while the screen is off or another app is in front.
 fire_and_forget Drive::KeepRunning()
 {
+	if (m_session || m_extending) co_return; // Windows allows one
+	m_extending = true;
+	uint32_t const mine = ++m_extension;
 	try
 	{
 		ExtendedExecutionSession session;
 		session.Reason(ExtendedExecutionReason::LocationTracking);
 		session.Description(L"Navigation");
-		session.Revoked([this, dispatcher = m_root.Dispatcher()](auto&&, ExtendedExecutionRevokedEventArgs const& e) {
+		session.Revoked([this, mine, dispatcher = m_root.Dispatcher()](auto&&, ExtendedExecutionRevokedEventArgs const& e) {
 			crashlog::Write(L"drive: no longer in the background, reason " + std::to_wstring(static_cast<int>(e.Reason())));
-			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [this] { if (m_session) { m_session.Close(); m_session = nullptr; } });
+			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [this, mine, resumed = e.Reason() == ExtendedExecutionRevokedReason::Resumed] {
+				if (mine != m_extension) return;
+				Release();
+				if (resumed && m_visible && m_on && m_kind == Kind::Live && !m_state.HasArrived) KeepRunning(); // for the next time
+			});
 		});
 		bool const allowed = co_await session.RequestExtensionAsync() == ExtendedExecutionResult::Allowed;
 		crashlog::Write(allowed ? L"drive: may go on in the background" : L"drive: only on the screen");
@@ -137,16 +146,34 @@ fire_and_forget Drive::KeepRunning()
 		else m_session = session;
 	}
 	catch (hresult_error const&) {} // already in the log
+	m_extending = false;
+}
+
+void Drive::Release()
+{
+	if (!m_session) return;
+	m_session.Close();
+	m_session = nullptr;
+	if (!m_visible) m_location.Pause(true); // until the app is back
+}
+
+// The last words are still to be heard when the screen is off.
+fire_and_forget Drive::Finish()
+{
+	auto const mine = m_drive;
+	apartment_context const ui;
+	co_await resume_after(std::chrono::seconds(15));
+	co_await ui;
+	if (mine == m_drive) Release();
 }
 
 void Drive::Tick()
 {
 	if (!m_on) return;
-	if (m_wait) --m_wait;
+	if (m_state.HasArrived) { m_ticking.Stop(); return; }
 	// Who drives or rides has no hand free to bring the map back.
 	m_apart = m_map.IsFollowing() ? 0 : m_apart + 1;
 	if (m_apart > 10 && m_mode != RouteMode::Foot && m_speed > 2) Recenter();
-	if (m_state.HasArrived) return;
 
 	if (m_kind == Kind::Live)
 	{
@@ -178,16 +205,24 @@ void Drive::Moved(double latitude, double longitude, double accuracy)
 	if (accuracy > 150) return; // from a radio mast
 	bool const lost = IsLost();
 	m_silent = 0;
-	double const speed = m_location.Speed(), course = m_location.Course();
+	double speed = m_location.Speed(), course = m_location.Course();
 	// Positions tremble, most of all indoors. Who stands still stays where they are.
 	constexpr double degree = 111320;
-	double const moved = std::hypot((latitude - m_lastLatitude) * degree, (longitude - m_lastLongitude) * degree * std::cos(latitude * 0.0174533));
+	double const north = (latitude - m_lastLatitude) * degree, east = (longitude - m_lastLongitude) * degree * std::cos(latitude * 0.0174533), moved = std::hypot(north, east);
+	uint64_t const now = GetTickCount64();
+	double const seconds = double(uint32_t(now - m_lastAt)) / 1000;
 	if (!(speed >= 0.5) && !m_state.IsOff && moved < std::clamp(accuracy, 5.0, 100.0))
 	{
-		m_speed = 0;
+		if (!std::isnan(speed) || seconds > 8) m_speed = 0; // without one it is known only after some way
 		if (lost || m_visible) Write();
 		return;
 	}
+	if (std::isnan(speed) && m_lastAt && seconds > 0.2) // not every device tells
+	{
+		speed = std::min(moved / seconds, 60.0);
+		if (std::isnan(course)) course = std::atan2(east, north) * 57.29578;
+	}
+	m_lastAt = now;
 	m_lastLatitude = latitude;
 	m_lastLongitude = longitude;
 	m_speed = std::isnan(speed) ? 0 : speed;
@@ -205,13 +240,18 @@ void Drive::Follow(double latitude, double longitude, double accuracy, double he
 	auto const before = m_state;
 	m_state = m_guidance.Update(latitude, longitude, accuracy, heading, speed);
 	if (m_state.IsOff) FindAgain();
-	else if (m_state.Call != GuidanceCall::None) Tell(m_state.Call);
+	else
+	{
+		m_failed = 0;
+		m_nextSearch = std::min(m_nextSearch, GetTickCount64() + 5000);
+		if (m_state.Call != GuidanceCall::None) Tell(m_state.Call);
+	}
 	if (m_state.HasArrived)
 	{
 		crashlog::Write(L"drive: arrived");
 		if (m_awake) { m_awake.RequestRelease(); m_awake = nullptr; }
 		m_location.Precise(false);
-		if (m_session) { m_session.Close(); m_session = nullptr; }
+		Finish();
 	}
 	if (!m_visible) return;
 	bool const day = IsDay(latitude, longitude);
@@ -229,8 +269,9 @@ void Drive::Follow(double latitude, double longitude, double accuracy, double he
 
 fire_and_forget Drive::FindAgain()
 {
-	if (m_searching || m_wait || m_kind != Kind::Live) co_return;
+	if (m_searching || GetTickCount64() < m_nextSearch || m_kind != Kind::Live || m_stops.empty()) co_return;
 	m_searching = true;
+	auto const mine = m_drive;
 	crashlog::Write(L"drive: left the route");
 	std::vector<double> places{ m_state.Latitude, m_state.Longitude };
 	size_t const done = std::min<size_t>(m_state.Stops, m_stops.size() - 1);
@@ -238,10 +279,11 @@ fire_and_forget Drive::FindAgain()
 	Route route{ nullptr };
 	try { route = co_await m_map.FindRouteAsync(places, m_mode, m_speed > 2 ? m_state.Bearing : std::nan("")); }
 	catch (hresult_error const&) {} // already in the log
+	if (mine != m_drive || !m_on) co_return; // another one by now
 	m_searching = false;
-	if (!m_on) co_return;
-	m_wait = route ? 5 : 15;
-	if (!route) co_return;
+	m_failed = route ? 0 : std::min(m_failed + 1, 4);
+	m_nextSearch = GetTickCount64() + (route ? 5000 : 7500u << m_failed); // rarer where there is no way, up to two minutes
+	if (!route || !m_state.IsOff) co_return; // or back on the route
 	m_stops.erase(m_stops.begin(), m_stops.begin() + done);
 	m_route = route;
 	m_guidance = Guidance(route);
@@ -410,7 +452,9 @@ void Drive::SetVisible(bool visible)
 {
 	m_visible = visible;
 	m_voice.InBackground(!visible && m_on);
+	m_location.UseCompass(visible);
 	if (!visible || !m_on) return;
+	if (m_kind == Kind::Live && !m_state.HasArrived) KeepRunning();
 	m_shown = UINT32_MAX;
 	Move(0.1);
 	Write();

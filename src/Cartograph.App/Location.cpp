@@ -24,14 +24,18 @@ namespace
 fire_and_forget Location::Run()
 {
 	if (m_locator || m_asking || m_paused) co_return;
-	m_asking = true;
-	auto access = GeolocationAccessStatus::Unspecified;
-	try { access = co_await Geolocator::RequestAccessAsync(); }
-	catch (hresult_error const&) {} // already in the log
-	m_asking = false;
-	if (!m_on || m_paused) co_return;
-	crashlog::Write(access == GeolocationAccessStatus::Allowed ? L"location: allowed" : L"location: not allowed");
-	if (access != GeolocationAccessStatus::Allowed) { Refuse(); co_return; }
+	if (!m_allowed) // it can be asked only while the app is on the screen
+	{
+		m_asking = true;
+		auto access = GeolocationAccessStatus::Unspecified;
+		try { access = co_await Geolocator::RequestAccessAsync(); }
+		catch (hresult_error const&) {} // already in the log
+		m_asking = false;
+		m_allowed = access == GeolocationAccessStatus::Allowed;
+		crashlog::Write(m_allowed ? L"location: allowed" : L"location: not allowed");
+		if (!m_on || m_paused) co_return;
+		if (!m_allowed) { Refuse(); co_return; }
+	}
 	try
 	{
 		m_locator = Geolocator();
@@ -53,8 +57,18 @@ fire_and_forget Location::Run()
 			crashlog::Write(L"location: status " + std::to_wstring(static_cast<int>(e.Status())));
 			if (e.Status() == PositionStatus::Disabled) m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this] { if (m_locator) Refuse(); });
 		});
+		if (m_useCompass) StartCompass();
+	}
+	catch (hresult_error const&) { Refuse(); }
+}
+
+// The map does without one.
+void Location::StartCompass()
+{
+	try
+	{
 		m_compass = Compass::GetDefault();
-		if (!m_compass) { crashlog::Write(L"location: no compass"); co_return; }
+		if (!m_compass) { crashlog::Write(L"location: no compass"); return; }
 		m_compass.ReportInterval(std::max(200u, m_compass.MinimumReportInterval()));
 		m_turned = m_compass.ReadingChanged([this](auto&&, CompassReadingChangedEventArgs const& e) {
 			auto const north = e.Reading().HeadingTrueNorth();
@@ -67,17 +81,25 @@ fire_and_forget Location::Run()
 			});
 		});
 	}
-	catch (hresult_error const&) { Refuse(); }
+	catch (hresult_error const&) { m_compass = nullptr; } // already in the log
+}
+
+void Location::StopCompass()
+{
+	if (!m_compass) return;
+	try
+	{
+		m_compass.ReadingChanged(m_turned);
+		m_compass.ReportInterval(0); // lets the sensor sleep
+	}
+	catch (hresult_error const&) {}
+	m_compass = nullptr;
+	m_heading = 999;
 }
 
 void Location::Halt()
 {
-	if (m_compass)
-	{
-		m_compass.ReadingChanged(m_turned);
-		m_compass.ReportInterval(0); // lets the sensor sleep
-		m_compass = nullptr;
-	}
+	StopCompass();
 	if (m_locator)
 	{
 		m_locator.PositionChanged(m_moved);
@@ -85,11 +107,11 @@ void Location::Halt()
 		m_locator = nullptr;
 		crashlog::Write(L"location: off");
 	}
-	m_heading = 999;
 }
 
 void Location::Refuse()
 {
+	m_allowed = false;
 	Stop();
 	refused();
 }
