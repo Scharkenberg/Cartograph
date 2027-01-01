@@ -420,7 +420,7 @@ namespace carto
 		return found;
 	}
 
-	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by)
+	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by, double heading)
 	{
 		uint32_t const now = ++m_ways;
 		auto const start = std::chrono::steady_clock::now();
@@ -430,7 +430,7 @@ namespace carto
 		{
 			auto const roads = OpenRoads();
 			count = roads.size();
-			if (count) route = FindRoute(roads, through, by, [&] { return now != m_ways; });
+			if (count) route = FindRoute(roads, through, by, [&] { return now != m_ways; }, heading);
 		}
 		catch (std::exception const& e) { Log(L"route: %hs", e.what()); }
 		Log(L"route: %ls in %zu regions, %.0f km, %lld ms", route ? L"found" : now != m_ways ? L"given up" : L"none", count, route ? route->meters / 1000 : 0,

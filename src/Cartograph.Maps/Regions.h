@@ -47,7 +47,7 @@ namespace carto
 		uint32_t GuideChanges() const { return m_guideChanges; } // another number once there is something new to read
 		std::optional<Details> Lookup(Point at, std::string const& name);
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.
-		std::optional<Route> Way(std::vector<Point> const& through, Travel by);
+		std::optional<Route> Way(std::vector<Point> const& through, Travel by, double heading = std::numeric_limits<double>::quiet_NaN()); // the heading: see FindRoute
 		std::vector<Route> OtherWays(Route const& route); // ended by the next Way
 
 		// Places of a category, or with these words, along a route; see FindAlong. A later call ends it with nothing.
