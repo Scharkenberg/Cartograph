@@ -83,17 +83,26 @@ namespace carto
 		return !size || (WriteFile(file.get(), from, DWORD(size), &done, &place) && done == size);
 	}
 
-	std::shared_ptr<Regions::Region> Regions::Load(uint32_t id) const
+	std::shared_ptr<Regions::Region> Regions::Load(uint32_t id, bool& useless) const
 	try
 	{
 		auto region = std::make_shared<Region>();
 		auto& r = *region;
 		r.file.attach(CreateFile2(Path(id).c_str(), GENERIC_READ | GENERIC_WRITE, ShareAll, OPEN_EXISTING, nullptr));
 		LARGE_INTEGER size{};
-		if (!r.file || !GetFileSizeEx(r.file.get(), &size) || !r.Read(0, &r.head, sizeof r.head) || r.head.mark != RegionHead::Mark || r.head.maxZoom > 16) return nullptr;
+		if (!r.file || !GetFileSizeEx(r.file.get(), &size)) return nullptr;
+		if (size.QuadPart < int64_t(sizeof r.head)) { useless = true; return nullptr; }
+		if (!r.Read(0, &r.head, sizeof r.head)) return nullptr;
+		if (r.head.mark != RegionHead::Mark)
+		{
+			useless = ((r.head.mark ^ RegionHead::Mark) & 0xFFFFFF) != 0; // another version's is good for that version
+			return nullptr;
+		}
+		if (r.head.maxZoom > 16) { useless = true; return nullptr; }
 		r.head.name[sizeof r.head.name - 1] = r.head.source[sizeof r.head.source - 1] = 0;
 		r.plan = RegionPlan(r.head.area, int(r.head.maxZoom));
 		r.tiles.resize(r.plan.count);
+		if (size.QuadPart < int64_t(sizeof r.head + r.tiles.size() * sizeof(Stored))) { useless = true; return nullptr; }
 		if (!r.Read(sizeof r.head, r.tiles.data(), r.tiles.size() * sizeof(Stored))) return nullptr;
 		r.end = sizeof r.head + r.tiles.size() * sizeof(Stored);
 		r.wanted = r.plan.count;
@@ -118,18 +127,32 @@ namespace carto
 		if (m_open) return;
 		m_open = true;
 		CreateDirectoryW(m_folder.c_str(), nullptr);
+		std::vector<std::wstring> others;
 		WIN32_FIND_DATAW found;
-		HANDLE const search = FindFirstFileExW((m_folder + L"\\*.region").c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, 0);
+		HANDLE const search = FindFirstFileExW((m_folder + L"\\*").c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, 0);
 		if (search != INVALID_HANDLE_VALUE)
 		{
 			do
 			{
-				auto const id = uint32_t(wcstoul(found.cFileName, nullptr, 10));
-				auto region = id ? Load(id) : nullptr;
-				Log(L"region %u: %ls, %u of %u tiles, %llu KB", id, region ? L"here" : L"cannot be read", region ? region->ready : 0, region ? region->wanted : 0, static_cast<unsigned long long>(region ? region->end >> 10 : 0));
+				std::wstring const name = found.cFileName;
+				auto const id = uint32_t(wcstoul(name.c_str(), nullptr, 10));
+				if (!id || name != std::to_wstring(id) + L".region") { others.push_back(name); continue; }
+				m_lastId = std::max(m_lastId, id);
+				bool useless = false;
+				auto region = Load(id, useless);
+				Log(L"region %u: %ls, %u of %u tiles, %llu KB", id, region ? L"here" : useless ? L"damaged, deleted" : L"cannot be read", region ? region->ready : 0, region ? region->wanted : 0, static_cast<unsigned long long>(region ? region->end >> 10 : 0));
 				if (region) m_regions[id] = std::move(region);
+				else if (useless) DeleteFileW(Path(id).c_str());
 			} while (FindNextFileW(search, &found));
 			FindClose(search);
+		}
+		// What an interrupted download or removal left behind: a file of places that never got its name, and places without their map.
+		for (auto const& name : others)
+		{
+			auto const id = uint32_t(wcstoul(name.c_str(), nullptr, 10));
+			WIN32_FILE_ATTRIBUTE_DATA about;
+			bool const lost = id && name == std::to_wstring(id) + L".guide" && !GetFileAttributesExW(Path(id).c_str(), GetFileExInfoStandard, &about) && GetLastError() == ERROR_FILE_NOT_FOUND;
+			if ((lost || name.ends_with(L".new")) && DeleteFileW((m_folder + L"\\" + name).c_str())) Log(L"regions: %ls was left over, deleted", name.c_str());
 		}
 		if (m_regions.empty()) return;
 		Continue();
@@ -206,7 +229,7 @@ namespace carto
 		CopyText(name, r.head.name);
 		r.wanted = uint32_t(std::count_if(r.tiles.begin(), r.tiles.end(), [](Stored t) { return !t.value; }));
 		r.end = sizeof r.head + r.tiles.size() * sizeof(Stored);
-		uint32_t const id = m_regions.empty() ? 1 : m_regions.rbegin()->first + 1;
+		uint32_t const id = ++m_lastId;
 		r.file.attach(CreateFile2(Path(id).c_str(), GENERIC_READ | GENERIC_WRITE, ShareAll, CREATE_ALWAYS, nullptr));
 		if (!r.file || !r.Write(0, &r.head, sizeof r.head) || !r.Write(sizeof r.head, r.tiles.data(), r.tiles.size() * sizeof(Stored))) throw_last_error();
 		Log(L"region %u: new, %u tiles to zoom %u from %ls", id, r.wanted, r.head.maxZoom, carto ? L"CARTO" : L"OpenFreeMap");
