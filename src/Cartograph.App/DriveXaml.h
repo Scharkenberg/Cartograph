@@ -4,7 +4,7 @@ LR"(
   <Grid x:Name="DriveSign" Visibility="Collapsed" VerticalAlignment="Top">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Border x:Name="DriveGround" BorderBrush="{ThemeResource Ink}">
-      <Button x:Name="DriveRepeat" Style="{StaticResource Flat}" AutomationProperties.Name="Say it again"><Grid MinHeight="112">
+      <Button x:Name="DriveRepeat" Style="{StaticResource Flat}" AutomationProperties.Name="Repeat"><Grid MinHeight="112">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Viewbox x:Name="DriveIconBox" Width="88" Height="88" Margin="12,10,12,10"><ContentControl x:Name="DriveIcon" IsTabStop="False"/></Viewbox>
         <ProgressRing x:Name="DriveBusy" Width="56" Height="56" Foreground="{ThemeResource Ink}"/>
@@ -28,7 +28,6 @@ LR"(
       </Grid></Button>
     </Border>
     <Border x:Name="DriveThen" Grid.Row="1" HorizontalAlignment="Left" BorderBrush="{ThemeResource Ink}"><StackPanel Orientation="Horizontal" Margin="20,4,16,8">
-      <TextBlock Style="{StaticResource Glyph}" FontSize="14" Foreground="{ThemeResource Ink}" Margin="0,0,10,0" Text="&#xE76C;"/>
       <Viewbox Width="36" Height="36"><ContentControl x:Name="DriveThenIcon" IsTabStop="False"/></Viewbox>
     </StackPanel></Border>
     <Border x:Name="DriveNote" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Background="#FFB000"><StackPanel Orientation="Horizontal" Margin="12,8,16,8">

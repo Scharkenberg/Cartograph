@@ -437,29 +437,31 @@ void Drive::Arrange(double top, bool wide)
 
 // ---- the voice ----
 
-// The turn in the language of the voice. On the spot it is the bare turn, before it also the road.
+// What is said for a turn, as the well-known navigation apps do. On the spot it is the bare turn, before it also the road.
 std::wstring Drive::Words(RouteStep const& s, bool whole) const
 {
 	static constexpr struct { RouteTurn turn; wchar_t const* english; wchar_t const* german; } words[]{
-		{ RouteTurn::Straight, L"go straight on", L"geradeaus" }, { RouteTurn::SlightLeft, L"bear left", L"halb links" }, { RouteTurn::Left, L"turn left", L"links abbiegen" },
-		{ RouteTurn::SharpLeft, L"turn sharp left", L"scharf links abbiegen" }, { RouteTurn::SlightRight, L"bear right", L"halb rechts" }, { RouteTurn::Right, L"turn right", L"rechts abbiegen" },
-		{ RouteTurn::SharpRight, L"turn sharp right", L"scharf rechts abbiegen" }, { RouteTurn::Back, L"turn around", L"wenden" }, { RouteTurn::Ferry, L"take the ferry", L"die F\u00E4hre nehmen" },
-		{ RouteTurn::Arrive, L"you have arrived", L"Ziel erreicht" }, { RouteTurn::Stop, L"you have reached your stop", L"Zwischenziel erreicht" },
-		{ RouteTurn::RampLeft, L"take the ramp on the left", L"links abfahren" }, { RouteTurn::RampRight, L"take the ramp on the right", L"rechts abfahren" }, { RouteTurn::Merge, L"merge", L"einf\u00E4deln" } };
+		{ RouteTurn::Straight, L"continue straight", L"weiter geradeaus" }, { RouteTurn::SlightLeft, L"bear left", L"halb links abbiegen" }, { RouteTurn::Left, L"turn left", L"links abbiegen" },
+		{ RouteTurn::SharpLeft, L"turn sharp left", L"scharf links abbiegen" }, { RouteTurn::SlightRight, L"bear right", L"halb rechts abbiegen" }, { RouteTurn::Right, L"turn right", L"rechts abbiegen" },
+		{ RouteTurn::SharpRight, L"turn sharp right", L"scharf rechts abbiegen" }, { RouteTurn::Back, L"make a U-turn", L"bitte wenden" }, { RouteTurn::Ferry, L"take the ferry", L"die F\u00E4hre nehmen" },
+		{ RouteTurn::Arrive, L"you have arrived at your destination", L"Sie haben Ihr Ziel erreicht" }, { RouteTurn::Stop, L"you have arrived at your stop", L"Sie haben Ihr Zwischenziel erreicht" },
+		{ RouteTurn::RampLeft, L"take the exit on the left", L"links abfahren" }, { RouteTurn::RampRight, L"take the exit on the right", L"rechts abfahren" }, { RouteTurn::Merge, L"merge", L"einf\u00E4deln" } };
+	static constexpr wchar_t const* english[]{ L"first", L"second", L"third", L"fourth", L"fifth", L"sixth" };
+	static constexpr wchar_t const* german[]{ L"erste", L"zweite", L"dritte", L"vierte", L"f\u00FCnfte", L"sechste" };
+	bool const arrive = s.Turn == RouteTurn::Arrive, end = arrive || s.Turn == RouteTurn::Stop;
+	if (whole && end) return m_german ? (arrive ? L"haben Sie Ihr Ziel erreicht" : L"haben Sie Ihr Zwischenziel erreicht") : arrive ? L"you will arrive at your destination" : L"you will arrive at your stop";
 	std::wstring text;
 	for (auto const& w : words) if (w.turn == s.Turn) text = m_german ? w.german : w.english;
 	if (s.Turn == RouteTurn::Roundabout)
 	{
-		auto const exit = std::to_wstring(s.Exit);
-		text = s.Exit < 1 ? (m_german ? L"in den Kreisverkehr" : L"enter the roundabout") : m_german ? L"im Kreisverkehr Ausfahrt " + exit : L"at the roundabout take exit " + exit;
+		if (s.Exit < 1 || s.Exit > 6) text = m_german ? L"in den Kreisverkehr fahren" : L"enter the roundabout";
+		else text = m_german ? L"im Kreisverkehr die " + std::wstring(german[s.Exit - 1]) + L" Ausfahrt nehmen" : L"at the roundabout, take the " + std::wstring(english[s.Exit - 1]) + L" exit";
 	}
-	bool const end = s.Turn == RouteTurn::Arrive || s.Turn == RouteTurn::Stop;
-	if (whole && end) return m_german ? (s.Turn == RouteTurn::Arrive ? L"am Ziel" : L"am Zwischenziel") : s.Turn == RouteTurn::Arrive ? L"you will arrive" : L"you will reach your stop";
 	if (!whole || end) return text;
 	auto const numbers = Numbers(s.Ref);
-	if (!s.Road.empty()) text += L", " + std::wstring(s.Road);
-	else if (!numbers.empty()) text += L", " + numbers.front();
-	if (std::wstring const toward(s.Toward); !toward.empty()) text += (m_german ? L", Richtung " : L", towards ") + toward.substr(0, toward.find(L','));
+	std::wstring const road = !s.Road.empty() ? std::wstring(s.Road) : numbers.empty() ? L"" : numbers.front();
+	if (!road.empty()) text += (m_german ? L" auf " : L" onto ") + road;
+	if (std::wstring const toward(s.Toward); !toward.empty()) text += (m_german ? L" Richtung " : L" towards ") + toward.substr(0, toward.find(L','));
 	return text;
 }
 
@@ -473,11 +475,11 @@ void Drive::Tell(GuidanceCall call)
 	{
 		double const meters = Rounded(m_state.Meters);
 		std::wstring distance;
-		if (meters < 1000) distance = std::to_wstring(int(meters)) + (m_german ? L" Metern " : L" meters ");
+		if (meters < 1000) distance = std::to_wstring(int(meters)) + (m_german ? L" Metern " : L" meters, ");
 		else
 		{
 			int const tenths = meters < 10000 ? int(meters / 100 + 0.5) : int(meters / 1000 + 0.5) * 10;
-			distance = std::to_wstring(tenths / 10) + (tenths % 10 ? (m_german ? L"," : L".") + std::to_wstring(tenths % 10) : L"") + (m_german ? (tenths == 10 ? L" Kilometer " : L" Kilometern ") : tenths == 10 ? L" kilometer " : L" kilometers ");
+			distance = std::to_wstring(tenths / 10) + (tenths % 10 ? (m_german ? L"," : L".") + std::to_wstring(tenths % 10) : L"") + (m_german ? (tenths == 10 ? L" Kilometer " : L" Kilometern ") : tenths == 10 ? L" kilometer, " : L" kilometers, ");
 		}
 		text = L"In " + distance + text;
 	}

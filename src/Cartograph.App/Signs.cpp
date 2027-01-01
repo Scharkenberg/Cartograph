@@ -34,21 +34,21 @@ Sign Turn(Cartograph::Maps::RouteStep const& s)
 	switch (s.Turn)
 	{
 	case RouteTurn::Start: return { L"Start", L"TurnStart", false };
-	case RouteTurn::SlightLeft: return { L"Slightly left", L"TurnSlight", true };
-	case RouteTurn::Left: return { L"Left", L"TurnRight", true };
+	case RouteTurn::SlightLeft: return { L"Slight left", L"TurnSlight", true };
+	case RouteTurn::Left: return { L"Turn left", L"TurnRight", true };
 	case RouteTurn::SharpLeft: return { L"Sharp left", L"TurnSharp", true };
-	case RouteTurn::SlightRight: return { L"Slightly right", L"TurnSlight", false };
-	case RouteTurn::Right: return { L"Right", L"TurnRight", false };
+	case RouteTurn::SlightRight: return { L"Slight right", L"TurnSlight", false };
+	case RouteTurn::Right: return { L"Turn right", L"TurnRight", false };
 	case RouteTurn::SharpRight: return { L"Sharp right", L"TurnSharp", false };
-	case RouteTurn::RampLeft: return { L"Ramp on the left", L"TurnRamp", true };
-	case RouteTurn::RampRight: return { L"Ramp on the right", L"TurnRamp", false };
+	case RouteTurn::RampLeft: return { L"Take ramp left", L"TurnRamp", true };
+	case RouteTurn::RampRight: return { L"Take ramp right", L"TurnRamp", false };
 	case RouteTurn::Merge: return { L"Merge", L"TurnMerge", false };
-	case RouteTurn::Back: return { L"Turn back", L"TurnBack", true };
+	case RouteTurn::Back: return { L"U-turn", L"TurnBack", true };
 	case RouteTurn::Roundabout: return { s.Exit > 0 ? L"Roundabout, exit " + std::to_wstring(s.Exit) : L"Roundabout", L"TurnRound", false };
 	case RouteTurn::Ferry: return { L"Ferry", L"TurnFerry", false };
 	case RouteTurn::Stop: return { L"Stop", L"TurnStop", false };
-	case RouteTurn::Arrive: return { L"Arrive", L"TurnArrive", false };
-	default: return { L"Straight on", L"TurnStraight", false };
+	case RouteTurn::Arrive: return { L"Destination", L"TurnArrive", false };
+	default: return { L"Continue straight", L"TurnStraight", false };
 	}
 }
 
