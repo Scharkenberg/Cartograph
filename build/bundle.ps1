@@ -32,10 +32,9 @@ foreach ($p in $platforms) {
 	"$p`: $($new.Count) of $($files.Count) files are new"
 }
 $results = $platforms | ForEach-Object -Parallel {
-	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:trees\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:trees\$_\" /v:m /nologo /clp:PerformanceSummary
+	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:trees\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:trees\$_\" /v:m /nologo
 	[pscustomobject]@{ Platform = $_; Code = $LASTEXITCODE; Log = $log }
 }
-foreach ($r in $results) { "== $($r.Platform), the slowest steps"; $r.Log | Where-Object { $_ -match '^\s*(\d+) ms\s+\S+\s+\d+ calls' -and [int]$Matches[1] -gt 2000 } }
 foreach ($r in $results) { if ($r.Code) { "== $($r.Platform)"; $r.Log | Select-String 'error|warning C' | Select-Object -Unique -First 30 } }
 if ($results | Where-Object Code) { throw 'The build failed.' }
 

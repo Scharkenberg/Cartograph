@@ -21,16 +21,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # What the first build of the day compiled; later ones compile only what changed since. Not for the bundle made by hand.
-      - id: day
+      # What the first build of the week compiled, about 1 GB; later ones compile only what changed since. Not for the bundle made by hand.
+      - id: week
         shell: pwsh
-        run: '"key=$env:ImageVersion-$(Get-Date -Format yyyyMMdd)" >> $env:GITHUB_OUTPUT'
+        run: '"key=$env:ImageVersion-$(Get-Date -UFormat %G-%V)" >> $env:GITHUB_OUTPUT'
       - id: trees
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: github.event_name == 'push'
         with:
           path: trees
-          key: "trees-${{ matrix.name }}-${{ hashFiles('src/pch.*', 'src/*.props', 'src/packages.config', 'build/bundle.ps1') }}-${{ steps.day.outputs.key }}"
+          key: "trees-${{ matrix.name }}-${{ hashFiles('src/pch.*', 'src/*.props', 'src/packages.config') }}-${{ steps.week.outputs.key }}"
       - id: build
         name: Build the bundle
         shell: pwsh
