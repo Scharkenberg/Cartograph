@@ -1,0 +1,45 @@
+# Makes the offline regions of regions/regions.txt and publishes them as the release "regions", where the app finds them.
+# Runs only when someone starts it. The OpenStreetMap files stay in the cache; "fresh" downloads them again.
+name: Regions
+on:
+  workflow_dispatch:
+    inputs:
+      fresh: { type: boolean, default: false, description: Download the newest OpenStreetMap data }
+permissions: { contents: write }
+concurrency: regions
+jobs:
+  regions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: ${{ !inputs.fresh }}
+        with: { path: osm, key: "osm-${{ github.run_id }}", restore-keys: osm- }
+      - id: get
+        run: |
+          mkdir -p osm out
+          for source in $(grep -v '^#' regions/regions.txt | cut -d'|' -f4 | sort -u); do
+            file=osm/$(basename $source).osm.pbf
+            [ -f $file ] && continue
+            curl -sfL --retry 3 -o $file https://download.geofabrik.de/$source-latest.osm.pbf
+            echo "new=1" >> $GITHUB_OUTPUT
+          done
+          ls -l osm
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.get.outputs.new
+        with: { path: osm, key: "osm-${{ github.run_id }}" }
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -qy libosmium2-dev libprotozero-dev zlib1g-dev libbz2-dev libexpat1-dev >/dev/null
+          core=src/Cartograph.Maps/core
+          g++ -std=c++20 -O2 regions/guide.cpp $core/Guide.cpp $core/Region.cpp $core/Index.cpp $core/Style.cpp -o guide -lz -lbz2 -lexpat -lpthread
+          for source in $(grep -v '^#' regions/regions.txt | cut -d'|' -f4 | sort -u); do
+            /usr/bin/time -f '%e s, %M KB' ./guide osm/$(basename $source).osm.pbf regions/regions.txt $source out 'frauenkirche' 'hauptstr 12' 'bahnhof' 'hauptbahnhof' 'bäckerei' 'markt 1 pirna' 'zwickau' 'str des 17 juni'
+            mv out/regions.json $(basename $source).json
+          done
+          jq -s 'add' *.json > out/regions.json; cat out/regions.json; ls -l out
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release view regions >/dev/null 2>&1 || gh release create regions --latest=false --target main --title 'Offline regions' \
+            --notes 'Places, addresses and details for use without the network, loaded by the app. Data © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright).'
+          gh release upload regions out/* --clobber

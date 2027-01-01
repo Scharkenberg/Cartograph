@@ -56,6 +56,11 @@ namespace winrt::Cartograph::Maps::implementation
 		event_token ViewChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_viewChanged.add(handler); }
 		void ViewChanged(event_token const& token) noexcept { m_viewChanged.remove(token); }
 		hstring Place() const { return m_engine ? m_engine->Place().first : hstring(); }
+		Cartograph::Maps::Address PinAddress() const
+		{
+			auto const a = m_engine ? m_engine->PinAddress() : carto::Address{};
+			return { to_hstring(a.street), to_hstring(a.quarter), to_hstring(a.town) };
+		}
 		hstring Region() const { return m_engine ? m_engine->Place().second : hstring(); }
 		Windows::UI::Xaml::Thickness CreditMargin() const { return m_creditBack.Margin(); }
 		void CreditMargin(Windows::UI::Xaml::Thickness const& value) { m_creditBack.Margin(value); }

@@ -33,7 +33,8 @@ namespace carto
 
 		// What the user marks. Positions never go into the log.
 		void SetHighlight(Category c) { Post([this, c] { m_settings.highlight = c; m_dirty = m_namesStale = true; }); }
-		void SetPin(std::optional<Point> at) { Post([this, at] { m_marks.pin = at; m_dirty = true; }); }
+		void SetPin(std::optional<Point> at);
+		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
 		void SetHere(std::optional<Point> at, double accuracy);
 		void SetHeading(double radians);
@@ -133,7 +134,7 @@ namespace carto
 		Clock::time_point m_powerChecked{};
 		bool m_saving{};
 
-		struct Shared { Camera camera; winrt::hstring place, region; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; bool follows{}; };
+		struct Shared { Camera camera; winrt::hstring place, region; Address address; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; bool follows{}; };
 		mutable std::mutex m_sharedLock;
 		Shared m_shared;
 		size_t m_nameCount{};

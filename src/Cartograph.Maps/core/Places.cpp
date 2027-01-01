@@ -23,13 +23,13 @@ namespace carto
 		}
 	}
 
-	Whereabouts Places::Find(Camera const& camera, std::vector<NamedTile> const& tiles)
+	Whereabouts Places::Find(Point center, double zoom, std::vector<NamedTile> const& tiles)
 	{
 		struct Best { double score = 1; std::string const* text{}; };
 		Best quarter, town, state, country;
-		double const km = 40075 / std::cosh(Pi * (1 - 2 * camera.center.y)); // per world width, at this latitude
+		double const km = 40075 / std::cosh(Pi * (1 - 2 * center.y)); // per world width, at this latitude
 		auto const weigh = [&](Best& best, Text kind, Point at, std::string const& text) {
-			double const score = std::hypot(at.x - camera.center.x, at.y - camera.center.y) * km / Reach(kind);
+			double const score = std::hypot(at.x - center.x, at.y - center.y) * km / Reach(kind);
 			if (score < best.score) best = { score, &text };
 		};
 
@@ -52,14 +52,44 @@ namespace carto
 		for (auto const& t : m_towns) weigh(town, t.kind, t.at, t.text);
 
 		Whereabouts found;
-		if (camera.zoom >= 12.5 && quarter.text)
+		if (zoom >= 12.5 && quarter.text)
 		{
 			found.place = *quarter.text;
 			if (town.text && *town.text != found.place) found.region = *town.text;
 		}
-		else if (camera.zoom >= 7) { if (town.text) found.place = *town.text; }
-		else if (camera.zoom >= 4.5 && state.text) found.place = *state.text;
+		else if (zoom >= 7) { if (town.text) found.place = *town.text; }
+		else if (zoom >= 4.5 && state.text) found.place = *state.text;
 		else if (country.text) found.place = *country.text;
 		return found;
+	}
+
+	std::optional<Address> Places::AddressOf(Point at, std::vector<NamedTile> const& tiles)
+	{
+		double const meters = 40075016.686 / std::cosh(Pi * (1 - 2 * at.y)); // per world width, at this latitude
+		double nearest = 80;
+		std::string const* street{};
+		bool seen = false;
+		for (auto const& [id, mesh] : tiles)
+		{
+			double const side = 1 / std::exp2(id.z), unit = side / TileExtent;
+			double const x = (at.x / side - id.x) * TileExtent, y = (at.y / side - id.y) * TileExtent;
+			seen = seen || (id.z >= 13 && x >= 0 && y >= 0 && x < TileExtent && y < TileExtent);
+			for (auto const& name : mesh->names)
+			{
+				if (name.kind != Text::Road) continue;
+				for (size_t i = 1; i < name.line.size(); ++i)
+				{
+					auto const a = name.line[i - 1], b = name.line[i];
+					double const dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+					double const t = length > 0 ? std::clamp(((x - a.x) * dx + (y - a.y) * dy) / length, 0.0, 1.0) : 0;
+					double const away = std::hypot(a.x + t * dx - x, a.y + t * dy - y) * unit * meters;
+					if (away < nearest) { nearest = away; street = &name.text; }
+				}
+			}
+		}
+		if (!seen) return {};
+		auto const around = Find(at, 14, tiles);
+		// With no quarter nearby, the place is the town itself.
+		return Address{ street ? *street : std::string(), around.place, around.region };
 	}
 }

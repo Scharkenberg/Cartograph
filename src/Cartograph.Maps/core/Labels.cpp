@@ -33,6 +33,11 @@ namespace carto
 			void Take(Box const& b) { Each(b, [&](auto& list) { list.push_back(b); return true; }); }
 		};
 
+		// In pixels. An even number, because the small letters of Segoe UI are half as high: their tops and feet are then both sharp.
+		double PixelSize(TextStyle const& style, double dpi) { return std::max(1L, std::lround(style.size * dpi / 2)) * 2.0; }
+		// What moves a line of text to the nearest row of pixels.
+		double ToRow(double y) { return std::round(y) - y; }
+
 		struct Candidate { Name const* name; TileId tile; double importance; };
 	}
 
@@ -88,7 +93,7 @@ namespace carto
 			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) {
 				return a.poi->rank != b.poi->rank ? a.poi->rank < b.poi->rank : std::pair{ a.mesh->NameOf(*a.poi), a.poi->x } < std::pair{ b.mesh->NameOf(*b.poi), b.poi->x };
 			});
-			double const size = style.size * dpi, dot = (highlighted ? 11 : 7) * dpi;
+			double const size = PixelSize(style, dpi), dot = (highlighted ? 11 : 7) * dpi;
 			size_t placedDots = 0;
 			for (auto const& [mesh, poi, anchor, at] : dots)
 			{
@@ -107,7 +112,7 @@ namespace carto
 					{
 						taken.Take(box);
 						for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
-							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2),
+							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2 + ToRow(top + height / 2 + g.base * size)),
 								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(highlighted ? 0 : 1), {} });
 						half = hw;
 						below = top + height - at.y;
@@ -117,7 +122,7 @@ namespace carto
 				}
 				if (!named && !highlighted) continue;
 				taken.Take(spot);
-				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, highlighted ? MarkColor::Accent : MarkColor::Muted);
+				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, poi->category == Category::Other ? MarkColor::Muted : MarkColor(int(MarkColor::Food) + int(poi->category) - int(Category::Food)));
 				out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 				++placedDots;
 			}
@@ -128,14 +133,14 @@ namespace carto
 		{
 			if (out.names >= 120) break;
 			auto const& style = GetTextStyle(c.name->kind);
-			double const side = scale / std::exp2(c.tile.z), size = style.size * dpi;
+			double const side = scale / std::exp2(c.tile.z), size = PixelSize(style, dpi);
 			Point const origin{ c.tile.x * side - camera.center.x * scale, c.tile.y * side - camera.center.y * scale };
 			auto const plane = [&](TilePoint p) { return Point{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }; };
 			uint8_t const color = style.onWater ? 2 : c.name->kind >= Text::Quarter ? 1 : 0;
-			auto const corners = [&](Glyph const& g, Point anchor, double x, double y, double cs, double sn, bool turns) {
+			auto const corners = [&](Glyph const& g, Point anchor, double x, double y, double cs, double sn, bool turns, double down = 0) {
 				for (int i = 0; i < 4; ++i)
 				{
-					double const px = (x + (i & 1 ? g.width : 0)) * size, py = (y + (i & 2 ? g.height : 0)) * size;
+					double const px = (x + (i & 1 ? g.width : 0)) * size, py = (y + (i & 2 ? g.height : 0)) * size + down;
 					out.vertices.push_back({ float(anchor.x), float(anchor.y), float(px * cs - py * sn), float(px * sn + py * cs),
 						i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, uint8_t(turns), color, {} });
 				}
@@ -152,7 +157,7 @@ namespace carto
 				if (shape.glyphs.empty() || !taken.Free(box)) continue;
 				taken.Take(box);
 				placed[c.name->text].push_back(at);
-				for (auto const& g : shape.glyphs) corners(g, anchor, g.x, g.y, 1, 0, false);
+				for (auto const& g : shape.glyphs) corners(g, anchor, g.x, g.y, 1, 0, false, ToRow(at.y + g.base * size));
 				out.spots.push_back({ world(anchor), float(-hw), float(-hh), float(hw), float(hh), c.name->text, std::string(KindName(c.name->kind)) });
 				++out.names;
 				continue;

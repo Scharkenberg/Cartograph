@@ -274,6 +274,19 @@ namespace carto
 		return found ? *found : Spot{ m_camera.ToWorld(screen), 0, 0, 0, 0, {}, {} };
 	}
 
+	// The address comes with the next names.
+	void Engine::SetPin(std::optional<Point> at)
+	{
+		auto const forget = [this] { std::lock_guard const lock(m_sharedLock); m_shared.address = {}; };
+		forget();
+		Post([=, this] {
+			forget();
+			m_marks.pin = at;
+			m_dirty = true;
+			if (at) m_namesStale = true;
+		});
+	}
+
 	void Engine::Retry()
 	{
 		Post([this] {
@@ -402,15 +415,17 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, tiles = std::move(tiles), highlight = m_settings.highlight, whole](auto&&) {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, whole](auto&&) {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
 			std::pair<int, int> changed{};
 			Whereabouts where;
+			std::optional<Address> address;
 			try
 			{
 				where = places->Find(camera, tiles);
+				if (pin) address = places->AddressOf(*pin, tiles);
 				glyphs->MakeRoom();
 				set = PlaceLabels(camera, tiles, *glyphs, highlight);
 				changed = glyphs->TakeChanged();
@@ -420,7 +435,7 @@ namespace carto
 			}
 			catch (...) { Log(L"names: %ls", to_message().c_str()); } // a map without names is better than none
 			Log(L"names: %zu placed, %zu to tap, in %.0f ms", set.names, set.spots.size(), Seconds(Clock::now() - begin) * 1000);
-			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed, place = to_hstring(where.place), region = to_hstring(where.region)]() mutable {
+			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed, pin, address, place = to_hstring(where.place), region = to_hstring(where.region)]() mutable {
 				self->m_placing = false;
 				self->m_dirty = true;
 				{
@@ -428,6 +443,12 @@ namespace carto
 					self->m_untold = self->m_untold || place != self->m_shared.place || region != self->m_shared.region;
 					self->m_shared.place = std::move(place);
 					self->m_shared.region = std::move(region);
+					auto const& now = self->m_marks.pin;
+					if (address && now && now->x == pin->x && now->y == pin->y)
+					{
+						self->m_untold = self->m_untold || *address != self->m_shared.address;
+						self->m_shared.address = *address;
+					}
 				}
 				if (!self->m_renderer) return;
 				if (!rows.empty()) self->m_renderer->SetAtlas(rows, changed.first, changed.second);

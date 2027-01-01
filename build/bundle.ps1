@@ -63,7 +63,16 @@ foreach ($p in $platforms) {
 	}
 }
 Run "$kit\makeappx.exe" bundle /o /bv $Version /d "$work\parts" /p "$dist\Cartograph.appxbundle"
-$cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Cartograph' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(10) -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
+# The same certificate for every build, when GitHub holds one (build\make-certificate.ps1); else one just for this build.
+if ($env:SIGNING_CERTIFICATE)
+{
+	$password, $data = $env:SIGNING_CERTIFICATE.Trim() -split ':', 2
+	$pfx = Join-Path ([IO.Path]::GetTempPath()) 'signing.pfx'
+	[IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($data))
+	try { $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password (ConvertTo-SecureString $password -AsPlainText -Force) }
+	finally { Remove-Item $pfx }
+}
+else { $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Cartograph' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddYears(10) -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}' }
 Export-Certificate -Cert $cert -FilePath "$dist\Cartograph.cer" | Out-Null
 Run "$kit\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint "$dist\Cartograph.appxbundle"
 Get-ChildItem $dist | ForEach-Object { "$($_.Name) $($_.Length) bytes" }

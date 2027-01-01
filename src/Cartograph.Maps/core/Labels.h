@@ -8,7 +8,8 @@
 namespace carto
 {
 	// One letter as a picture in the glyph atlas. Its box is relative to the middle of the name, in font units of 1 DIP size.
-	struct Glyph { float x, y, width, height, u0, v0, u1, v1; };
+	// base: where its line of text stands.
+	struct Glyph { float x, y, width, height, u0, v0, u1, v1, base{}; };
 
 	struct Shape { std::vector<Glyph> glyphs; float width{}, height{}; };
 
