@@ -30,7 +30,8 @@ namespace carto
 			std::lock_guard const lock(m_lock);
 			return !m_template.empty() && m_templateIsCarto == m_carto;
 		}
-		static constexpr int MaxZoom = 14;
+		// The highest zoom that has tiles: each server's own.
+		int MaxZoom() const { return m_maxZoom; }
 
 	private:
 		auto Start(winrt::Windows::Foundation::Uri const& uri)
@@ -43,6 +44,7 @@ namespace carto
 		winrt::Windows::Web::Http::HttpClient m_client;
 		winrt::hstring m_key;
 		std::atomic<bool> m_carto;
+		std::atomic<int> m_maxZoom{ 14 };
 		std::mutex m_lock;
 		std::mutex m_startLock; // HttpClient fails with E_CHANGED_STATE when two threads start a request at the same time
 		std::wstring m_template;

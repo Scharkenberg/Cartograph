@@ -85,6 +85,60 @@ namespace carto
 		return styles[size_t(kind)];
 	}
 
+	void FromProtomaps(Protomaps const& p, uint64_t type, std::string_view& layer, Attributes& a, int& rank)
+	{
+		auto detail = p.detail;
+		if (detail.ends_with("_link")) detail.remove_suffix(5);
+		if (p.tunnel) a.brunnel = "tunnel";
+		if (layer == "water")
+		{
+			if (p.kind == "playa") layer = {}; // a dry lake
+			else if (type == 2) layer = "waterway";
+			else if (type == 1) { layer = "water_name"; rank = p.minZoom; }
+		}
+		else if (layer == "landcover") a.cls = Any(p.kind, { "forest", "grassland" }) ? "wood" : std::string_view{};
+		else if (layer == "landuse")
+		{
+			if (Any(p.kind, { "runway", "taxiway" })) layer = "aeroway";
+			else if (Any(p.kind, { "park", "garden", "forest", "wood", "grass", "meadow", "wetland", "golf_course", "nature_reserve", "national_park", "protected_area", "recreation_ground", "dog_park", "playground", "village_green" })) a.cls = "park";
+			else a.cls = p.kind;
+		}
+		else if (layer == "buildings") layer = p.kind == "building" ? "building" : ""; // its parts lie within it
+		else if (layer == "boundaries")
+		{
+			layer = "boundary";
+			a.adminLevel = p.kind == "country" ? 2 : p.kind == "region" ? 4 : 99;
+		}
+		else if (layer == "roads")
+		{
+			layer = p.kind == "aeroway" ? "aeroway" : "transportation";
+			if (p.kind == "highway") a.cls = "motorway";
+			else if (p.kind == "major_road") a.cls = Any(detail, { "trunk", "primary", "secondary", "tertiary" }) ? detail : "primary";
+			else if (p.kind == "minor_road") a.cls = Any(detail, { "service", "driveway", "parking_aisle", "alley", "drive-through", "emergency_access" }) ? "service" : "minor";
+			else if (p.kind == "rail") a.cls = detail == "disused" ? "" : "rail";
+			else if (p.kind == "path") a.cls = Any(detail, { "pier", "corridor" }) ? "" : "path";
+		}
+		else if (layer == "places")
+		{
+			layer = "place";
+			rank = std::clamp(20 - p.population, 0, 99);
+			if (p.kind == "country") a.cls = "country";
+			else if (p.kind == "region") a.cls = "state";
+			else if (p.kind == "macrohood") a.cls = "suburb";
+			else if (p.kind == "neighbourhood") a.cls = "neighbourhood";
+			else if (p.kind == "locality") a.cls = Any(detail, { "city", "town", "village" }) ? detail : "hamlet";
+		}
+		else if (layer == "pois")
+		{
+			layer = "poi";
+			a.subclass = p.kind;
+			a.cls = Any(p.kind, { "bus_stop", "bus_station" }) ? "bus" : Any(p.kind, { "station", "halt", "tram_stop", "subway_entrance" }) ? "railway" : p.kind == "pub" ? "beer" : p.kind;
+			// The zoom from which each is worth a name; PlaceLabels asks for at most 10, 30 and 255.
+			rank = p.minZoom <= 15 ? std::max(0, p.minZoom - 5) : p.minZoom == 16 ? 20 : 40;
+		}
+		else layer = {};
+	}
+
 	Fill FillFor(std::string_view layer, Attributes const& a)
 	{
 		if (layer == "water") return Fill::Water;

@@ -290,7 +290,7 @@ namespace carto
 		Advance(seconds);
 
 		++m_frame;
-		auto const cover = FindCover(m_camera, Source::MaxZoom, [this](TileId t) {
+		auto const cover = FindCover(m_camera, m_source->MaxZoom(), [this](TileId t) {
 			auto const it = m_tiles.find(t.Key());
 			return it != m_tiles.end() && it->second.ready;
 		});

@@ -288,6 +288,33 @@ int main(int argc, char** argv)
 	for (auto const& v : mesh->vertices) CHECK(v.x >= -64 && v.x <= 4160 && v.y >= -64 && v.y <= 4160);
 	CHECK(std::count_if(mesh->names.begin(), mesh->names.end(), [](auto const& n) { return n.kind == Text::Town; }) == 0);
 
+	// The same things in the Protomaps schema, which CARTO uses.
+	{
+		Bytes tile;
+		Layer water, landuse, building, road, place, poi, earth;
+		earth.Add(3, { Rect(0, 0, 4096, 4096) }, { { "kind", "earth" } });
+		water.Add(3, { Rect(0, 0, 500, 500) }, { { "kind", "lake" } });
+		water.Add(2, { { { 0, 900 }, { 900, 900 } } }, { { "kind", "stream" }, { "name", "Brook" } });
+		water.Add(1, { { { 250, 250 } } }, { { "kind", "lake" }, { "name", "Lake" } });
+		landuse.Add(3, { Rect(1000, 0, 1500, 500) }, { { "kind", "forest" } });
+		landuse.Add(3, { Rect(1000, 600, 1100, 700) }, { { "kind", "farmland" } });
+		building.Add(3, { Rect(2000, 0, 2100, 100) }, { { "kind", "building" } });
+		building.Add(3, { Rect(2000, 0, 2050, 50) }, { { "kind", "building_part" } });
+		road.Add(2, { { { 0, 2000 }, { 4096, 2000 } } }, { { "kind", "major_road" }, { "kind_detail", "secondary_link" }, { "name", "Ring" } });
+		road.Add(2, { { { 0, 3000 }, { 4096, 3000 } } }, { { "kind", "ferry" }, { "name", "Ferry" } });
+		place.Add(1, { { { 2000, 2000 } } }, { { "kind", "locality" }, { "kind_detail", "town" }, { "name", "Smallville" } });
+		poi.Add(1, { { { 100, 100 } } }, { { "kind", "bus_stop" }, { "name", "Ring" } });
+		earth.Write(tile, "earth"); water.Write(tile, "water"); landuse.Write(tile, "landuse"); building.Write(tile, "buildings");
+		road.Write(tile, "roads"); place.Write(tile, "places"); poi.Write(tile, "pois");
+		TileMesh const m = BuildTile(tile);
+		CHECK(FillArea(m, Fill::Water) == 500 * 500 && FillArea(m, Fill::Green) == 500 * 500 && FillArea(m, Fill::Building) == 100 * 100 && FillArea(m, Fill::Built) == 0);
+		auto const has = [&](Line line) { return std::any_of(m.batches.begin(), m.batches.end(), [&](Batch const& b) { return b.line == line; }); };
+		CHECK(has(Line::Medium) && has(Line::Waterway) && !has(Line::Minor) && !has(Line::Major));
+		auto const named = [&](Text kind, std::string_view text) { return std::any_of(m.names.begin(), m.names.end(), [&](Name const& n) { return n.kind == kind && n.text == text; }); };
+		CHECK(m.names.size() == 3 && named(Text::Water, "Lake") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
+		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
+	}
+
 	// Damaged data is refused, never read past its end.
 	for (int round = 0; round < 4000; ++round)
 	{

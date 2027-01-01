@@ -1,5 +1,5 @@
 // What the map looks like: one small table instead of a downloaded style. Layer names are those of the OpenMapTiles schema,
-// which both CARTO and OpenFreeMap use.
+// which OpenFreeMap uses. CARTO uses the Protomaps schema, which is put into the same words first.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -37,6 +37,11 @@ namespace carto
 	TextStyle const& GetTextStyle(Text kind);
 
 	struct Attributes { std::string_view cls, subclass, brunnel; int adminLevel{ 99 }; bool maritime{}, intermittent{}; };
+	// What a feature of the Protomaps schema says; there, every feature has a kind.
+	struct Protomaps { std::string_view kind, detail; int minZoom{ 16 }, population{}; bool tunnel{}; };
+	// Changes layer, attributes and rank to what OpenMapTiles would say. type: 1 point, 2 line, 3 area.
+	void FromProtomaps(Protomaps const& p, uint64_t type, std::string_view& layer, Attributes& a, int& rank);
+
 	Fill FillFor(std::string_view layer, Attributes const& a);
 	Line LineFor(std::string_view layer, Attributes const& a);
 	Text TextFor(std::string_view layer, Attributes const& a);

@@ -325,28 +325,31 @@ namespace carto
 
 		void ReadLayer(std::span<uint8_t const> data, Builder& out)
 		{
-			std::string_view layer;
+			std::string_view layerName;
 			std::vector<std::string_view> keys;
 			std::vector<Value> values;
 			std::vector<std::span<uint8_t const>> features;
 			int extent = TileExtent;
 			for (Reader r(data); r.Next();)
 			{
-				if (r.field == 1) layer = r.String();
+				if (r.field == 1) layerName = r.String();
 				else if (r.field == 2) features.push_back(r.Bytes());
 				else if (r.field == 3) keys.push_back(r.String());
 				else if (r.field == 4) values.push_back(ReadValue(Reader(r.Bytes())));
 				else if (r.field == 5 && r.wire == 0) extent = int(std::clamp<uint64_t>(r.Varint(), 1, 65536));
 				else r.Skip();
 			}
-			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place", "poi" };
-			if (std::find(std::begin(used), std::end(used), layer) == std::end(used)) return;
+			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place", "poi",
+				"buildings", "boundaries", "roads", "places", "pois" }; // these five are the Protomaps schema's
+			if (std::find(std::begin(used), std::end(used), layerName) == std::end(used)) return;
 
 			std::vector<Ring> parts, polygon;
 			Ring scratch;
 			for (auto const& feature : features)
 			{
 				Attributes a;
+				Protomaps p;
+				std::string_view layer = layerName;
 				std::string_view name;
 				int rank = 50;
 				uint64_t type = 0;
@@ -369,12 +372,19 @@ namespace carto
 							else if (key == "intermittent") a.intermittent = value.number != 0;
 							else if (key == "rank") rank = int(std::clamp<int64_t>(value.number, 0, 99));
 							else if (key == "name") name = value.text;
+							else if (key == "kind") p.kind = value.text;
+							else if (key == "kind_detail") p.detail = value.text;
+							else if (key == "min_zoom") p.minZoom = int(std::clamp<int64_t>(value.number, 0, 99));
+							else if (key == "population_rank") p.population = int(std::clamp<int64_t>(value.number, 0, 99));
+							else if (key == "is_tunnel") p.tunnel = value.number != 0;
 						}
 					}
 					else if (r.field == 3 && r.wire == 0) type = r.Varint();
 					else if (r.field == 4) geometry = r.Bytes();
 					else r.Skip();
 				}
+
+				if (!p.kind.empty()) FromProtomaps(p, type, layer, a, rank);
 
 				if (layer == "poi")
 				{
@@ -388,13 +398,16 @@ namespace carto
 					std::string_view const kind = a.subclass.empty() || a.subclass == "yes" || a.cls == "place_of_worship" ? a.cls : a.subclass;
 					size_t cut = std::min<size_t>(name.size(), 200);
 					while (cut < name.size() && cut && (name[cut] & 0xC0) == 0x80) --cut; // not within a letter
-					Poi const p{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)) };
-					out.mesh.poiText.append(name.substr(0, cut)).append(kind.substr(0, p.kindSize));
-					out.mesh.pois.push_back(p);
+					Poi const poi{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)) };
+					out.mesh.poiText.append(name.substr(0, cut)).append(kind.substr(0, poi.kindSize));
+					out.mesh.pois.push_back(poi);
+					continue;
 				}
-				else if (Text const text = TextFor(layer, a); text != Text::None)
+				// In the Protomaps schema a road carries its own name.
+				bool const namedRoad = !p.kind.empty() && layer == "transportation";
+				Text const text = TextFor(namedRoad ? "transportation_name" : layer, a);
+				if (text != Text::None && !name.empty() && type != 3)
 				{
-					if (name.empty() || type == 3) continue;
 					ReadGeometry(geometry, extent, parts, type == 1);
 					for (auto& way : parts)
 					{
@@ -407,11 +420,12 @@ namespace carto
 							if (way[0][0] < 0 || way[0][0] >= TileExtent || way[0][1] < 0 || way[0][1] >= TileExtent) continue;
 						}
 						Name n{ text, rank, std::string(name), {} };
-						for (auto const& p : way) n.line.push_back({ float(p[0]), float(p[1]) });
+						for (auto const& at : way) n.line.push_back({ float(at[0]), float(at[1]) });
 						out.mesh.names.push_back(std::move(n));
 					}
 				}
-				else if (type == 2)
+				if (text != Text::None && !namedRoad) continue;
+				if (type == 2)
 				{
 					Line const line = LineFor(layer, a);
 					if (line == Line::None) continue;

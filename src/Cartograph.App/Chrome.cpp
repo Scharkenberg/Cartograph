@@ -519,7 +519,9 @@ void Chrome::Highlight(Cartograph::Maps::Highlight kind)
 	for (auto const& [name, own] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
 		Find<Primitives::ToggleButton>(name).IsChecked(own == kind);
 	// Places are only in the tiles from zoom 14 on.
-	if (auto v = Now(); kind != Highlight::None && v.zoom < 14.1) { v.zoom = 14.1; Go(v); }
+	// From here on the tiles hold all places: CARTO's a zoom later than OpenFreeMap's.
+	double const nearby = m_map.CartoKey().empty() ? 14.1 : 15.1;
+	if (auto v = Now(); kind != Highlight::None && v.zoom < nearby) { v.zoom = nearby; Go(v); }
 }
 
 void Chrome::Search(std::wstring const& text)
