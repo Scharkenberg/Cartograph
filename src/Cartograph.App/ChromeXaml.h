@@ -322,14 +322,14 @@ LR"(
             <ToggleButton x:Name="RouteTurns" Grid.Column="2" Style="{StaticResource Filter}" Height="48" AutomationProperties.Name="Turns" ToolTipService.ToolTip="Turns"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8FD;"/></ToggleButton>
             <Button x:Name="RouteGo" Grid.Column="3" Style="{StaticResource Action}" Background="{ThemeResource Way}" AutomationProperties.Name="Go" ToolTipService.ToolTip="Go"><Grid>
               <Path x:Name="RouteGoReal" Width="20" Height="20" Stretch="Uniform" Fill="White" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/>
-              <TextBlock x:Name="RouteGoTry" Style="{StaticResource Glyph}" FontSize="20" Foreground="White" Text="&#xE768;"/></Grid></Button>
+              <TextBlock x:Name="RouteGoLook" Style="{StaticResource Glyph}" FontSize="20" Foreground="White" Text="&#xE7B3;"/></Grid></Button>
           </Grid>
           <StackPanel x:Name="RouteSteps"/>
       </StackPanel></ScrollViewer>
 
 
       <Grid x:Name="DriveBar" Visibility="Collapsed" Height="76">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Button x:Name="DriveEnd" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="End" ToolTipService.ToolTip="End"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE711;"/></Button>
         <Button x:Name="DriveOverview" Grid.Column="1" Style="{StaticResource Flat}" VerticalAlignment="Stretch" AutomationProperties.Name="Overview" ToolTipService.ToolTip="Overview"><StackPanel>
           <TextBlock x:Name="DriveArrival" FontSize="28" FontWeight="SemiBold" Foreground="{ThemeResource Ink}"/>
@@ -339,6 +339,9 @@ LR"(
           <TextBlock x:Name="DriveSpeed" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock x:Name="DriveSpeedUnit" FontSize="12" HorizontalAlignment="Center" Text="km/h"/></StackPanel></Button>
         <Button x:Name="DriveSound" Grid.Column="3" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Voice" ToolTipService.ToolTip="Voice"><TextBlock x:Name="DriveSoundSign" Style="{StaticResource Glyph}" FontSize="22"/></Button>
+        <Button x:Name="DriveBack" Grid.Column="2" Style="{StaticResource Flat}" Width="52" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Back" ToolTipService.ToolTip="Back"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE76B;"/></Button>
+        <Button x:Name="DriveNext" Grid.Column="3" Style="{StaticResource Flat}" Width="52" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Next" ToolTipService.ToolTip="Next"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE76C;"/></Button>
+        <Button x:Name="DriveLive" Grid.Column="4" Style="{StaticResource Flat}" Width="64" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Background="{ThemeResource Way}" AutomationProperties.Name="Go from here" ToolTipService.ToolTip="Go from here"><Path Width="22" Height="22" Stretch="Uniform" Fill="White" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/></Button>
       </Grid>
 
       <Grid x:Name="AlongBar" Visibility="Collapsed">
@@ -446,6 +449,9 @@ LR"(
           <TextBlock Text="Frame times" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="36,0,64,0"/>
           <ToggleSwitch x:Name="StatsRow" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Frame times"/>
         </Grid>
+        <Button x:Name="SimulateRow" Style="{StaticResource Row}" Height="52" Margin="-16,0"><Grid>
+          <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE768;"/>
+          <TextBlock Text="Simulate the route" FontSize="15" VerticalAlignment="Center" Margin="36,0,36,0"/></Grid></Button>
         <Button x:Name="LogRow" Style="{StaticResource Row}" Height="52" Margin="-16,0"><Grid>
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE8A5;"/>
           <TextBlock Text="Log" FontSize="15" VerticalAlignment="Center" Margin="36,0,36,0"/>

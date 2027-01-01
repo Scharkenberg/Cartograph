@@ -294,6 +294,13 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Primitives::ToggleButton>(L"RouteTurns").Click([this](auto&&, auto&&) { ListSteps(); });
 	Find<Button>(L"RouteGo").Click([this](auto&&, auto&&) { StartDrive(); });
 	m_drive.ended = [this] { EndDrive(); };
+	m_drive.live = [this] {
+		if (IsHere(m_to)) return;
+		EndDrive();
+		m_from = Spot{ L"My location", L"here", 0, 0 };
+		FindRoute(true);
+	};
+	Find<Button>(L"SimulateRow").Click([this](auto&&, auto&&) { ShowSettings(false); Simulate(); });
 	m_drive.overview = [this](Cartograph::Maps::Route const& r) { m_map.IsFollowing(false); Show(r.South(), r.West(), r.North(), r.East()); };
 	m_drive.resized = [this] { Arrange(); ColorBars(); };
 	m_drive.night = [this](bool dark) { m_night = dark; ApplyLook(); };
@@ -346,7 +353,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (m_drive.IsOn()) { m_drive.Moved(latitude, longitude, accuracy); return; }
 		m_map.ShowLocation(latitude, longitude, accuracy);
 		Write();
-		if (first && m_bar == Bar::Route && (IsHere(m_from) || IsHere(m_to))) FindRoute(); // it was waiting for this
+		if (first && m_bar == Bar::Route && (IsHere(m_from) || IsHere(m_to))) FindRoute(m_goLive); // it was waiting for this
 	};
 	m_location.turned = [this](double degrees) { if (m_drive.IsOn()) m_drive.Turned(degrees); else m_map.Heading(degrees); };
 	m_location.refused = [this] {
@@ -1064,8 +1071,9 @@ void Chrome::ListVias()
 	}
 }
 
-fire_and_forget Chrome::FindRoute()
+fire_and_forget Chrome::FindRoute(bool live)
 {
+	m_goLive = live;
 	using Cartograph::Maps::RouteMode;
 	int const mine = ++m_routes;
 	auto const time = Find<TextBlock>(L"RouteTime"), about = Find<TextBlock>(L"RouteAbout");
@@ -1131,6 +1139,7 @@ fire_and_forget Chrome::FindRoute()
 	Choose(0);
 	Find<ScrollViewer>(L"RouteBar").ChangeView(nullptr, 0.0, nullptr);
 	ShowChoices();
+	if (live && m_bar == Bar::Route) { StartDrive(); co_return; }
 	// The others take longer, so they come after the first.
 	try { for (auto const& other : co_await m_map.FindAlternativesAsync(route)) if (mine == m_routes) m_choices.push_back(other); }
 	catch (hresult_error const&) {} // already in the log
@@ -1172,7 +1181,10 @@ void Chrome::ListRoutes()
 	Find(L"RouteAbout").Visibility(shown(!m_route));
 	Find(L"RouteTools").Visibility(shown(!!m_route));
 	Find(L"RouteGoReal").Visibility(shown(IsHere(m_from)));
-	Find(L"RouteGoTry").Visibility(shown(!IsHere(m_from)));
+	Find(L"RouteGoLook").Visibility(shown(!IsHere(m_from)));
+	auto const go = box_value(IsHere(m_from) ? L"Go" : L"Preview");
+	ToolTipService::SetToolTip(Find(L"RouteGo"), go);
+	Automation::AutomationProperties::SetName(Find(L"RouteGo"), unbox_value<hstring>(go));
 	if (!m_route) return;
 	for (size_t i = 0; i < m_choices.size(); ++i)
 	{
@@ -1314,8 +1326,15 @@ void Chrome::ListSteps()
 	}
 }
 
-// From the user's place it is real; from anywhere else it shows what the way would be like.
-void Chrome::StartDrive(double skip)
+void Chrome::StartDrive() { BeginDrive(IsHere(m_from) ? Drive::Kind::Live : Drive::Kind::Preview); }
+
+void Chrome::Simulate(double skip)
+{
+	BeginDrive(Drive::Kind::Simulated);
+	m_drive.Skip(skip);
+}
+
+void Chrome::BeginDrive(Drive::Kind kind)
 {
 	if (!m_route || m_drive.IsOn()) return;
 	++m_routes; // no other routes any more
@@ -1323,8 +1342,7 @@ void Chrome::StartDrive(double skip)
 	stops.push_back(Placed(*m_to));
 	ShowBar(Bar::Drive);
 	m_sheet.UpdateLayout();
-	m_drive.Start(m_route, std::move(stops), m_mode, !IsHere(m_from));
-	if (skip > 0) m_drive.Skip(skip);
+	m_drive.Start(m_route, std::move(stops), m_mode, kind);
 	ShowLocating();
 }
 
@@ -1760,6 +1778,7 @@ void Chrome::ShowSettings(bool show)
 {
 	Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
 	Find<Button>(L"AreaChoose").IsEnabled(m_bar != Bar::Drive);
+	Find<Button>(L"SimulateRow").IsEnabled(m_route && (m_bar == Bar::Route || m_bar == Bar::Along));
 	if (show) ShowOffers();
 	ColorBars();
 }
