@@ -18,11 +18,10 @@ public static class Launcher {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
-foreach ($arguments in 'map log dark region=dresden size=640,360 view=51.0504,13.7373,16,0,0 find=pirna pick from=51.0640,13.7460 drive=26600',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 bike drive=900',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 foot drive=99999') {
+foreach ($arguments in 'map log light region=dresden size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 preview',
+	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 drive=300') {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
-	Start-Sleep $(if ($arguments -match 'region=|drive=') { 20 } else { 10 })
+	Start-Sleep $(if ($arguments -match 'region=|drive=|preview') { 20 } else { 10 })
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"

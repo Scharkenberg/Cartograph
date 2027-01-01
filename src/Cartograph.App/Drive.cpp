@@ -43,7 +43,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 	m_ticking.Tick([this](auto&&, auto&&) { Tick(); });
 	Find<Button>(L"DriveEnd").Click([this](auto&&, auto&&) { ended(); });
 	Find<Button>(L"DriveOverview").Click([this](auto&&, auto&&) { overview(m_route); });
-	Find<Button>(L"DriveRepeat").Click([this](auto&&, auto&&) { Tell(GuidanceCall::Early); });
+	Find<Button>(L"DriveRepeat").Click([this](auto&&, auto&&) { if (m_kind == Kind::Preview) StepBy(1); else Tell(GuidanceCall::Early); });
 	Find<Button>(L"DriveSound").Click([this](auto&&, auto&&) {
 		m_mute = !m_mute;
 		Settings().Insert(L"mute", box_value(m_mute));
@@ -51,17 +51,20 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 		Write();
 	});
 	Find<Button>(L"DrivePace").Click([this](auto&&, auto&&) {
-		if (!m_trying) return;
+		if (m_kind != Kind::Simulated) return;
 		m_pace = m_pace == 1 ? 2 : m_pace == 2 ? 5 : m_pace == 5 ? 10 : 1;
 		Write();
 	});
+	Find<Button>(L"DriveBack").Click([this](auto&&, auto&&) { StepBy(-1); });
+	Find<Button>(L"DriveNext").Click([this](auto&&, auto&&) { StepBy(1); });
+	Find<Button>(L"DriveLive").Click([this](auto&&, auto&&) { live(); });
 	Find(L"DriveSign").SizeChanged([this](auto&&, auto&&) { if (m_on) resized(); });
 }
 
-void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, bool tryOut)
+void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, Kind kind)
 {
 	m_on = true;
-	m_trying = tryOut;
+	m_kind = kind;
 	m_route = std::move(route);
 	m_guidance = Guidance(m_route);
 	m_steps.clear();
@@ -74,17 +77,23 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, bool try
 	m_zoom = 17;
 	m_compass = m_heading = std::nan("");
 	m_silent = m_apart = m_wait = 0;
+	m_lastLatitude = m_lastLongitude = 0;
+	m_turn = 0;
 	m_pace = 1;
 	m_shown = UINT32_MAX;
 	m_german = m_voice.IsGerman();
-	crashlog::Write(tryOut ? L"drive: trying out" : L"drive: begins");
+	crashlog::Write(kind == Kind::Live ? L"drive: begins" : kind == Kind::Preview ? L"drive: preview" : L"drive: simulated");
+	bool const preview = kind == Kind::Preview;
+	for (auto const name : { L"DriveBack", L"DriveNext", L"DriveLive" }) Show(Find(name), preview);
+	Show(Find(L"DriveSound"), !preview);
 
 	m_map.ShowRoutes(single_threaded_vector<Route>({ m_route }).GetView(), 0);
-	m_map.AvoidsCarto(!unbox_value_or<bool>(Settings().TryLookup(L"keyGuides"), false));
 	m_map.IsFollowing(true);
+	if (preview) { StepBy(1); return; }
+	m_map.AvoidsCarto(!unbox_value_or<bool>(Settings().TryLookup(L"keyGuides"), false));
 	m_awake = Windows::System::Display::DisplayRequest();
 	m_awake.RequestActive();
-	if (!tryOut)
+	if (kind == Kind::Live)
 	{
 		m_location.Precise(true);
 		if (!m_location.IsOn()) m_location.Start();
@@ -124,7 +133,7 @@ fire_and_forget Drive::KeepRunning()
 		});
 		bool const allowed = co_await session.RequestExtensionAsync() == ExtendedExecutionResult::Allowed;
 		crashlog::Write(allowed ? L"drive: may go on in the background" : L"drive: only on the screen");
-		if (!allowed || !m_on || m_trying || m_session) session.Close();
+		if (!allowed || !m_on || m_kind != Kind::Live || m_session) session.Close();
 		else m_session = session;
 	}
 	catch (hresult_error const&) {} // already in the log
@@ -139,26 +148,48 @@ void Drive::Tick()
 	if (m_apart > 10 && m_mode != RouteMode::Foot && m_speed > 2) Recenter();
 	if (m_state.HasArrived) return;
 
-	bool const tunnel = !m_trying && ++m_silent > 2 && m_silent < 180 && m_mode == RouteMode::Car && m_speed > 5 && !m_state.IsOff;
-	if (!m_trying && !tunnel) return;
-	if (m_trying)
+	if (m_kind == Kind::Live)
+	{
+		// In a tunnel a car goes on as before, but not for long, and never as far as the end. All others stand still.
+		++m_silent;
+		bool const tunnel = m_silent > 2 && m_silent < 45 && m_mode == RouteMode::Car && m_speed > 5 && !m_state.IsOff && m_state.MetersLeft > 100;
+		if (!tunnel)
+		{
+			if (IsLost()) m_speed = 0;
+			if (m_silent == 7 || m_silent == 45) Write();
+			return;
+		}
+		m_along = m_state.Along + m_speed;
+	}
+	else
 	{
 		if (!m_visible) return;
 		auto const& s = m_steps[m_state.Step];
 		m_speed = s.Seconds > 0 ? std::clamp(s.Meters / s.Seconds, 1.0, 45.0) : 1.4;
 		m_along = std::max(m_along, m_state.Along) + m_speed * m_pace;
 	}
-	else m_along = m_state.Along + m_speed; // no satellites: goes on as before
 	auto const at = m_guidance.At(m_along);
 	Follow(at.Latitude, at.Longitude, 5, at.Bearing, m_speed);
 }
 
 void Drive::Moved(double latitude, double longitude, double accuracy)
 {
-	if (m_trying || m_state.HasArrived) return;
+	if (m_kind != Kind::Live || m_state.HasArrived) return;
 	if (accuracy > 150) return; // from a radio mast
+	bool const lost = IsLost();
 	m_silent = 0;
 	double const speed = m_location.Speed(), course = m_location.Course();
+	// Positions tremble, most of all indoors. Who stands still stays where they are.
+	constexpr double degree = 111320;
+	double const moved = std::hypot((latitude - m_lastLatitude) * degree, (longitude - m_lastLongitude) * degree * std::cos(latitude * 0.0174533));
+	if (!(speed >= 0.5) && !m_state.IsOff && moved < std::clamp(accuracy, 5.0, 100.0))
+	{
+		m_speed = 0;
+		if (lost || m_visible) Write();
+		return;
+	}
+	m_lastLatitude = latitude;
+	m_lastLongitude = longitude;
 	m_speed = std::isnan(speed) ? 0 : speed;
 	Follow(latitude, longitude, accuracy, course, m_speed);
 }
@@ -166,7 +197,7 @@ void Drive::Moved(double latitude, double longitude, double accuracy)
 void Drive::Turned(double heading)
 {
 	m_compass = heading;
-	if (m_mode == RouteMode::Foot && !m_trying) Move(0.2);
+	if (m_mode == RouteMode::Foot && m_kind == Kind::Live) Move(0.2);
 }
 
 void Drive::Follow(double latitude, double longitude, double accuracy, double heading, double speed)
@@ -198,7 +229,7 @@ void Drive::Follow(double latitude, double longitude, double accuracy, double he
 
 fire_and_forget Drive::FindAgain()
 {
-	if (m_searching || m_wait || m_trying) co_return;
+	if (m_searching || m_wait || m_kind != Kind::Live) co_return;
 	m_searching = true;
 	crashlog::Write(L"drive: left the route");
 	std::vector<double> places{ m_state.Latitude, m_state.Longitude };
@@ -222,6 +253,37 @@ fire_and_forget Drive::FindAgain()
 	Follow(at.Latitude, at.Longitude, 20, m_speed > 2 ? at.Bearing : std::nan(""), m_speed);
 }
 
+// The turn with this number, seen from a little before it. Nothing moves until the next press.
+void Drive::StepBy(int by)
+{
+	size_t const turn = size_t(std::clamp<int>(int(m_turn) + by, 1, std::max(1, int(m_steps.size()) - 1)));
+	if (turn == m_turn || turn >= m_steps.size()) return;
+	m_turn = turn;
+	double before = 0, meters = 0, seconds = 0;
+	m_state = {};
+	for (size_t i = 0; i < m_steps.size(); ++i)
+	{
+		if (i < turn) { before += m_steps[i].Meters; if (i && m_steps[i].Turn == RouteTurn::Stop) ++m_state.Stops; }
+		else { meters += m_steps[i].Meters; seconds += m_steps[i].Seconds; }
+	}
+	double const leg = m_steps[turn - 1].Meters;
+	auto const at = m_guidance.At(std::max(0.0, before - std::min(40.0, leg / 2)));
+	m_state.Step = uint32_t(turn - 1);
+	m_state.Meters = leg;
+	m_state.MetersLeft = meters;
+	m_state.SecondsLeft = seconds;
+	double const apart = std::abs(before - m_along);
+	m_along = before;
+	m_state.Latitude = at.Latitude;
+	m_state.Longitude = at.Longitude;
+	m_state.Bearing = at.Bearing;
+	m_zoom = m_mode == RouteMode::Car ? 17 : 17.8;
+	m_apart = 0;
+	m_map.IsFollowing(true);
+	Move(apart < 1500 ? 0.5 : 0);
+	Write();
+}
+
 void Drive::Move(double seconds)
 {
 	if (!m_visible || (m_state.Latitude == 0 && m_state.Longitude == 0)) return;
@@ -230,8 +292,8 @@ void Drive::Move(double seconds)
 	bool const car = m_mode == RouteMode::Car, foot = m_mode == RouteMode::Foot;
 	// Farther out when fast, closer at each turn; never in one jump.
 	double const fast = std::clamp((m_speed * 3.6 - 30) / 100, 0.0, 1.0);
-	double goal = car ? 17.2 - 2.2 * fast : foot ? 17.8 : 17.4;
-	if (m_state.Meters < std::max(120.0, m_speed * 8)) goal = std::max(goal, car ? 17.0 : 17.8);
+	double goal = m_kind == Kind::Preview ? m_zoom : car ? 17.2 - 2.2 * fast : foot ? 17.8 : 17.4;
+	if (m_kind != Kind::Preview && m_state.Meters < std::max(120.0, m_speed * 8)) goal = std::max(goal, car ? 17.0 : 17.8);
 	if (m_state.HasArrived) goal = 18;
 	m_zoom += std::clamp(goal - m_zoom, -0.35, 0.35);
 
@@ -241,9 +303,9 @@ void Drive::Move(double seconds)
 	GuideView view{};
 	view.Latitude = m_state.Latitude;
 	view.Longitude = m_state.Longitude;
-	view.Heading = foot && !std::isnan(m_compass) ? m_compass : m_state.Bearing;
+	view.Heading = foot && m_kind == Kind::Live && !std::isnan(m_compass) ? m_compass : m_state.Bearing;
 	view.Passed = m_state.Passed;
-	view.IsOnRoute = !m_state.IsOff;
+	view.IsOnRoute = !m_state.IsOff && m_kind != Kind::Preview; // which shows all of the route
 	view.Zoom = m_zoom;
 	view.Bearing = m_north ? 0 : m_state.Bearing;
 	view.Pitch = m_north ? 0 : car ? 50 : foot ? 30 : 42;
@@ -290,6 +352,10 @@ void Drive::WriteSign()
 	bool const then = m_state.ThenAtOnce && m_state.Beacons && !off && next + 1 < m_steps.size();
 	if (then) ShowTurn(Find<ContentControl>(L"DriveThenIcon"), m_root.Resources(), m_steps[next + 1]);
 	Show(Find(L"DriveThen"), then);
+	bool const lost = IsLost();
+	Show(Find(L"DriveNote"), lost || m_kind == Kind::Simulated);
+	SetText(Find<TextBlock>(L"DriveNoteSign"), lost ? L"\uE81D" : L"\uE768");
+	SetText(Find<TextBlock>(L"DriveNoteText"), lost ? L"No GPS" : L"Simulation");
 	if (m_shown == m_state.Step) return;
 
 	// What changes only from turn to turn.
@@ -314,13 +380,22 @@ void Drive::Write()
 {
 	if (!m_visible || !m_on) return;
 	WriteSign();
-	auto const arrival = clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(m_state.SecondsLeft));
+	if (m_kind == Kind::Preview)
+	{
+		SetText(Find<TextBlock>(L"DriveArrival"), std::to_wstring(m_turn) + L"/" + std::to_wstring(m_steps.size() - 1));
+		SetText(Find<TextBlock>(L"DriveLeft"), Length(Rounded(m_state.MetersLeft)));
+		Show(Find(L"DrivePace"), false);
+		Find<Button>(L"DriveBack").IsEnabled(m_turn > 1);
+		Find<Button>(L"DriveNext").IsEnabled(m_turn + 1 < m_steps.size());
+		return;
+	}
+	auto const arrival = clock::now() + std::chrono::minutes(Minutes(m_state.SecondsLeft));
 	SetText(Find<TextBlock>(L"DriveArrival"), Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival));
 	SetText(Find<TextBlock>(L"DriveLeft"), m_state.HasArrived ? L"" : TimeText(m_state.SecondsLeft) + L"  \u00B7  " + Length(Rounded(m_state.MetersLeft)));
 	// On foot the speed says nothing.
-	Show(Find(L"DrivePace"), m_trying || m_mode != RouteMode::Foot);
-	SetText(Find<TextBlock>(L"DriveSpeed"), m_trying ? std::to_wstring(m_pace) + L"\u00D7" : std::to_wstring(int(m_speed * 3.6 + 0.5)));
-	Show(Find(L"DriveSpeedUnit"), !m_trying);
+	Show(Find(L"DrivePace"), m_kind == Kind::Simulated || m_mode != RouteMode::Foot);
+	SetText(Find<TextBlock>(L"DriveSpeed"), m_kind == Kind::Simulated ? std::to_wstring(m_pace) + L"\u00D7" : IsLost() ? std::wstring(L"\u2013") : std::to_wstring(int(m_speed * 3.6 + 0.5)));
+	Show(Find(L"DriveSpeedUnit"), m_kind == Kind::Live);
 	SetText(Find<TextBlock>(L"DriveSoundSign"), m_mute ? L"\uE74F" : L"\uE767");
 }
 

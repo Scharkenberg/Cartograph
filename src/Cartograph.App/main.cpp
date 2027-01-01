@@ -190,7 +190,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// by "bike" or on "foot", "along" the food along that way, and "drive=meters" tries it out from there on.
+	// by "bike" or on "foot", "along" the food along that way, and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -237,7 +237,13 @@ struct App : ApplicationT<App>
 			{
 				co_await resume_after(std::chrono::milliseconds(1500));
 				co_await resume_foreground(dispatcher);
-				chrome->StartDrive(latitude);
+				chrome->Simulate(latitude);
+			}
+			if (Has(L"preview"))
+			{
+				co_await resume_after(std::chrono::milliseconds(1500));
+				co_await resume_foreground(dispatcher);
+				chrome->StartDrive();
 			}
 			if (Has(L"along"))
 			{

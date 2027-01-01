@@ -48,7 +48,8 @@ struct Chrome
 	// Either end can be left open, and is then asked for.
 	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from, std::optional<winrt::Cartograph::Maps::Spot> to);
 	std::optional<winrt::Cartograph::Maps::Spot> const& Chosen() const { return m_spot; }
-	void StartDrive(double skip = 0); // along the route
+	void StartDrive(); // along the route: live from where the user is, else a preview of its turns
+	void Simulate(double skip = 0); // a made-up drive, for tests
 	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; } // of the next route
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
@@ -74,7 +75,8 @@ private:
 
 	enum class Pick { Nothing, From, To, Via };
 	void EndRoute();
-	winrt::fire_and_forget FindRoute();
+	winrt::fire_and_forget FindRoute(bool live = false); // and then begins to navigate
+	void BeginDrive(Drive::Kind kind);
 	void FindWhere(Pick what); // searches for an end of the route or a stop
 	void UseHere(Pick what); // the user's place, for that end or stop
 	winrt::Cartograph::Maps::Spot Placed(winrt::Cartograph::Maps::Spot const& end) const; // with where the user is now, if it is that
@@ -130,6 +132,7 @@ private:
 	std::vector<Place> m_places;
 	Location m_location;
 	::Drive m_drive;
+	bool m_goLive{}; // once the route is found
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot

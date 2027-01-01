@@ -31,5 +31,9 @@ LR"(
       <TextBlock Style="{StaticResource Glyph}" FontSize="14" Foreground="{ThemeResource Ink}" Margin="0,0,10,0" Text="&#xE76C;"/>
       <Viewbox Width="36" Height="36"><ContentControl x:Name="DriveThenIcon" IsTabStop="False"/></Viewbox>
     </StackPanel></Border>
+    <Border x:Name="DriveNote" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Top" Background="#FFB000"><StackPanel Orientation="Horizontal" Margin="12,8,16,8">
+      <TextBlock x:Name="DriveNoteSign" Style="{StaticResource Glyph}" FontSize="18" Foreground="#23272C" Margin="0,0,10,0"/>
+      <TextBlock x:Name="DriveNoteText" FontSize="18" FontWeight="SemiBold" Foreground="#23272C"/>
+    </StackPanel></Border>
   </Grid>
 )"

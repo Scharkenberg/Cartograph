@@ -1,5 +1,5 @@
 // Navigation along a route: listens to the position, moves the map, and shows and says what comes next.
-// A route that does not begin at the user is only tried out: a made-up drive follows it.
+// It moves only when the user does. A preview goes from turn to turn by hand; the made-up drive is for tests.
 #pragma once
 #include "Location.h"
 #include "Voice.h"
@@ -17,17 +17,20 @@ struct Drive
 {
 	Drive(winrt::Cartograph::Maps::MapView map, winrt::Windows::UI::Xaml::Controls::Grid root, Location& location);
 
+	enum class Kind { Live, Preview, Simulated };
+
 	std::function<void()> ended;          // by its own button
+	std::function<void()> live;           // wanted instead of the preview
 	std::function<void(winrt::Cartograph::Maps::Route const&)> overview; // all of it, until the map is brought back
 	std::function<void()> resized;        // the sign
 	std::function<void(bool dark)> night; // it has become so, or day
 
 	// The stops and the destination, for when another way has to be found.
-	void Start(winrt::Cartograph::Maps::Route route, std::vector<winrt::Cartograph::Maps::Spot> stops, winrt::Cartograph::Maps::RouteMode mode, bool tryOut);
+	void Start(winrt::Cartograph::Maps::Route route, std::vector<winrt::Cartograph::Maps::Spot> stops, winrt::Cartograph::Maps::RouteMode mode, Kind kind);
 	void Stop();
 	bool IsOn() const { return m_on; }
 	bool KeepsGoing() const { return m_on && m_session; } // with the screen off
-	void Skip(double meters) { m_along += meters; } // when trying out
+	void Skip(double meters) { m_along += meters; } // when simulated
 
 	void Moved(double latitude, double longitude, double accuracy);
 	void Turned(double heading); // of the device
@@ -43,6 +46,8 @@ private:
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
 	winrt::fire_and_forget KeepRunning();
 	void Tick();
+	bool IsLost() const { return m_kind == Kind::Live && !m_state.HasArrived && m_silent > 6; }
+	void StepBy(int by); // at another turn of the preview
 	void Follow(double latitude, double longitude, double accuracy, double heading, double speed);
 	winrt::fire_and_forget FindAgain();
 	void Move(double seconds);
@@ -66,7 +71,10 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_stops; // still ahead when the route was found
 	winrt::Cartograph::Maps::GuidanceState m_state{};
 	std::vector<winrt::Cartograph::Maps::RouteStep> m_steps;
-	bool m_on{}, m_trying{}, m_visible{ true }, m_north{}, m_mute{}, m_german{}, m_searching{}, m_wide{}, m_darkInk{}, m_dark{}, m_day{}, m_lit{};
+	Kind m_kind{};
+	bool m_on{}, m_visible{ true }, m_north{}, m_mute{}, m_german{}, m_searching{}, m_wide{}, m_darkInk{}, m_dark{}, m_day{}, m_lit{};
+	double m_lastLatitude{}, m_lastLongitude{}; // where the last position was that counted
+	size_t m_turn{}; // in the preview
 	double m_along{}, m_speed{}, m_heading{}, m_zoom{}, m_compass{};
 	int m_pace{ 1 }, m_silent{}, m_apart{}, m_wait{}; // seconds without a position, without following, and until another search
 	uint32_t m_shown{ UINT32_MAX }; // the step on the sign
