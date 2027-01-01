@@ -69,6 +69,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </StackPanel>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+)" LR"(
   <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource Flat}">
     <Setter Property="Background" Value="{ThemeResource Raised}"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="14,0"/>
     <Setter Property="Margin" Value="0,0,8,0"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Left"/>
@@ -193,6 +194,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Button x:Name="MeasureUndo" Style="{StaticResource Action}" Content="Undo"/>
         <Button x:Name="MeasureDone" Style="{StaticResource Action}" Content="Done"/>
       </StackPanel>
+)" LR"(
       <ScrollViewer x:Name="Content" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
         <Grid>
         <StackPanel x:Name="Results" Visibility="Collapsed" Padding="20,0,20,12"/>
