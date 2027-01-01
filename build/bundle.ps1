@@ -33,7 +33,7 @@ foreach ($p in $platforms) {
 	Run "$kit\makeappx.exe" unpack /o /p $appx[0].FullName /d $to
 	Run "$kit\makeappx.exe" unpack /o /p (Get-ChildItem "$($appx[0].DirectoryName)\Dependencies\$name\*VCLibs*.appx")[0].FullName /d "$work\vclibs-$p"
 	$from = "$work\vclibs-$p"
-	if ($p -eq 'ARM64') { $from = "$vs\VC\Redist\MSVC\14.29.30133\arm64\Microsoft.VC142.CRT" } # see Cartograph.props
+	if ($p -eq 'ARM64') { $from = "$vs\VC\Redist\MSVC\14.29.30133\arm64\Microsoft.VC142.CRT" } # see Cartograph.Compile.props
 	# The libraries that the app needs, and those that these need.
 	$look = [Collections.Generic.Queue[string]]::new([string[]](Get-ChildItem $to -Include *.exe, *.dll -Recurse).FullName)
 	while ($look.Count) {

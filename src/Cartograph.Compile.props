@@ -16,9 +16,11 @@
       <GenerateMapFile>true</GenerateMapFile>
       <AdditionalDependencies>d3d11.lib;dxgi.lib;dwrite.lib;WindowsApp.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
-    <!-- Ahead of the app versions of these libraries, whose DLLs exist only with signed addresses. -->
+    <!-- Newer C++ libraries for ARM64 sign return addresses. Build 15254 cannot unwind such functions: on a processor that does
+         sign, the first C++ exception ends the app. 14.29 is the last version here without that. Its compiler fails on C++/WinRT,
+         so only the libraries are the older ones; they stand ahead of the default ones, and a function they lack is a link error. -->
     <Link Condition="'$(Platform)' == 'ARM64'">
-      <AdditionalDependencies>$(VCToolsInstallDir)lib\arm64\msvcprt.lib;$(VCToolsInstallDir)lib\arm64\vcruntime.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(VCInstallDir)Tools\MSVC\14.29.30133\lib\arm64\msvcprt.lib;$(VCInstallDir)Tools\MSVC\14.29.30133\lib\arm64\vcruntime.lib;$(VCInstallDir)Tools\MSVC\14.29.30133\lib\arm64\store\msvcrt.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
 </Project>
