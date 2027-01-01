@@ -18,7 +18,8 @@ public static class Launcher {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
-foreach ($arguments in 'map log light region=dresden size=360,640 view=51.0504,13.7373,16,0,0',
+foreach ($arguments in 'map log dark size=640,500 view=51.0270,13.6700,12,0,0', 'map log dark size=640,500 view=51.0270,13.6700,13,0,0', 'map log light size=640,500 view=51.0270,13.6700,12.5,0,0', 'map log dark size=640,500 view=51.0650,13.6750,13,0,0',
+	'map log light region=dresden size=360,640 view=51.0504,13.7373,16,0,0',
 	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick',
 	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick tohere',
 	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=kirche',

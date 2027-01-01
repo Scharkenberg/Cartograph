@@ -11,7 +11,7 @@ namespace carto
 		constexpr Theme Dark{
 			Rgb(0x0B0D10), Rgb(0xE8EAED), Rgb(0xA3A9B1), Rgb(0x7FA3BF), Rgb(0x0B0D10),
 			{ Rgb(0), Rgb(0x111418), Rgb(0x122018), Rgb(0x14283A), Rgb(0x1B1F25), Rgb(0x1A1E24) },
-			Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x22272E), Rgb(0x343B45), Rgb(0x464E5A), Rgb(0x0B0D10),
+			Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x343B45), Rgb(0x464E5A), Rgb(0x0B0D10),
 			Rgb(0x2E343C), Rgb(0x3A424D), Rgb(0x46505C), Rgb(0x566170), Rgb(0x6D7888),
 			Rgb(0xFF5C9E), Rgb(0x4DA3FF),
 			{ Rgb(0xF29B4B), Rgb(0xE0C04A), Rgb(0x4FBF95), Rgb(0xB79AE8) }
@@ -19,7 +19,7 @@ namespace carto
 		constexpr Theme Light{
 			Rgb(0xF6F5F2), Rgb(0x23272C), Rgb(0x5F666E), Rgb(0x3F6F92), Rgb(0xFFFFFF),
 			{ Rgb(0), Rgb(0xEFEDE8), Rgb(0xDCEBD3), Rgb(0xB5D3E7), Rgb(0xE3E2DF), Rgb(0xE6E2DB) },
-			Rgb(0xB5D3E7), Rgb(0xD5D0C7), Rgb(0x9A9FA6), Rgb(0xE8E6E1), Rgb(0xDAD6CE), Rgb(0xB9BCC0), Rgb(0xD3CFC7),
+			Rgb(0xB5D3E7), Rgb(0xD5D0C7), Rgb(0x9A9FA6), Rgb(0xDAD6CE), Rgb(0xB9BCC0), Rgb(0xD3CFC7),
 			Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFF3CF), Rgb(0xFFDF9E),
 			Rgb(0xC8186A), Rgb(0x1A73E8),
 			{ Rgb(0xC75B12), Rgb(0x8A6D00), Rgb(0x14795A), Rgb(0x6F4BB8) }
@@ -43,9 +43,11 @@ namespace carto
 	{
 		size_t n = 0;
 		auto const add = [&](Line line, Color color, float width) { if (width > 0.05f) out[n++] = { line, color, width }; };
+		// A tunnel is as wide as its road, in a paler color, so that no road seems to end. The rim grows in with the width.
+		auto const pale = [&](Color c) { return Color{ (c.r + t.land.r) / 2, (c.g + t.land.g) / 2, (c.b + t.land.b) / 2 }; };
 		auto const road = [&](Line line, Color color, float width, bool casing) {
-			if (casing) { if (width > 2.5f) add(line, t.casing, width + 1.6f); }
-			else add(line, color, width);
+			if (!casing) add(line, color, width);
+			else if (width > 1.5f) add(line, line < Line::Path ? pale(t.casing) : t.casing, width + std::min(1.6f, width - 1.5f));
 		};
 		float const service = Grow(z, 14, 0.6, 18, 7), minor = Grow(z, 12.5, 0.5, 18, 13), medium = Grow(z, 9.5, 0.5, 18, 18);
 		float const major = Grow(z, 7, 0.5, 18, 22), motorway = Grow(z, 5, 0.5, 18, 24);
@@ -53,7 +55,16 @@ namespace carto
 		add(Line::WaterEdge, t.fills[size_t(Fill::Water)], 1);
 		add(Line::Waterway, t.waterway, Grow(z, 9, 0.6, 18, 10));
 		add(Line::BuildingEdge, t.buildingEdge, z >= 15 && (layers & Layers::Buildings) ? 0.8f : 0);
-		add(Line::Tunnel, t.tunnel, Grow(z, 12, 0.6, 18, 13));
+		float const rail = Grow(z, 10, 0.5, 18, 3);
+		add(Line::RailTunnel, pale(t.rail), rail);
+		for (bool const casing : { true, false })
+		{
+			road(Line::ServiceTunnel, pale(t.service), service, casing);
+			road(Line::MinorTunnel, pale(t.minor), minor, casing);
+			road(Line::MediumTunnel, pale(t.medium), medium, casing);
+			road(Line::MajorTunnel, pale(t.major), major, casing);
+			road(Line::MotorwayTunnel, pale(t.motorway), motorway, casing);
+		}
 		if (layers & Layers::Paths) add(Line::Path, t.path, Grow(z, 14.5, 0.6, 18, 2.5));
 		for (bool const casing : { true, false })
 		{
@@ -63,7 +74,7 @@ namespace carto
 			road(Line::Major, t.major, major, casing);
 			road(Line::Motorway, t.motorway, motorway, casing);
 		}
-		add(Line::Rail, t.rail, Grow(z, 10, 0.5, 18, 3));
+		add(Line::Rail, t.rail, rail);
 		add(Line::Boundary, t.boundary, z < 6 ? 0.8f : 1.2f);
 		return n;
 	}
@@ -159,19 +170,20 @@ namespace carto
 
 	Line LineFor(std::string_view layer, Attributes const& a)
 	{
-		if (layer == "waterway") return a.brunnel == "tunnel" || a.intermittent ? Line::None : Line::Waterway;
+		bool const tunnel = a.brunnel == "tunnel";
+		if (layer == "waterway") return tunnel || a.intermittent ? Line::None : Line::Waterway;
 		if (layer == "boundary") return a.maritime || a.adminLevel > 4 ? Line::None : Line::Boundary;
 		if (layer == "aeroway") return Line::Minor;
 		if (layer != "transportation") return Line::None;
-		if (Any(a.cls, { "rail", "transit" })) return a.brunnel == "tunnel" ? Line::None : Line::Rail;
-		if (Any(a.cls, { "path", "track" })) return a.brunnel == "tunnel" ? Line::None : Line::Path;
+		if (Any(a.cls, { "rail", "transit" })) return tunnel ? Line::RailTunnel : Line::Rail;
+		if (Any(a.cls, { "path", "track" })) return Line::Path; // in an underpass too: the road above is drawn over it
 		bool const known = Any(a.cls, { "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "raceway", "busway" });
 		if (!known) return Line::None; // ferries, piers, roads under construction
-		if (a.brunnel == "tunnel") return Line::Tunnel;
-		if (a.cls == "motorway") return Line::Motorway;
-		if (Any(a.cls, { "trunk", "primary" })) return Line::Major;
-		if (Any(a.cls, { "secondary", "tertiary" })) return Line::Medium;
-		return a.cls == "service" ? Line::Service : Line::Minor;
+		if (a.cls == "motorway") return tunnel ? Line::MotorwayTunnel : Line::Motorway;
+		if (Any(a.cls, { "trunk", "primary" })) return tunnel ? Line::MajorTunnel : Line::Major;
+		if (Any(a.cls, { "secondary", "tertiary" })) return tunnel ? Line::MediumTunnel : Line::Medium;
+		if (a.cls == "service") return tunnel ? Line::ServiceTunnel : Line::Service;
+		return tunnel ? Line::MinorTunnel : Line::Minor;
 	}
 
 	Text TextFor(std::string_view layer, Attributes const& a)
