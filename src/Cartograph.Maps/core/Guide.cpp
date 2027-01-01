@@ -324,14 +324,16 @@ namespace carto
 		return best;
 	}
 
-	std::vector<std::pair<std::string, Point>> Guide::NumbersOf(Point at, std::string_view street) const
+	std::vector<std::pair<std::string, Point>> Guide::NumbersOf(Point at, std::string_view street, std::string_view town) const
 	{
-		double const x = at.x * Steps, y = at.y * Steps;
+		constexpr double Near = 3000; // meters
+		double const margin = Near / 40'075'017 / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * at.y))) * Steps, x = at.x * Steps, y = at.y * Steps;
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			auto const& b = m_items[i];
-			if (x < b.x - 2. || y < b.y - 2. || x > double(b.x) + b.width + 2 || y > double(b.y) + b.height + 2) continue;
-			for (auto& item : Items(i)) if (!item.kind && item.name == street && !item.numbers.empty() && Meters(item.at, at) < 5) return std::move(item.numbers);
+			if (x < b.x - margin || y < b.y - margin || x > double(b.x) + b.width + margin || y > double(b.y) + b.height + margin) continue;
+			for (auto& item : Items(i))
+				if (!item.kind && item.name == street && (item.town ? std::string_view(m_towns[item.town - 1].name) : std::string_view()) == town && Meters(item.at, at) < Near) return std::move(item.numbers);
 		}
 		return {};
 	}

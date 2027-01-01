@@ -376,19 +376,20 @@ namespace carto
 		return {};
 	}
 
-	std::vector<std::pair<std::string, Point>> Regions::NumbersOf(Point at, std::string const& street)
+	std::vector<std::pair<std::string, Point>> Regions::NumbersOf(Point at, std::string const& street, std::string const& town)
 	{
 		std::vector<std::shared_ptr<Guide>> guides;
 		{
 			std::lock_guard const lock(m_lock);
 			guides = Guides();
 		}
+		std::vector<std::pair<std::string, Point>> all;
 		for (auto const& g : guides)
 		{
-			try { if (auto found = g->NumbersOf(at, street); !found.empty()) return found; }
+			try { for (auto& n : g->NumbersOf(at, street, town)) all.push_back(std::move(n)); }
 			catch (std::exception const& e) { Log(L"house numbers: %hs", e.what()); }
 		}
-		return {};
+		return all;
 	}
 
 	std::vector<std::shared_ptr<Roads>> Regions::OpenRoads()

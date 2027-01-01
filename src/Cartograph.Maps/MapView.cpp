@@ -344,7 +344,7 @@ namespace winrt::Cartograph::Maps::implementation
 		auto const regions = m_regions;
 		co_await resume_background();
 		auto const name = to_string(street.Name);
-		auto numbers = regions->NumbersOf(carto::FromLatLon(street.Latitude, street.Longitude), name);
+		auto numbers = regions->NumbersOf(carto::FromLatLon(street.Latitude, street.Longitude), name, to_string(street.Town));
 		std::sort(numbers.begin(), numbers.end(), [](auto const& a, auto const& b) {
 			int const x = std::atoi(a.first.c_str()), y = std::atoi(b.first.c_str());
 			return x != y ? x < y : a.first < b.first;

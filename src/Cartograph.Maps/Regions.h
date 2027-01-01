@@ -45,7 +45,7 @@ namespace carto
 		std::vector<Found> Find(std::string const& query, Point center, size_t most);
 		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to); // of houses
 		uint32_t GuideChanges() const { return m_guideChanges; } // another number once there is something new to read
-		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string const& street);
+		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string const& street, std::string const& town);
 		std::optional<Details> Lookup(Point at, std::string const& name);
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.
 		std::optional<Route> Way(std::vector<Point> const& through, Travel by, double heading = std::numeric_limits<double>::quiet_NaN()); // the heading: see FindRoute
