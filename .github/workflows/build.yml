@@ -4,7 +4,6 @@ on:
     paths: ['src/**', 'tests/**', 'build/**', '.github/workflows/build.yml']
 permissions:
   contents: read
-concurrency: { group: "build-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   app:
     # This image still has the ARM32 compiler and Windows SDK 19041.
