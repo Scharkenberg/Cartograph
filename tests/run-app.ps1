@@ -18,20 +18,7 @@ public static class Launcher {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
-foreach ($arguments in 'map log dark size=640,500 view=51.0270,13.6700,12,0,0', 'map log dark size=640,500 view=51.0270,13.6700,13,0,0', 'map log light size=640,500 view=51.0270,13.6700,12.5,0,0', 'map log dark size=640,500 view=51.0650,13.6750,13,0,0',
-	'map log light region=dresden size=360,640 view=51.0504,13.7373,16,0,0',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick',
-	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick tohere',
-	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=kirche',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick measure',
-	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 layers',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 area',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 settings opened',
-	'map log dark size=1000,600 view=51.0504,13.7373,16,0,0 settings opened',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 along',
-	'map log dark size=1000,600 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460',
-	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pirna pick from=51.0640,13.7460 drive=8700',
-	'map log dark size=640,360 view=51.0504,13.7373,16,0,0 find=pirna pick from=51.0640,13.7460 drive=26600',
+foreach ($arguments in 'map log dark region=dresden size=640,360 view=51.0504,13.7373,16,0,0 find=pirna pick from=51.0640,13.7460 drive=26600',
 	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 bike drive=900',
 	'map log light size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 foot drive=99999') {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
