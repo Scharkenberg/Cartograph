@@ -18,9 +18,10 @@ Run nuget restore "$root\src\packages.config" -PackagesDirectory "$root\src\pack
 # Each processor in a copy of its own: the generated headers of two builds would meet in one folder.
 $platforms | ForEach-Object { Copy-Item "$root\src" "$work\$_" -Recurse }
 $results = $platforms | ForEach-Object -Parallel {
-	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:work\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:work\$_\" /v:m /nologo
+	$log = & "$using:vs\MSBuild\Current\Bin\MSBuild.exe" "$using:work\$_\Cartograph.App\Cartograph.App.vcxproj" /p:Configuration=Release /p:Platform=$_ "/p:SolutionDir=$using:work\$_\" /v:m /nologo /clp:PerformanceSummary
 	[pscustomobject]@{ Platform = $_; Code = $LASTEXITCODE; Log = $log }
 }
+foreach ($r in $results) { "== $($r.Platform), the slowest steps"; $r.Log | Where-Object { $_ -match '^\s*(\d+) ms\s+\S+\s+\d+ calls' -and [int]$Matches[1] -gt 2000 } }
 foreach ($r in $results) { if ($r.Code) { "== $($r.Platform)"; $r.Log | Select-String 'error|warning C' | Select-Object -Unique -First 30 } }
 if ($results | Where-Object Code) { throw 'The build failed.' }
 
