@@ -21,6 +21,7 @@
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Markup.h>
+#include <winrt/Windows.UI.Xaml.Media.Animation.h>
 
 using namespace winrt;
 using namespace Windows::UI::Xaml;
@@ -113,7 +114,7 @@ namespace
 				while (at + 1 < text.size() && text[at + 1] == L' ') ++at;
 			}
 			else if (text[at] == L',' && at + 1 < text.size() && text[at + 1] != L' ') out += L", ";
-			else out += text[at];
+			else out += text[at] == L'-' ? L'\u2013' : text[at];
 			++at;
 		}
 		return out;
@@ -162,6 +163,21 @@ namespace
 	bool Same(double a, double b) { return std::abs(a - b) < 3e-6; } // places are kept with six digits
 
 	bool FromText(wchar_t const* text, View& v) { return swscanf_s(text, L"%lf,%lf,%lf,%lf,%lf", &v.latitude, &v.longitude, &v.zoom, &v.bearing, &v.pitch) == 5; }
+
+	// A panel comes in softly, unless Windows is told not to animate.
+	void Appear(UIElement const& panel)
+	{
+		if (!Windows::UI::ViewManagement::UISettings().AnimationsEnabled()) return;
+		Animation::DoubleAnimation fade;
+		fade.From(0.0);
+		fade.To(1.0);
+		fade.Duration(DurationHelper::FromTimeSpan(std::chrono::milliseconds(120)));
+		Animation::Storyboard::SetTarget(fade, panel);
+		Animation::Storyboard::SetTargetProperty(fade, L"Opacity");
+		Animation::Storyboard story;
+		story.Children().Append(fade);
+		story.Begin();
+	}
 
 	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 }
@@ -299,7 +315,11 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"RouteTo").Click([this](auto&&, auto&&) { FindWhere(Pick::To); });
 	Find<Button>(L"RouteAdd").Click([this](auto&&, auto&&) { FindWhere(Pick::Via); });
 	Find<Button>(L"RouteAlong").Click([this](auto&&, auto&&) { SearchAlong(m_along); });
-	Find<Primitives::ToggleButton>(L"RouteTurns").Click([this](auto&&, auto&&) { ListSteps(); });
+	Find<Primitives::ToggleButton>(L"RouteTurns").Click([this](auto&&, auto&&) {
+		ListRoutes();
+		ListSteps();
+		Find<ScrollViewer>(L"RouteScroll").ChangeView(nullptr, 0.0, nullptr, true);
+	});
 	Find<Button>(L"RouteGo").Click([this](auto&&, auto&&) { StartDrive(); });
 	m_drive.ended = [this] { EndDrive(); };
 	m_drive.live = [this] {
@@ -526,8 +546,8 @@ void Chrome::Clear()
 	bool const layers = m_bar == Bar::Home || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Layers;
 	Find(L"LayersTool").Visibility(layers && m_root.ActualHeight() - sheet - m_top > 220 ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"Credit").Margin({ 0, 0, m_right, m_wide ? m_bottom : sheet });
-	// The frame keeps clear of the sheet, the clock and the makers' names.
-	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, 12, sheet + (m_wide ? m_bottom + 28 : 28) });
+	// The frame keeps clear of the sheet, the clock, the buttons and the makers' names.
+	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, m_right + 72, sheet + (m_wide ? m_bottom + 28 : 28) });
 	if (m_bar == Bar::Area) WriteArea();
 	Find(L"Scale").Margin({ m_left + 12, 0, 0, (m_wide ? m_bottom : sheet) + 10 });
 }
@@ -550,6 +570,7 @@ void Chrome::Write()
 	{
 		double meters = 0;
 		for (size_t i = 2; i + 1 < m_line.size(); i += 2) meters += Meters(m_line[i - 2], m_line[i - 1], m_line[i], m_line[i + 1]);
+		Find<TextBlock>(L"Measured").FontSize(m_line.size() < 4 ? 15 : 24);
 		SetText(Find<TextBlock>(L"Measured"), m_line.size() < 4 ? L"Tap to add points" : Length(meters));
 	}
 	else if (m_bar == Bar::Area) WriteArea();
@@ -713,6 +734,7 @@ void Chrome::ShowCredit(bool all)
 void Chrome::ShowBar(Bar bar)
 {
 	if (m_bar == Bar::Along && bar != Bar::Along) m_map.ShowDots({});
+	bool const other = m_bar != bar;
 	m_bar = bar;
 	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
 	show(L"HomeBar", bar == Bar::Home);
@@ -727,6 +749,8 @@ void Chrome::ShowBar(Bar bar)
 	show(L"DriveBar", bar == Bar::Drive);
 	show(L"DriveSign", bar == Bar::Drive);
 	show(L"Scale", bar != Bar::Area && bar != Bar::Drive); // the frame lies there
+	static constexpr wchar_t const* panels[]{ L"HomeBar", L"SearchBar", L"SpotBar", L"MeasureBar", L"AreaBar", L"RouteBar", L"AlongBar", L"LayersBar", L"DriveBar" };
+	if (other) for (auto const name : panels) if (Find(name).Visibility() == Visibility::Visible) Appear(Find(name));
 	Arrange();
 }
 
@@ -1172,8 +1196,8 @@ fire_and_forget Chrome::FindRoute(bool live)
 	{
 		bool installed = false;
 		for (auto const& r : m_map.Regions()) installed = installed || r.HasPlaces;
-		time.Text(!m_from ? L"Select start" : L"Select destination");
-		if (!installed) about.Text(L"Offline map required");
+		time.Text(L"Offline map required");
+		if (installed) Find(L"RouteState").Visibility(Visibility::Collapsed); // the empty field says it
 		co_return;
 	}
 	if ((IsHere(m_from) || IsHere(m_to)) && !m_here)
@@ -1209,7 +1233,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 	}
 	m_choices = { route };
 	Choose(0);
-	Find<ScrollViewer>(L"RouteBar").ChangeView(nullptr, 0.0, nullptr);
+	Find<ScrollViewer>(L"RouteScroll").ChangeView(nullptr, 0.0, nullptr);
 	ShowChoices();
 	if (live && m_bar == Bar::Route) { StartDrive(); co_return; }
 	// The others take longer, so they come after the first.
@@ -1249,8 +1273,7 @@ void Chrome::ListRoutes()
 	auto const list = Find<StackPanel>(L"RouteOptions");
 	list.Children().Clear();
 	auto const shown = [](bool yes) { return yes ? Visibility::Visible : Visibility::Collapsed; };
-	Find(L"RouteTime").Visibility(shown(!m_route));
-	Find(L"RouteAbout").Visibility(shown(!m_route));
+	Find(L"RouteState").Visibility(shown(!m_route));
 	Find(L"RouteTools").Visibility(shown(!!m_route));
 	Find(L"RouteGoReal").Visibility(shown(IsHere(m_from)));
 	Find(L"RouteGoLook").Visibility(shown(!IsHere(m_from)));
@@ -1258,10 +1281,12 @@ void Chrome::ListRoutes()
 	ToolTipService::SetToolTip(Find(L"RouteGo"), go);
 	Automation::AutomationProperties::SetName(Find(L"RouteGo"), unbox_value<hstring>(go));
 	if (!m_route) return;
+	bool const turns = Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value();
 	for (size_t i = 0; i < m_choices.size(); ++i)
 	{
 		auto const route = m_choices[i];
 		bool const chosen = route == m_route;
+		if (!chosen && turns) continue; // the turns take their place
 		std::vector<std::pair<double, std::wstring>> roads; // meters on each
 		std::vector<std::pair<double, Road>> band;
 		for (auto const& s : route.Steps())
@@ -1286,7 +1311,7 @@ void Chrome::ListRoutes()
 		StackPanel top;
 		top.Orientation(Orientation::Horizontal);
 		top.Children().Append(time);
-		for (size_t r = 0; r < roads.size() && r < 2; ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
+		for (size_t r = 0; r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
 		length.Text(Length(route.Meters()));
 		length.FontSize(14);
 		length.Opacity(0.7);
@@ -1302,7 +1327,8 @@ void Chrome::ListRoutes()
 		both.VerticalAlignment(VerticalAlignment::Center);
 		both.Margin({ 0, 0, 0, 8 });
 		both.Children().Append(top);
-		if (chosen) both.Children().Append(length); // the others take one line, so that four fit on a phone
+		length.VerticalAlignment(VerticalAlignment::Center);
+		(chosen ? both : top).Children().Append(length); // the others take one line, so that four fit on a phone
 		Grid stripes;
 		stripes.Height(4);
 		stripes.VerticalAlignment(VerticalAlignment::Bottom);
@@ -1334,6 +1360,7 @@ void Chrome::ListRoutes()
 void Chrome::ShowTurns(bool show)
 {
 	Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked(show);
+	ListRoutes();
 	ListSteps();
 }
 
@@ -1351,6 +1378,7 @@ void Chrome::ListSteps()
 		icon.IsTabStop(false);
 		icon.VerticalAlignment(VerticalAlignment::Center);
 		icon.HorizontalAlignment(HorizontalAlignment::Left);
+		icon.Margin({ -4, 0, 0, 0 });
 		TextBlock name, toward, length;
 		name.Text(s.Road);
 		name.FontSize(15);
@@ -1370,7 +1398,7 @@ void Chrome::ListSteps()
 		road.Children().Append(name);
 		StackPanel text;
 		text.VerticalAlignment(VerticalAlignment::Center);
-		text.Margin({ 40, 0, 72, 0 });
+		text.Margin({ 32, 0, 72, 0 });
 		text.Children().Append(road);
 		if (!s.Toward.empty())
 		{
@@ -1469,7 +1497,12 @@ fire_and_forget Chrome::FindAlong()
 	list.Children().Clear();
 	m_found.clear();
 	std::vector<Spot> dots;
-	if (found) for (auto const& f : found) { m_found.push_back(f); if (dots.size() < 300) dots.push_back(f.Spot); }
+	if (found) for (auto const& f : found) m_found.push_back(f);
+	// Only the closest ones on the map, which would vanish under all of them.
+	auto closest = m_found;
+	auto const shown = std::min<size_t>(closest.size(), 40);
+	std::partial_sort(closest.begin(), closest.begin() + shown, closest.end(), [](auto const& a, auto const& b) { return a.DetourSeconds < b.DetourSeconds; });
+	for (size_t i = 0; i < shown; ++i) dots.push_back(closest[i].Spot);
 	m_map.ShowDots(dots);
 	if (m_found.empty()) { say(L"No results"); co_return; }
 	for (auto const& f : m_found)
@@ -1691,7 +1724,7 @@ void Chrome::ShowRegions(bool again)
 			tools.Children().Append(see);
 			tools.Children().Append(bin);
 			Grid detail;
-			detail.Padding({ 32, 0, 0, 8 });
+			detail.Padding({ 16, 0, 0, 8 });
 			detail.Children().Append(parts);
 			detail.Children().Append(tools);
 			list.Children().Append(detail);
@@ -1700,7 +1733,7 @@ void Chrome::ShowRegions(bool again)
 		{
 			if (std::any_of(m_regions.begin(), m_regions.end(), [&](auto const& r) { return r.first.Source == o.Id; })) continue;
 			auto const about = soft();
-			about.Text(m_installing == o.Id ? std::wstring(L"Starting\u2026") : Megabytes(o.Bytes) + L" + map tiles");
+			about.Text(m_installing == o.Id ? std::wstring(L"Starting\u2026") : Megabytes(o.Bytes) + L" + map");
 			add(o.Name, about, install(o, L"\uE896", L"Download ")).Click([this, id = o.Id](auto&&, auto&&) { Install(id); });
 		}
 		if (!same && Find(L"Settings").Visibility() == Visibility::Visible) ShowOffers();
@@ -1848,7 +1881,9 @@ void Chrome::SavePlaces()
 
 void Chrome::ShowSettings(bool show)
 {
-	Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+	auto const page = Find(L"Settings");
+	if (show && page.Visibility() == Visibility::Collapsed) Appear(page);
+	page.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
 	Find<Button>(L"AreaChoose").IsEnabled(m_bar != Bar::Drive);
 	Find<Button>(L"SimulateRow").IsEnabled(m_route && (m_bar == Bar::Route || m_bar == Bar::Along));
 	if (show) ShowOffers();
