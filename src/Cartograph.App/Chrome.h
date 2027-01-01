@@ -5,6 +5,7 @@
 #pragma once
 #include <unknwn.h>
 #include <inspectable.h>
+#include "Drive.h"
 #include "Location.h"
 #include <functional>
 #include <optional>
@@ -43,6 +44,7 @@ struct Chrome
 	void ShowLayers(); // the choice of what the map shows
 	void ShowTurns(bool show); // of the route
 	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from); // to the chosen place; from nowhere: from the user
+	void StartDrive(double skip = 0); // along the route
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
@@ -55,7 +57,7 @@ private:
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
 
-	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers };
+	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive };
 	void ShowBar(Bar bar);
 	void EndSearch();
 	winrt::fire_and_forget FindNames(std::wstring text);
@@ -104,6 +106,8 @@ private:
 	void ShowStats(bool show);
 	void Tick();
 	void ApplyLook();
+	void ColorBars(); // the clock and the window's buttons
+	void EndDrive();
 
 	struct Place { winrt::Cartograph::Maps::Spot spot; View view; };
 	std::vector<Place>::iterator Saved(winrt::Cartograph::Maps::Spot const& spot);
@@ -117,6 +121,7 @@ private:
 	winrt::Windows::UI::ViewManagement::UISettings m_system;
 	std::vector<Place> m_places;
 	Location m_location;
+	::Drive m_drive;
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
@@ -138,6 +143,7 @@ private:
 	Bar m_bar{ Bar::Home }, m_before{ Bar::Home }; // before the layers
 	double m_keyboard{}; // height of the part that the keyboard covers
 	Look m_look{ Look::System };
+	std::optional<bool> m_night; // while navigating: the look follows the sun
 	bool m_wide{}, m_logStats{}, m_showStats{};
 	double m_left{}, m_top{}, m_right{}, m_bottom{}; // what the system covers there
 	double m_zoomGoal{};   // of the last press, so that quick presses add up

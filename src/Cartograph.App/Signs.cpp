@@ -1,0 +1,101 @@
+#include "Signs.h"
+#include <algorithm>
+#include <cwchar>
+#include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Text.h>
+#include <winrt/Windows.UI.Xaml.Media.h>
+
+using namespace winrt;
+using namespace Windows::UI::Xaml;
+using namespace Windows::UI::Xaml::Controls;
+using namespace Windows::UI::Xaml::Media;
+using Windows::UI::Color;
+
+std::wstring Length(double meters)
+{
+	wchar_t text[40];
+	if (meters < 1000) swprintf_s(text, L"%.0f m", meters);
+	else swprintf_s(text, meters < 99950 ? L"%.1f km" : L"%.0f km", meters / 1000);
+	return text;
+}
+
+std::wstring TimeText(double seconds)
+{
+	int const minutes = std::max(1, int(seconds / 60 + 0.5));
+	return minutes < 60 ? std::to_wstring(minutes) + L" min" : std::to_wstring(minutes / 60) + L" h " + std::to_wstring(minutes % 60) + L" min";
+}
+
+// What to do in words, its icon, and whether that is drawn the other way round.
+Sign Turn(Cartograph::Maps::RouteStep const& s)
+{
+	using Cartograph::Maps::RouteTurn;
+	switch (s.Turn)
+	{
+	case RouteTurn::Start: return { L"Start", L"TurnStart", false };
+	case RouteTurn::SlightLeft: return { L"Slightly left", L"TurnSlight", true };
+	case RouteTurn::Left: return { L"Left", L"TurnRight", true };
+	case RouteTurn::SharpLeft: return { L"Sharp left", L"TurnSharp", true };
+	case RouteTurn::SlightRight: return { L"Slightly right", L"TurnSlight", false };
+	case RouteTurn::Right: return { L"Right", L"TurnRight", false };
+	case RouteTurn::SharpRight: return { L"Sharp right", L"TurnSharp", false };
+	case RouteTurn::RampLeft: return { L"Ramp on the left", L"TurnRamp", true };
+	case RouteTurn::RampRight: return { L"Ramp on the right", L"TurnRamp", false };
+	case RouteTurn::Merge: return { L"Merge", L"TurnMerge", false };
+	case RouteTurn::Back: return { L"Turn back", L"TurnBack", true };
+	case RouteTurn::Roundabout: return { s.Exit > 0 ? L"Roundabout, exit " + std::to_wstring(s.Exit) : L"Roundabout", L"TurnRound", false };
+	case RouteTurn::Ferry: return { L"Ferry", L"TurnFerry", false };
+	case RouteTurn::Stop: return { L"Stop", L"TurnStop", false };
+	case RouteTurn::Arrive: return { L"Arrive", L"TurnArrive", false };
+	default: return { L"Straight on", L"TurnStraight", false };
+	}
+}
+
+// The numbers of a road, without the European ones: those stand beside a national one.
+std::vector<std::wstring> Numbers(std::wstring_view ref)
+{
+	std::vector<std::wstring> numbers;
+	while (!ref.empty())
+	{
+		auto const end = std::min(ref.find(L';'), ref.size());
+		auto one = ref.substr(0, end);
+		while (!one.empty() && one.front() == L' ') one.remove_prefix(1);
+		if (!one.empty() && one.front() != L'E') numbers.emplace_back(one);
+		ref.remove_prefix(std::min(end + 1, ref.size()));
+	}
+	return numbers;
+}
+
+Road ClassOf(std::wstring_view number) { return number.starts_with(L'A') ? Road::Motorway : number.starts_with(L'B') ? Road::Federal : Road::Other; }
+
+// A road number as on its signs.
+Border Shield(std::wstring const& number, double size)
+{
+	auto const road = ClassOf(number);
+	Border shield;
+	TextBlock text;
+	text.Text(number);
+	text.FontSize(size);
+	text.FontWeight(Windows::UI::Text::FontWeights::Bold());
+	text.Foreground(SolidColorBrush(road == Road::Motorway ? Windows::UI::Colors::White() : Windows::UI::Colors::Black()));
+	shield.Child(text);
+	shield.Background(SolidColorBrush(road == Road::Motorway ? Color{ 255, 0, 82, 165 } : road == Road::Federal ? Color{ 255, 250, 200, 0 } : Windows::UI::Colors::White()));
+	shield.BorderBrush(SolidColorBrush(road == Road::Motorway ? Windows::UI::Colors::White() : Windows::UI::Colors::Black()));
+	shield.BorderThickness({ 1, 1, 1, 1 });
+	shield.CornerRadius({ 3, 3, 3, 3 });
+	shield.Padding({ 5, 0, 5, 1 });
+	shield.Margin({ 0, 0, 6, 0 });
+	shield.VerticalAlignment(VerticalAlignment::Center);
+	return shield;
+}
+
+void ShowTurn(ContentControl const& icon, ResourceDictionary const& templates, Cartograph::Maps::RouteStep const& s)
+{
+	auto const sign = Turn(s);
+	icon.Template(templates.Lookup(box_value(sign.icon)).as<ControlTemplate>());
+	if (s.Turn == Cartograph::Maps::RouteTurn::Roundabout && s.Exit > 0) icon.Content(box_value(to_hstring(s.Exit)));
+	else icon.Content(nullptr);
+	ScaleTransform mirror;
+	mirror.ScaleX(sign.mirrored ? -1 : 1);
+	icon.RenderTransformOrigin({ 0.5f, 0.5f });
+	icon.RenderTransform(mirror);
+}

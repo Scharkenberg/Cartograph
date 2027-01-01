@@ -15,7 +15,7 @@ namespace carto
 	// with turns set it turns with the map. Plain ones have no halo, so that the pieces of a line don't rub out each other's ends.
 	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, unused{}; };
 
-	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Count };
+	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Count };
 	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, Food, Fuel, Stops, Toilets, Other, Count }; // the palette of the shader
 	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
 
@@ -35,6 +35,10 @@ namespace carto
 		std::vector<Point> stops, dots; // the start of the route and where it stops; places that were found
 		double accuracy{};                                          // of the user's place, in meters
 		double heading{ std::numeric_limits<double>::quiet_NaN() }; // radians, clockwise from north
+
+		// While someone is guided: an arrow for them, and of the route only what lies ahead, from this point of it on.
+		bool guided{}, onRoute{};
+		size_t passed{};
 
 		bool Any() const { return pin || here || !line.empty() || !route.empty() || !others.empty() || !dots.empty(); }
 		// Placed for this very view.

@@ -37,6 +37,7 @@ namespace carto
 				return std::max(std::min(head, tip), 4.5 - std::hypot(p.x - 32, p.y - PinHead));
 			}
 			case MarkShape::Arrow: return Outside<3>({ { { 32, 5 }, { 43, 19 }, { 21, 19 } } }, p);
+			case MarkShape::Traveler: return Outside<4>({ { { 32, 8 }, { 53, 54 }, { 32, 44 }, { 11, 54 } } }, p);
 			default: return std::abs(p.y - 32) - 10;
 			}
 		}
@@ -108,12 +109,12 @@ namespace carto
 		};
 		// A tilted map shows more than its own size ahead.
 		double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch));
-		auto const way = [&](std::vector<Point> const& points, MarkColor color, double least, size_t most) {
-			double const wide = 5 * dpi, half = wide / 2 * MarkCell / 20; // the bar fills 20 of its rows
-			Point last = points.empty() ? Point{} : plane(points[0]);
+		auto const way = [&](std::vector<Point> const& points, MarkColor color, double least, size_t most, size_t first = 0, Point const* from = nullptr) {
+			double const wide = (guided ? 9 : 5) * dpi, half = wide / 2 * MarkCell / 20; // the bar fills 20 of its rows
+			Point last = points.empty() ? Point{} : plane(from ? *from : points[std::min(first, points.size() - 1)]);
 			double before = 0;
 			size_t count = 0;
-			for (size_t i = 1; i < points.size() && count < most; ++i)
+			for (size_t i = first + 1; i < points.size() && count < most; ++i)
 			{
 				Point const p = plane(points[i]);
 				if (std::hypot(p.x - last.x, p.y - last.y) < least * dpi && i + 1 < points.size()) continue;
@@ -130,10 +131,16 @@ namespace carto
 			}
 		};
 		for (auto const& o : others) way(o.line, MarkColor::Other, 6, 220);
-		way(route, MarkColor::Here, 3, 1200);
+		way(route, MarkColor::Here, 3, 1200, guided ? passed : 0, guided && onRoute && here ? &*here : nullptr);
 		for (auto const& p : stops) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Text);
 		for (auto const& p : dots) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Accent);
-		if (here)
+		if (here && guided)
+		{
+			double const angle = std::isnan(heading) ? 0 : heading - camera.bearing;
+			AddMark(out, MarkShape::Traveler, plane(*here), 62 * dpi, MarkColor::Text, 0, angle);
+			AddMark(out, MarkShape::Traveler, plane(*here), 44 * dpi, MarkColor::Here, 0, angle);
+		}
+		else if (here)
 		{
 			Point const at = plane(*here);
 			// The circle lies on the map, so its corners are places there.

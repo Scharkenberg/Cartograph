@@ -1,5 +1,7 @@
 #pragma once
 #include "Engine.h"
+#include "core/Guidance.h"
+#include "Guidance.g.h"
 #include "MapView.g.h"
 #include "Route.g.h"
 
@@ -23,6 +25,16 @@ namespace winrt::Cartograph::Maps::implementation
 		double m_south{}, m_west{}, m_north{}, m_east{};
 	};
 
+	struct Guidance : GuidanceT<Guidance>
+	{
+		explicit Guidance(Cartograph::Maps::Route const& route) : m_guidance(get_self<Route>(route)->Get()) {}
+		GuidanceState Update(double latitude, double longitude, double accuracy, double heading, double speed);
+		GuidancePoint At(double meters) const;
+
+	private:
+		carto::Guidance m_guidance;
+	};
+
 	struct MapView : MapViewT<MapView>
 	{
 		MapView();
@@ -38,12 +50,17 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<RegionOffer>> GetRegionOffersAsync();
 		Windows::Foundation::IAsyncAction InstallRegionAsync(hstring id) { return m_regions->Install(id); }
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
-		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode);
+		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan("")); }
+		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode, double heading);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);
 		void ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen);
 		event_token RouteTapped(Windows::Foundation::EventHandler<uint32_t> const& handler) { return m_routeTapped.add(handler); }
 		void RouteTapped(event_token const& token) noexcept { m_routeTapped.remove(token); }
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters);
+		void Guide(GuideView const& view);
+		void EndGuide();
+		bool AvoidsCarto() const { return m_settings.avoidsCarto; }
+		void AvoidsCarto(bool value);
 		void ShowDots(array_view<Spot const> spots);
 		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
 		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
@@ -133,4 +150,5 @@ namespace winrt::Cartograph::Maps::implementation
 namespace winrt::Cartograph::Maps::factory_implementation
 {
 	struct MapView : MapViewT<MapView, implementation::MapView> {};
+	struct Guidance : GuidanceT<Guidance, implementation::Guidance> {};
 }

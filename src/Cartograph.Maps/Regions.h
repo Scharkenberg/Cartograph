@@ -53,6 +53,7 @@ namespace carto
 		// Places of a category, or with these words, along a route; see FindAlong. A later call ends it with nothing.
 		std::vector<Detour> Along(Route const& route, Category category, std::string const& query, double most);
 
+		void HideCarto(bool hide) { m_hidesCarto = hide; } // as if its tiles were not here
 		bool Has(TileId t) const { return Depth(t) > 0; }
 		int Depth(TileId t) const; // the highest zoom of the region that holds this tile, or 0
 		std::optional<std::vector<uint8_t>> Read(TileId t, bool& fromCarto) const; // unzipped; nothing when it is not here or damaged
@@ -93,6 +94,7 @@ namespace carto
 		bool m_keyAllows{};
 		std::vector<std::shared_ptr<Roads>> OpenRoads();
 		std::atomic<uint32_t> m_ways{}, m_alongs{}, m_guideChanges{};
+		std::atomic<bool> m_hidesCarto{};
 		std::map<uint32_t, std::shared_ptr<Region>> m_regions;
 		uint32_t m_lastId{}; // also of files that could not be read, so that none is written over
 

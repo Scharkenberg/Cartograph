@@ -173,7 +173,9 @@ constexpr wchar_t ChromeXaml[] = LR"(
       <Button x:Name="ZoomOut" Style="{StaticResource Tool}" AutomationProperties.Name="Zoom out"><TextBlock Style="{StaticResource Glyph}" Text="&#xE738;"/></Button>
     </StackPanel>
   </StackPanel>
-)" LR"(
+)"
+#include "DriveXaml.h"
+LR"(
   <Border x:Name="Sheet" Background="{ThemeResource Surface}">
     <Grid>
       <StackPanel x:Name="HomeBar">
@@ -264,15 +266,31 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <TextBlock x:Name="RouteAbout" FontSize="14" Foreground="{ThemeResource Soft}" TextWrapping="Wrap" Margin="16,2,16,10"/>
           <StackPanel x:Name="RouteOptions"/>
           <Grid x:Name="RouteTools" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
-            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
             <Button x:Name="RouteAdd" Style="{StaticResource Action}" AutomationProperties.Name="Add a stop" ToolTipService.ToolTip="Add a stop"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/></Button>
             <Button x:Name="RouteAlong" Grid.Column="1" Style="{StaticResource Action}" AutomationProperties.Name="Along the way" ToolTipService.ToolTip="Along the way"><TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/></Button>
             <ToggleButton x:Name="RouteTurns" Grid.Column="2" Style="{StaticResource Filter}" Height="48" AutomationProperties.Name="Turns" ToolTipService.ToolTip="Turns"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8FD;"/></ToggleButton>
+            <Button x:Name="RouteGo" Grid.Column="3" Style="{StaticResource Action}" Background="{ThemeResource Ink}" AutomationProperties.Name="Go" ToolTipService.ToolTip="Go"><Grid>
+              <Path x:Name="RouteGoReal" Width="20" Height="20" Stretch="Uniform" Fill="{ThemeResource Surface}" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/>
+              <TextBlock x:Name="RouteGoTry" Style="{StaticResource Glyph}" FontSize="20" Foreground="{ThemeResource Surface}" Text="&#xE768;"/></Grid></Button>
           </Grid>
           <StackPanel x:Name="RouteSteps"/>
       </StackPanel></ScrollViewer>
 
 )" LR"(
+      <Grid x:Name="DriveBar" Visibility="Collapsed" Height="76">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <Button x:Name="DriveEnd" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="End"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE711;"/></Button>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock x:Name="DriveArrival" FontSize="28" FontWeight="SemiBold" Foreground="{ThemeResource Ink}"/>
+          <TextBlock x:Name="DriveLeft" FontSize="16" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Button x:Name="DrivePace" Grid.Column="2" Style="{StaticResource Flat}" Width="68" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Speed"><StackPanel>
+          <TextBlock x:Name="DriveSpeed" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="DriveSpeedUnit" FontSize="12" HorizontalAlignment="Center" Text="km/h"/></StackPanel></Button>
+        <Button x:Name="DriveSound" Grid.Column="3" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Voice"><TextBlock x:Name="DriveSoundSign" Style="{StaticResource Glyph}" FontSize="22"/></Button>
+      </Grid>
+
       <Grid x:Name="AlongBar" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
@@ -369,6 +387,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Button x:Name="SourceRow"/>
         <StackPanel x:Name="KeyOffline" Margin="0,14,0,0">
           <ToggleSwitch x:Name="KeyAllows" Header="Offline use"/>
+          <ToggleSwitch x:Name="KeyGuides" Header="Navigation"/>
           <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource Soft}" FontSize="13" Text="Only if your CARTO terms allow it"/>
         </StackPanel>
         </StackPanel>

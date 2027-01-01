@@ -504,7 +504,7 @@ namespace carto
 		std::lock_guard const lock(m_lock);
 		int depth = 0;
 		for (auto const& [id, r] : m_regions)
-			if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere()) depth = std::max(depth, int(r->head.maxZoom));
+			if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere() && !(m_hidesCarto && r->head.fromCarto)) depth = std::max(depth, int(r->head.maxZoom));
 		return depth;
 	}
 
@@ -515,7 +515,7 @@ namespace carto
 		{
 			std::lock_guard const lock(m_lock);
 			for (auto const& [id, r] : m_regions)
-				if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere() && (!from || r->head.maxZoom > from->head.maxZoom)) { from = r; stored = r->tiles[*i]; }
+				if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere() && !(m_hidesCarto && r->head.fromCarto) && (!from || r->head.maxZoom > from->head.maxZoom)) { from = r; stored = r->tiles[*i]; }
 		}
 		if (!from) return {};
 		fromCarto = from->head.fromCarto != 0;

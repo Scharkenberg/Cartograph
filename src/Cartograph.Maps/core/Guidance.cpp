@@ -1,0 +1,102 @@
+#include "Guidance.h"
+#include "Index.h"
+
+namespace carto
+{
+	Guidance::Guidance(Route route) : m_route(std::move(route))
+	{
+		m_along.push_back(0);
+		for (size_t i = 1; i < m_route.line.size(); ++i) m_along.push_back(m_along.back() + Meters(m_route.line[i - 1], m_route.line[i]));
+	}
+
+	std::pair<Point, double> Guidance::At(double meters) const
+	{
+		auto const& line = m_route.line;
+		if (line.size() < 2) return { line.empty() ? Point{} : line[0], 0 };
+		meters = std::clamp(meters, 0.0, Length());
+		size_t i = size_t(std::upper_bound(m_along.begin(), m_along.end(), meters) - m_along.begin());
+		i = std::clamp<size_t>(i, 1, line.size() - 1);
+		while (i > 1 && m_along[i] == m_along[i - 1]) --i;
+		Point const a = line[i - 1], b = line[i];
+		double const l = m_along[i] - m_along[i - 1], t = l > 0 ? (meters - m_along[i - 1]) / l : 0;
+		return { { a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t }, std::atan2(b.x - a.x, a.y - b.y) };
+	}
+
+	// The likeliest place between two points of the route. One that leads the other way counts as farther.
+	Guidance::Hit Guidance::Nearest(Point p, double from, double to, double heading) const
+	{
+		Hit best;
+		auto const& line = m_route.line;
+		double const size = 40075016.686 / std::cosh(Pi * (1 - 2 * p.y)); // meters per world
+		size_t i = size_t(std::upper_bound(m_along.begin(), m_along.end(), from) - m_along.begin());
+		for (i = std::max<size_t>(i, 1); i < line.size() && m_along[i - 1] <= to; ++i)
+		{
+			Point const a = line[i - 1], e{ line[i].x - a.x, line[i].y - a.y }, w{ p.x - a.x, p.y - a.y };
+			double const l = e.x * e.x + e.y * e.y;
+			if (l <= 0) continue;
+			double const t = std::clamp((w.x * e.x + w.y * e.y) / l, 0.0, 1.0);
+			double const away = std::hypot(w.x - e.x * t, w.y - e.y * t) * size, along = m_along[i - 1] + (m_along[i] - m_along[i - 1]) * t;
+			bool const against = !std::isnan(heading) && std::abs(std::remainder(heading - std::atan2(e.x, -e.y), 2 * Pi)) > Pi * 0.55;
+			double const cost = away + (against ? 40 : 0) + std::abs(along - m_at) * 0.01; // of two passes the nearer one
+			if (cost < best.cost) best = { away, cost, along, i - 1 };
+		}
+		return best;
+	}
+
+	Progress Guidance::Update(Point p, double accuracy, double heading, double speed)
+	{
+		Progress now;
+		auto const& steps = m_route.steps;
+		if (m_route.line.size() < 2 || steps.size() < 2) { now.at = p; now.arrived = true; return now; }
+		if (std::isnan(speed) || speed < 0) speed = 0;
+		bool const car = m_route.by == Travel::Car, foot = m_route.by == Travel::Foot;
+		if (speed < (foot ? 0.7 : 2)) heading = std::nan(""); // a slow one means nothing
+		double const wide = std::clamp(accuracy * 1.5, 30.0, 80.0);
+
+		Hit hit = Nearest(p, m_at - 50, m_at + std::max(300.0, speed * 12), heading);
+		if (hit.cost > wide)
+			if (auto const any = Nearest(p, m_at, Length(), heading); any.cost < wide) hit = any; // a short cut
+		// At the very start one has still to get to the road.
+		bool const astray = hit.cost > wide && !(m_at < 1 && hit.along < 1 && hit.away < 100);
+		m_astray = astray ? m_astray + 1 : 0;
+		now.off = m_astray >= 3;
+		if (!astray && !(hit.along < m_at && hit.along > m_at - 15)) m_at = hit.along; // standing still it trembles
+
+		now.along = m_at;
+		std::tie(now.at, std::ignore) = At(m_at);
+		now.point = size_t(std::upper_bound(m_along.begin(), m_along.end(), m_at) - m_along.begin());
+		now.point = std::min(now.point ? now.point - 1 : 0, m_route.line.size() - 2);
+		// A little ahead, so that the map begins to turn with the road.
+		Point const ahead = At(m_at + std::clamp(speed, 8.0, 30.0)).first;
+		now.bearing = ahead.x != now.at.x || ahead.y != now.at.y ? std::atan2(ahead.x - now.at.x, now.at.y - ahead.y) : At(m_at).second;
+		if (m_astray)
+		{
+			now.at = p;
+			if (!std::isnan(heading)) now.bearing = heading;
+		}
+
+		while (now.step + 2 < steps.size() && m_along[steps[now.step + 1].point] <= m_at + 3) ++now.step;
+		for (size_t i = 1; i <= now.step; ++i) now.stops += steps[i].turn == Turn::Stop;
+		now.meters = std::max(0.0, m_along[steps[now.step + 1].point] - m_at);
+		now.left = Length() - m_at;
+		double const whole = m_along[steps[now.step + 1].point] - m_along[steps[now.step].point];
+		now.seconds = whole > 0 ? steps[now.step].seconds * std::min(1.0, now.meters / whole) : 0;
+		for (size_t i = now.step + 1; i < steps.size(); ++i) now.seconds += steps[i].seconds;
+		now.arrived = !astray && now.step + 2 == steps.size() && now.meters < (car ? 25 : 12);
+
+		// Early enough to get ready, and again right before it. Who is fast hears of it farther away.
+		double const early = std::clamp(speed * 25, car ? 150.0 : foot ? 40.0 : 80.0, 1000.0);
+		auto const next = steps[now.step + 1].turn;
+		double const close = next == Turn::Arrive || next == Turn::Stop ? (car ? 25 : 12) : speed * 5 + (foot ? 8 : 15);
+		double const posts = car && speed > 22 ? 300 : std::min(early, 300.0);
+		now.beacons = now.meters > posts ? 0 : std::clamp(int(std::ceil(now.meters / posts * 3)), 1, 3);
+		if (now.step + 2 < steps.size()) now.then = steps[now.step + 1].meters < std::max(car ? 60.0 : 25.0, speed * 7);
+		if (m_told != now.step) { m_told = now.step; m_call = Call::None; }
+		if (!astray)
+		{
+			if (now.meters <= close && m_call != Call::Now) now.call = m_call = Call::Now;
+			else if (now.meters <= early && now.meters > close * 1.5 && m_call == Call::None) now.call = m_call = Call::Early;
+		}
+		return now;
+	}
+}

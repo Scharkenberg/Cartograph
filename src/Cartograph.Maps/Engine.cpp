@@ -19,6 +19,7 @@ namespace carto
 	{
 		double Seconds(std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); }
 		constexpr auto DoubleTap = 300ms;
+		constexpr UINT GlideOnBattery = 2; // while guiding without a charger every second frame is drawn; 1 draws all
 		double Length(Point p) { return std::hypot(p.x, p.y); }
 	}
 
@@ -69,7 +70,8 @@ namespace carto
 				m_wake = dispatcher;
 			}
 			Log(L"map thread: input ready; web client next");
-			m_source = std::make_shared<Source>(m_settings.key);
+			m_source = std::make_shared<Source>(m_settings.avoidsCarto ? hstring() : m_settings.key);
+			m_regions->HideCarto(m_settings.avoidsCarto);
 			m_regions->Open();
 			Log(L"map thread: fonts next");
 			m_glyphs = std::make_shared<Glyphs>();
@@ -162,10 +164,26 @@ namespace carto
 		Post([this, key = std::move(key)] {
 			if (key == m_settings.key) return;
 			m_settings.key = key;
-			m_source = std::make_shared<Source>(key);
-			ClearTiles();
-			if (sourceChanged) sourceChanged(m_source->IsCarto());
+			if (!m_settings.avoidsCarto) ChangeSource();
 		});
+	}
+
+	void Engine::AvoidCarto(bool avoid)
+	{
+		Post([=, this] {
+			if (avoid == m_settings.avoidsCarto) return;
+			m_settings.avoidsCarto = avoid;
+			m_regions->HideCarto(avoid);
+			auto const list = m_regions->List();
+			if (m_source->IsCarto() || !m_settings.key.empty() || std::any_of(list.begin(), list.end(), [](RegionInfo const& r) { return r.fromCarto; })) ChangeSource();
+		});
+	}
+
+	void Engine::ChangeSource()
+	{
+		m_source = std::make_shared<Source>(m_settings.avoidsCarto ? hstring() : m_settings.key);
+		ClearTiles();
+		if (sourceChanged) sourceChanged(m_source->IsCarto());
 	}
 
 	void Engine::SetView(Point center, double zoom, double bearing, double pitch)
@@ -238,7 +256,32 @@ namespace carto
 		}
 		Post([=, this] {
 			m_follows = follow;
-			if (follow && m_marks.here) Travel(*m_marks.here, std::max(m_camera.zoom, 15.5), m_camera.bearing, m_camera.pitch);
+			if (follow && m_marks.here && !m_marks.guided) Travel(*m_marks.here, std::max(m_camera.zoom, 15.5), m_camera.bearing, m_camera.pitch);
+		});
+	}
+
+	void Engine::Guide(GuideStep step)
+	{
+		Post([=, this] {
+			Glide g{ .on = true, .from = m_marks.here.value_or(step.at), .heading0 = std::isnan(m_marks.heading) ? step.heading : m_marks.heading,
+				.zoom0 = m_camera.zoom, .bearing0 = m_camera.bearing, .pitch0 = m_camera.pitch, .to = step };
+			if (Meters(g.from, step.at) > 1000) g.from = step.at;
+			m_marks.guided = true;
+			m_marks.onRoute = step.onRoute;
+			m_marks.passed = step.passed;
+			m_marks.here = g.from;
+			m_glide = g;
+			if (m_follows && m_fingers.empty()) { m_motion.on = false; m_speed = {}; }
+			m_dirty = true;
+		});
+	}
+
+	void Engine::EndGuide()
+	{
+		Post([this] {
+			m_glide.on = m_marks.guided = false;
+			m_marks.heading = std::nan("");
+			m_dirty = true;
 		});
 	}
 
@@ -338,7 +381,7 @@ namespace carto
 		DropOldTiles();
 
 		// Names are chosen again on another thread: a few times a second while the map moves, and once when it rests.
-		if (m_namesStale && !m_placing && ((!Moving() && m_fingers.empty()) || start - m_placedAt > 250ms))
+		if (m_namesStale && !m_placing && ((!Moving() && m_fingers.empty()) || start - m_placedAt > (m_glide.on ? 1000ms : 250ms)))
 		{
 			std::vector<NamedTile> named;
 			for (auto const& [id, tile] : tiles) named.push_back({ id, tile->mesh });
@@ -357,9 +400,11 @@ namespace carto
 			m_powerChecked = start;
 			using namespace Windows::System::Power;
 			m_saving = PowerManager::EnergySaverStatus() == EnergySaverStatus::On;
+			m_onBattery = PowerManager::PowerSupplyStatus() == PowerSupplyStatus::NotPresent;
 		}
 		if (first) Log(L"frame %llu: presenting", static_cast<unsigned long long>(m_frame));
-		HRESULT const hr = m_renderer->Present(m_saving ? 2 : 1);
+		bool const glides = m_glide.on && m_fingers.empty() && !m_motion.on;
+		HRESULT const hr = m_renderer->Present(m_saving ? 2 : glides && m_onBattery ? GlideOnBattery : 1);
 		if (first || FAILED(hr)) Log(L"frame %llu: presented, 0x%08X", static_cast<unsigned long long>(m_frame), static_cast<uint32_t>(hr));
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
@@ -394,7 +439,7 @@ namespace carto
 		bool const turned = m_camera.bearing != m_told.bearing || m_camera.pitch != m_told.pitch;
 		bool const moved = turned || m_camera.zoom != m_told.zoom || m_camera.center.x != m_told.center.x || m_camera.center.y != m_told.center.y;
 		m_untold = m_untold || moved;
-		if (!(rests ? m_untold : turned || (moved && now - m_toldAt > 200ms))) return;
+		if (!(rests ? m_untold : (turned && !m_glide.on) || (moved && now - m_toldAt > 200ms))) return;
 		if (rests) m_untold = false;
 		m_told = m_camera;
 		m_toldAt = now;
@@ -403,6 +448,26 @@ namespace carto
 
 	void Engine::Advance(double seconds)
 	{
+		if (m_glide.on)
+		{
+			auto& g = m_glide;
+			g.t = std::min(1.0, g.t + seconds / std::max(0.05, g.to.seconds));
+			auto const between = [&](double a, double b) { return a + (b - a) * g.t; };
+			auto const turn = [&](double a, double b) { return a + std::remainder(b - a, 2 * Pi) * g.t; };
+			m_marks.here = Point{ between(g.from.x, g.to.at.x), between(g.from.y, g.to.at.y) };
+			m_marks.heading = turn(g.heading0, g.to.heading);
+			if (m_follows && m_fingers.empty())
+			{
+				m_camera.zoom = between(g.zoom0, g.to.zoom);
+				m_camera.bearing = turn(g.bearing0, g.to.bearing);
+				m_camera.pitch = between(g.pitch0, g.to.pitch);
+				m_camera.Clamp();
+				m_camera.Hold(*m_marks.here, { m_camera.width * g.to.x, m_camera.height * g.to.y });
+				m_namesStale = true;
+			}
+			if (g.t >= 1) g.on = false;
+			m_dirty = true;
+		}
 		if (m_motion.on)
 		{
 			m_motion.t = std::min(1.0, m_motion.t + seconds / m_motion.length);
@@ -674,6 +739,7 @@ namespace carto
 		else if (m_fingers.size() == 2)
 		{
 			m_wasTap = false;
+			if (m_marks.guided) StopFollowing(); // who zooms wants to look at something
 			Point const other = (it == m_fingers.begin() ? std::next(it) : m_fingers.begin())->second.at;
 			it->second.at = at;
 			Point const from{ was.x - other.x, was.y - other.y }, to{ at.x - other.x, at.y - other.y };
@@ -779,6 +845,7 @@ namespace carto
 
 	void Engine::ZoomTo(double zoom, double bearing, Point screen)
 	{
+		if (m_marks.guided) StopFollowing();
 		m_speed = {};
 		m_motion = { .on = true, .length = 0.3, .zoom0 = m_camera.zoom, .zoom1 = std::clamp(zoom, Camera::MinZoom, Camera::MaxZoom), .bearing0 = m_camera.bearing, .bearing1 = bearing,
 			.pitch0 = m_camera.pitch, .pitch1 = m_camera.pitch, .world = m_camera.ToWorld(screen), .screen = screen };

@@ -351,13 +351,13 @@ namespace winrt::Cartograph::Maps::implementation
 		m_steps = single_threaded_vector(std::move(steps)).GetView();
 	}
 
-	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> MapView::FindRouteAsync(array_view<double const> places, RouteMode mode)
+	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> MapView::FindRouteAsync(array_view<double const> places, RouteMode mode, double heading)
 	{
 		std::vector<carto::Point> through;
 		for (uint32_t i = 0; i + 1 < places.size(); i += 2) through.push_back(carto::FromLatLon(places[i], places[i + 1]));
 		auto const regions = m_regions;
 		co_await resume_background();
-		auto route = through.size() > 1 ? regions->Way(through, static_cast<carto::Travel>(mode)) : std::nullopt;
+		auto route = through.size() > 1 ? regions->Way(through, static_cast<carto::Travel>(mode), heading * carto::Pi / 180) : std::nullopt;
 		if (!route) co_return nullptr;
 		co_return make<implementation::Route>(std::move(*route));
 	}
@@ -398,6 +398,42 @@ namespace winrt::Cartograph::Maps::implementation
 			found.push_back({ spot, d.meters, d.seconds, d.from, static_cast<uint32_t>(d.stop) });
 		}
 		co_return single_threaded_vector(std::move(found)).GetView();
+	}
+
+	GuidanceState Guidance::Update(double latitude, double longitude, double accuracy, double heading, double speed)
+	{
+		auto const p = m_guidance.Update(carto::FromLatLon(latitude, longitude), accuracy, heading * carto::Pi / 180, speed);
+		auto const at = ToSpot(p.at, {}, {});
+		return { static_cast<uint32_t>(p.step), p.meters, p.left, p.seconds, at.Latitude, at.Longitude, p.bearing * 180 / carto::Pi, p.along, static_cast<uint32_t>(p.point),
+			static_cast<uint32_t>(p.stops), static_cast<uint32_t>(p.beacons), p.then, p.off, p.arrived, static_cast<GuidanceCall>(p.call) };
+	}
+
+	GuidancePoint Guidance::At(double meters) const
+	{
+		auto const [point, bearing] = m_guidance.At(meters);
+		auto const at = ToSpot(point, {}, {});
+		return { at.Latitude, at.Longitude, bearing * 180 / carto::Pi };
+	}
+
+	void MapView::Guide(GuideView const& view)
+	{
+		constexpr double k = carto::Pi / 180;
+		m_marks.here = carto::FromLatLon(view.Latitude, view.Longitude);
+		m_marks.heading = view.Heading * k;
+		m_marks.accuracy = 0;
+		if (m_engine) m_engine->Guide({ *m_marks.here, m_marks.heading, view.Passed, view.IsOnRoute, view.Zoom, view.Bearing * k, view.Pitch * k, view.X, view.Y, view.Seconds });
+	}
+
+	void MapView::EndGuide()
+	{
+		m_marks.heading = std::nan("");
+		if (m_engine) m_engine->EndGuide();
+	}
+
+	void MapView::AvoidsCarto(bool value)
+	{
+		m_settings.avoidsCarto = value;
+		if (m_engine) m_engine->AvoidCarto(value);
 	}
 
 	void MapView::ShowDots(array_view<Spot const> spots)

@@ -1,0 +1,22 @@
+// What the route page and the navigation both show: turns, road numbers as on their signs, lengths and times.
+#pragma once
+#include <string>
+#include <string_view>
+#include <vector>
+#include <winrt/Cartograph.Maps.h>
+#include <winrt/Windows.UI.Xaml.Controls.h>
+
+std::wstring Length(double meters);
+std::wstring TimeText(double seconds);
+
+// What to do in words, its icon, and whether that is drawn the other way round.
+struct Sign { std::wstring words; wchar_t const* icon; bool mirrored; };
+Sign Turn(winrt::Cartograph::Maps::RouteStep const& s);
+// Puts the icon into a control that shows one of the templates of ChromeXaml.h.
+void ShowTurn(winrt::Windows::UI::Xaml::Controls::ContentControl const& icon, winrt::Windows::UI::Xaml::ResourceDictionary const& templates, winrt::Cartograph::Maps::RouteStep const& s);
+
+// The numbers of a road, without the European ones: those stand beside a national one.
+std::vector<std::wstring> Numbers(std::wstring_view ref);
+enum class Road { Motorway, Federal, Other };
+Road ClassOf(std::wstring_view number);
+winrt::Windows::UI::Xaml::Controls::Border Shield(std::wstring const& number, double size = 12);

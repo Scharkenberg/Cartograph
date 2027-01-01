@@ -1,6 +1,7 @@
 // Tests of the map core, for any compiler: a tile made here is read, turned into shapes, and drawn in software with the
 // same arithmetic as the shaders. With a path as argument the pictures are written there.
 #include "../src/Cartograph.Maps/core/Cover.h"
+#include "../src/Cartograph.Maps/core/Guidance.h"
 #include "../src/Cartograph.Maps/core/Index.h"
 #include "../src/Cartograph.Maps/core/Labels.h"
 #include "../src/Cartograph.Maps/core/Places.h"
@@ -468,6 +469,33 @@ int main(int argc, char** argv)
 			finder.Scan(id, std::span(bad).subspan(sizeof(BlockHead)));
 			finder.Take(20);
 		}
+	}
+
+	// Navigation: a drive with trembling positions tells each turn once early and once right before it, then a wrong turn.
+	{
+		Point const from = FromLatLon(51.05, 13.74), turn = FromLatLon(51.05, 13.76), end = FromLatLon(51.06, 13.76);
+		double const first = Meters(from, turn), second = Meters(turn, end);
+		Route const route{ { from, turn, end }, { { Turn::Start, 0, "a", "", "", first, 100, 0 }, { Turn::Left, 0, "b", "", "", second, 80, 1 }, { Turn::Arrive, 0, "", "", "", 0, 0, 2 } }, first + second, 180, { from, end }, Travel::Car };
+		Guidance g(route);
+		int early = 0, late = 0;
+		double left = 1e9;
+		Progress p;
+		for (double m = 0; m <= g.Length(); m += 14)
+		{
+			auto [at, heading] = g.At(m);
+			at.x += (double(random() % 100) / 50 - 1) * 2e-7; // 5 meters
+			p = g.Update(at, 10, heading, 14);
+			CHECK(!p.off && p.left < left + 1 && std::abs(p.along - m) < 20 && p.step == (m > first ? 1u : 0u) + (std::abs(m - first) < 20 ? p.step - (m > first ? 1u : 0u) : 0u));
+			left = p.left;
+			early += p.call == Call::Early;
+			late += p.call == Call::Now;
+		}
+		CHECK(early == 2 && late == 2 && p.arrived);
+		Guidance other(route);
+		for (int i = 0; i < 20; ++i) p = other.Update({ from.x + i * 5e-7, from.y }, 10, Pi / 2, 14);
+		CHECK(!p.off);
+		for (int i = 1; i < 12; ++i) p = other.Update({ p.at.x, from.y + i * 5e-7 }, 10, Pi, 14); // turns off to the south
+		CHECK(p.off);
 	}
 
 	// Real tiles, when given.

@@ -1,0 +1,46 @@
+// Follows someone along a route: where on it they are, what comes next, what is left, and when to say so.
+#pragma once
+#include "Roads.h"
+
+namespace carto
+{
+	enum class Call { None, Early, Now }; // what to say about the next step; each is given once
+
+	struct Progress
+	{
+		size_t step{};    // the one being followed; the next one is what the driver has to know
+		double meters{};  // to the next step
+		double left{}, seconds{}; // to the destination
+		Point at{};       // on the route, or where they really are when that is elsewhere
+		double bearing{}; // of the way there, in radians
+		double along{};   // meters from the start
+		size_t point{};   // of the route's line, the last one passed
+		size_t stops{};   // passed so far
+		int beacons{};    // 3, 2, 1: as on the posts before a motorway's exit; 0 when the turn is far
+		bool then{};      // the step after the next one follows at once
+		bool off{}, arrived{};
+		Call call{};
+	};
+
+	struct Guidance
+	{
+		explicit Guidance(Route route);
+
+		// A new position. Accuracy in meters, heading in radians or not a number, speed in meters per second.
+		Progress Update(Point at, double accuracy, double heading, double speed);
+		// The place and the direction so many meters from the start.
+		std::pair<Point, double> At(double meters) const;
+		double Length() const { return m_along.back(); }
+
+	private:
+		struct Hit { double away{ 1e12 }, cost{ 1e12 }, along{}; size_t point{}; };
+		Hit Nearest(Point p, double from, double to, double heading) const;
+
+		Route m_route;
+		std::vector<double> m_along; // meters from the start to each point of the line
+		double m_at{};
+		int m_astray{}; // positions in a row that are not on the route
+		size_t m_told{}; // the step that the calls below are about
+		Call m_call{};
+	};
+}

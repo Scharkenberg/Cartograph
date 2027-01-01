@@ -62,6 +62,54 @@ namespace Cartograph.Maps
 		Double East{ get; };
 	}
 
+	enum GuidanceCall { None, Early, Now }; // what to say about the next step; each comes once
+
+	struct GuidanceState
+	{
+		UInt32 Step; // the one being followed: what comes next is the one after it
+		Double Meters; // until then
+		Double MetersLeft;
+		Double SecondsLeft;
+		Double Latitude; // on the route, or the real place when it is off
+		Double Longitude;
+		Double Bearing;
+		Double Along; // meters from the start
+		UInt32 Passed; // points of the route's line, for MapView.Guide
+		UInt32 Stops; // passed so far
+		UInt32 Beacons; // 3, 2, 1 as on the posts before a motorway's exit; 0 when the next step is far
+		Boolean ThenAtOnce; // the step after the next one follows at once
+		Boolean IsOff; // the route was left; time to find another
+		Boolean HasArrived;
+		GuidanceCall Call;
+	};
+
+	struct GuidancePoint { Double Latitude; Double Longitude; Double Bearing; };
+
+	// Follows someone along a route.
+	runtimeclass Guidance
+	{
+		Guidance(Route route);
+		// Each new position: meters, degrees from north, and meters per second. The last two may be not a number.
+		GuidanceState Update(Double latitude, Double longitude, Double accuracy, Double heading, Double speed);
+		GuidancePoint At(Double meters); // from the start
+	}
+
+	// Where someone is and how the map shows it: turned to the bearing, with them at X and Y, which are shares of its size.
+	struct GuideView
+	{
+		Double Latitude;
+		Double Longitude;
+		Double Heading;
+		UInt32 Passed;
+		Boolean IsOnRoute;
+		Double Zoom;
+		Double Bearing;
+		Double Pitch;
+		Double X;
+		Double Y;
+		Double Seconds; // to glide there
+	};
+
 	// A place along a route and what it costs to go there, compared with the route as it is.
 	struct AlongSpot
 	{
@@ -214,6 +262,8 @@ namespace Cartograph.Maps
 		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
 		// device and without the network. Null when there is none. A later search ends one that still runs, with null.
 		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode);
+		// The same for someone on the way, who moves in this direction, in degrees from north: turning round counts as slow.
+		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode, Double heading);
 		// Up to three other ways between the same two places, the fastest first: little slower and for a good part elsewhere. None for
 		// a route with stops. Takes a few times as long as the route itself; the next FindRouteAsync ends it, with nothing.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Route> > FindAlternativesAsync(Route route);
@@ -221,6 +271,12 @@ namespace Cartograph.Maps
 		// place in the list. No routes: none is shown.
 		void ShowRoutes(Windows.Foundation.Collections.IVectorView<Route> routes, UInt32 chosen);
 		event Windows.Foundation.EventHandler<UInt32> RouteTapped;
+		// Glides to the next position, and shows only what lies ahead of the route. The map goes along while IsFollowing, which a
+		// finger ends. EndGuide shows all of the route again.
+		void Guide(GuideView view);
+		void EndGuide();
+		// Leaves CARTO's tiles out, from the network and from regions: its public terms don't allow turn-by-turn navigation.
+		Boolean AvoidsCarto;
 		// Places of a kind, or with these words in their name or kind (None: any kind), that the route can visit with at most so
 		// many more meters on the road, in the order in which it comes by. A later search ends one that still runs, with nothing.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<AlongSpot> > FindAlongAsync(Route route, String text, Highlight kind, Double maxDetourMeters);

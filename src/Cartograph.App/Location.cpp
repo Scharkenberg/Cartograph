@@ -36,11 +36,18 @@ fire_and_forget Location::Run()
 	{
 		m_locator = Geolocator();
 		m_locator.DesiredAccuracy(PositionAccuracy::High);
-		m_locator.MovementThreshold(4); // no news from a phone that lies still, so the map rests
+		if (m_precise) m_locator.ReportInterval(1000);
+		else m_locator.MovementThreshold(4); // no news from a phone that lies still, so the map rests
 		m_moved = m_locator.PositionChanged([this](auto&&, PositionChangedEventArgs const& e) {
 			auto const c = e.Position().Coordinate();
 			auto const p = c.Point().Position();
-			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy()] { if (m_locator) moved(p.Latitude, p.Longitude, accuracy); });
+			auto const speed = c.Speed(), course = c.Heading();
+			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy(), speed = speed ? speed.Value() : NAN, course = course ? course.Value() : NAN] {
+				if (!m_locator) return;
+				m_speed = speed;
+				m_course = course;
+				moved(p.Latitude, p.Longitude, accuracy);
+			});
 		});
 		m_status = m_locator.StatusChanged([this](auto&&, StatusChangedEventArgs const& e) {
 			crashlog::Write(L"location: status " + std::to_wstring(static_cast<int>(e.Status())));

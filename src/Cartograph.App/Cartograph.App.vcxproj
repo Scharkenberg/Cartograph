@@ -22,10 +22,13 @@
     <ClCompile Include="..\pch.cpp"><PrecompiledHeader>Create</PrecompiledHeader></ClCompile>
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Chrome.cpp" />
+    <ClCompile Include="Drive.cpp" />
+    <ClCompile Include="Signs.cpp" />
+    <ClCompile Include="Voice.cpp" />
     <ClCompile Include="LogPage.cpp" />
     <ClCompile Include="CrashLog.cpp" />
     <ClCompile Include="Location.cpp" />
-    <ClInclude Include="Chrome.h;ChromeXaml.h;LogPage.h" />
+    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;LogPage.h;Signs.h;Voice.h" />
     <ClInclude Include="CrashLog.h" />
     <ClInclude Include="Location.h" />
     <Midl Include="App.idl" />

@@ -1,6 +1,7 @@
 // Where the user is and which way the device points. Both sensors run only while the map shows them and the app is on the screen.
 #pragma once
 #include <unknwn.h>
+#include <cmath>
 #include <functional>
 #include <winrt/Windows.Devices.Geolocation.h>
 #include <winrt/Windows.Devices.Sensors.h>
@@ -17,6 +18,11 @@ struct Location
 	void Start() { m_on = true; Run(); }
 	void Stop() { m_on = false; Halt(); }
 	bool IsOn() const { return m_on; }
+	// Every second instead of after some meters, for navigation.
+	void Precise(bool precise) { if (precise == m_precise) return; m_precise = precise; if (m_locator) { Halt(); Run(); } }
+	// With the last position: meters per second and degrees from north, or not a number.
+	double Speed() const { return m_speed; }
+	double Course() const { return m_course; }
 	void Pause(bool pause) { m_paused = pause; if (pause) Halt(); else if (m_on) Run(); }
 
 private:
@@ -28,6 +34,7 @@ private:
 	winrt::Windows::Devices::Geolocation::Geolocator m_locator{ nullptr };
 	winrt::Windows::Devices::Sensors::Compass m_compass{ nullptr };
 	winrt::event_token m_moved{}, m_status{}, m_turned{};
-	bool m_on{}, m_paused{}, m_asking{};
+	bool m_on{}, m_paused{}, m_asking{}, m_precise{};
+	double m_speed{ NAN }, m_course{ NAN };
 	double m_heading{ 999 };
 };

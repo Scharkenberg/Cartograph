@@ -16,7 +16,10 @@
 
 namespace carto
 {
-	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Category highlight{}; uint32_t layers = Layers::Usual; };
+	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Category highlight{}; uint32_t layers = Layers::Usual; bool avoidsCarto{}; };
+
+	// One position of someone who is guided, and how the map shows it. Angles in radians; x and y are shares of the map's size.
+	struct GuideStep { Point at; double heading{}; size_t passed{}; bool onRoute{}; double zoom{}, bearing{}, pitch{}, x{ 0.5 }, y{ 0.7 }, seconds{ 1 }; };
 
 	// Where tiles come from, as bits. The same values as MapOrigin.
 	namespace Origin { enum : uint32_t { OfflineCarto = 1, OfflineFree = 2, OnlineCarto = 4, OnlineFree = 8 }; }
@@ -50,7 +53,12 @@ namespace carto
 		bool Follows() const { std::lock_guard const lock(m_sharedLock); return m_shared.follows; }
 		std::vector<Found> Search(std::string const& query); // from a background thread
 
+		// Glides to the next position, evenly, and takes the map along while it follows.
+		void Guide(GuideStep step);
+		void EndGuide();
+
 		void SetKey(winrt::hstring key);
+		void AvoidCarto(bool avoid); // OpenFreeMap only, also from the regions
 		void SetDark(bool dark) { Post([this, dark] { m_settings.dark = dark; m_dirty = true; }); }
 		void SetView(Point center, double zoom, double bearing, double pitch);
 		void MoveTo(Point center, double zoom, double bearing, double pitch); // smoothly
@@ -70,6 +78,9 @@ namespace carto
 		// Zooms around a point that stays in its place on the screen, or travels to another center.
 		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; };
 
+		// From one position of someone who is guided to the next.
+		struct Glide { bool on{}; double t{}; Point from; double heading0{}, zoom0{}, bearing0{}, pitch0{}; GuideStep to; };
+
 		void Post(std::function<void()> work);
 		void Run();
 		void RunQueue();
@@ -79,8 +90,9 @@ namespace carto
 		void TellView(bool rests);
 		void Travel(Point center, double zoom, double bearing, double pitch);
 		void StopFollowing();
+		void ChangeSource();
 		Spot SpotAt(Point screen) const;
-		bool Moving() const { return m_motion.on || std::hypot(m_speed.x, m_speed.y) > 0; }
+		bool Moving() const { return m_motion.on || m_glide.on || std::hypot(m_speed.x, m_speed.y) > 0; }
 
 		void AskForTiles(std::vector<TileId> const& wanted);
 		void Load(TileId id);
@@ -142,11 +154,12 @@ namespace carto
 		bool m_wasTap{};
 		uint32_t m_presses{}; // to know a late timer from the newest press
 		Motion m_motion;
+		Glide m_glide;
 		Camera m_told;              // the view that the app knows
 		bool m_untold{ true };      // it has not been told yet that the map rests
 		Clock::time_point m_toldAt{};
 		Clock::time_point m_powerChecked{};
-		bool m_saving{};
+		bool m_saving{}, m_onBattery{};
 
 		struct Shared { Camera camera; winrt::hstring place, region; Address address; std::wstring adapter; double workMs{}, worstMs{}, fps{}; uint32_t drawCalls{}; size_t tiles{}, bytes{}, names{}; uint64_t frames{}; std::wstring error; bool follows{}; };
 		mutable std::mutex m_sharedLock;
