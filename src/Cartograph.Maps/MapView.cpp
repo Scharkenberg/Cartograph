@@ -82,10 +82,14 @@ namespace winrt::Cartograph::Maps::implementation
 		// At most one is on its way, so that a slow thread never falls behind. It reads the view only when it arrives.
 		m_engine->viewChanged = [weak = get_weak(), dispatcher = Dispatcher(), waiting = std::make_shared<std::atomic<bool>>()] {
 			if (waiting->exchange(true)) return;
-			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [weak, waiting] {
-				*waiting = false;
-				if (auto const self = weak.get()) self->m_viewChanged(*self, nullptr);
-			});
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [weak, waiting] {
+					*waiting = false;
+					if (auto const self = weak.get()) self->m_viewChanged(*self, nullptr);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
 		};
 		std::weak_ptr<carto::Engine> const engine = m_engine;
 		m_network = NetworkInformation::NetworkStatusChanged([engine](auto&&) { if (auto const e = engine.lock()) e->Retry(); });

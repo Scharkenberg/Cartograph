@@ -2,6 +2,7 @@
 // On narrow windows the sheet rises from the bottom edge, on wide ones it is a card in the corner.
 #pragma once
 #include <unknwn.h>
+#include <inspectable.h>
 #include <functional>
 #include <string>
 #include <vector>
