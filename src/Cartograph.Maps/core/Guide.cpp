@@ -180,7 +180,7 @@ namespace carto
 				{
 					uint64_t const v = c.Number();
 					item += uint32_t(v >> 4);
-					hits.push_back({ item, cut + (v & 8 ? 0.f : 1.5f) - float(v & 7) });
+					hits.push_back({ item, cut + (v & 8 ? 0.f : 1.5f) - float(int(v & 7)) }); // not from 64 bits: the 32-bit library has no function for that
 				}
 				if (c.at != end) throw std::runtime_error("damaged region data");
 			}
