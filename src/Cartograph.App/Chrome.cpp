@@ -91,7 +91,7 @@ namespace
 	// "Mo-Fr 08:00-18:00; PH off" as people would write it, a line for each part.
 	std::wstring Hours(std::wstring_view text)
 	{
-		if (text == L"24/7") return L"Always open";
+		if (text == L"24/7") return L"Open 24 hours";
 		static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{ { L"Mo", L"Mon" }, { L"Tu", L"Tue" }, { L"We", L"Wed" }, { L"Th", L"Thu" }, { L"Fr", L"Fri" }, { L"Sa", L"Sat" }, { L"Su", L"Sun" },
 			{ L"PH", L"Public holidays" }, { L"SH", L"School holidays" }, { L"off", L"closed" } };
 		std::wstring out;
@@ -542,7 +542,7 @@ void Chrome::Write()
 	{
 		double meters = 0;
 		for (size_t i = 2; i + 1 < m_line.size(); i += 2) meters += Meters(m_line[i - 2], m_line[i - 1], m_line[i], m_line[i + 1]);
-		SetText(Find<TextBlock>(L"Measured"), m_line.size() < 4 ? L"Tap the map" : Length(meters));
+		SetText(Find<TextBlock>(L"Measured"), m_line.size() < 4 ? L"Tap to add points" : Length(meters));
 	}
 	else if (m_bar == Bar::Area) WriteArea();
 	else if (m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Drive) {} // written when they change
@@ -791,7 +791,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 	};
 	if (text.find_first_not_of(L' ') == text.npos)
 	{
-		if (m_places.empty()) say(L"Nothing saved");
+		if (m_places.empty()) say(L"No saved places");
 		for (auto const& p : m_places) add(p.spot, [this, p] {
 			bool const end = m_pick != Pick::Nothing;
 			Select(p.spot, false);
@@ -800,7 +800,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 			Go(p.view);
 		});
 	}
-	else if (m_results.empty()) say(L"Nothing found");
+	else if (m_results.empty()) say(L"No results");
 	for (auto const& s : m_results) add(s, [this, s] { Select(s, true); });
 }
 
@@ -1058,7 +1058,7 @@ void Chrome::ListVias()
 		away.Height(44);
 		away.HorizontalAlignment(HorizontalAlignment::Right);
 		away.Content(cross);
-		Automation::AutomationProperties::SetName(away, L"Remove this stop");
+		Automation::AutomationProperties::SetName(away, L"Remove stop");
 		away.Click([this, i](auto&&, auto&&) {
 			m_vias.erase(m_vias.begin() + i);
 			FindRoute();
@@ -1100,18 +1100,18 @@ fire_and_forget Chrome::FindRoute(bool live)
 	{
 		bool installed = false;
 		for (auto const& r : m_map.Regions()) installed = installed || r.HasPlaces;
-		time.Text(L"Tap the map");
-		if (!installed) about.Text(L"Needs an offline map");
+		time.Text(!m_from ? L"Select start" : L"Select destination");
+		if (!installed) about.Text(L"Offline map required");
 		co_return;
 	}
 	if ((IsHere(m_from) || IsHere(m_to)) && !m_here)
 	{
-		time.Text(L"Locating");
+		time.Text(L"Locating\u2026");
 		if (!m_location.IsOn()) m_location.Start();
 		ShowLocating();
 		co_return;
 	}
-	time.Text(L"Searching");
+	time.Text(L"Searching\u2026");
 	Cartograph::Maps::Route route{ nullptr };
 	std::vector<Spot> ends{ Placed(*m_from) };
 	ends.insert(ends.end(), m_vias.begin(), m_vias.end());
@@ -1123,14 +1123,14 @@ fire_and_forget Chrome::FindRoute(bool live)
 	if (mine != m_routes) co_return;
 	if (!route)
 	{
-		time.Text(L"No route");
+		time.Text(L"No route found");
 		auto const regions = m_map.Regions();
 		for (auto const& e : ends)
 		{
 			bool inside = false;
 			for (auto const& r : regions) inside = inside || (r.HasPlaces && e.Latitude >= r.South && e.Latitude <= r.North && e.Longitude >= r.West && e.Longitude <= r.East);
 			if (inside) continue;
-			about.Text(NameOf(e) + L" is outside the offline maps");
+			about.Text(NameOf(e) + L": no offline map");
 			break;
 		}
 		co_return;
@@ -1387,8 +1387,8 @@ fire_and_forget Chrome::FindAlong()
 		list.Children().Append(block);
 	};
 	auto const text = Find<TextBox>(L"AlongQuery").Text();
-	if (!m_route || (text.empty() && m_along == Highlight::None)) { say(L"Choose or type"); co_return; }
-	say(L"Searching");
+	if (!m_route || (text.empty() && m_along == Highlight::None)) { say(L"Select a category"); co_return; }
+	say(L"Searching\u2026");
 	auto const step = static_cast<size_t>(Find<Slider>(L"Detour").Value());
 	Windows::Foundation::Collections::IVectorView<Cartograph::Maps::AlongSpot> found{ nullptr };
 	try { found = co_await m_map.FindAlongAsync(m_route, text, m_along, Detours[step]); }
@@ -1399,7 +1399,7 @@ fire_and_forget Chrome::FindAlong()
 	std::vector<Spot> dots;
 	if (found) for (auto const& f : found) { m_found.push_back(f); if (dots.size() < 300) dots.push_back(f.Spot); }
 	m_map.ShowDots(dots);
-	if (m_found.empty()) { say(L"Nothing found. Try a longer detour"); co_return; }
+	if (m_found.empty()) { say(L"No results"); co_return; }
 	for (auto const& f : m_found)
 	{
 		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart), L"+" + (f.DetourMeters < 50 ? L"0 min" : TimeText(f.DetourSeconds)));
@@ -1476,8 +1476,8 @@ void Chrome::WriteArea()
 	wchar_t text[160];
 	// A tile takes 15 KB on average over a whole state, but the middle of Dresden took 145 KB.
 	double const least = std::max(1.0, tiles * 0.0145), most = least + std::min(tiles, 300u) * 0.13;
-	if (fits) swprintf_s(text, L"%.0f to %.0f MB, while the app is open", least, most);
-	else swprintf_s(text, L"Too large, zoom in");
+	if (fits) swprintf_s(text, L"%.0f\u2013%.0f MB", least, most);
+	else swprintf_s(text, L"Area too large");
 	if (!m_loadingArea) SetText(Find<TextBlock>(L"AreaAbout"), text);
 	Find<Button>(L"AreaLoad").IsEnabled(fits && !m_loadingArea);
 	Find<Button>(L"AreaLoad").Opacity(fits && !m_loadingArea ? 1 : 0.4);
@@ -1491,10 +1491,10 @@ fire_and_forget Chrome::LoadArea()
 	auto const name = Find<TextBlock>(L"AreaName").Text();
 	auto const about = Find<TextBlock>(L"AreaAbout");
 	WriteArea();
-	about.Text(L"Starting");
+	about.Text(L"Starting\u2026");
 	std::wstring problem;
 	try { co_await m_map.DownloadRegionAsync(name, a.south, a.west, a.north, a.east); }
-	catch (hresult_error const& e) { problem = L"The download did not start: " + std::wstring(e.message()); }
+	catch (hresult_error const& e) { problem = L"Download failed: " + std::wstring(e.message()); }
 	m_loadingArea = false;
 	if (m_bar != Bar::Area) co_return; // the user went on
 	WriteArea();
@@ -1583,7 +1583,7 @@ void Chrome::ShowRegions(bool again)
 			if (r.State != RegionState::Ready)
 			{
 				bool const pauses = r.State == RegionState::Loading;
-				action = tool(pauses ? L"\uE769" : L"\uE768", pauses ? L"Pause" : L"Go on");
+				action = tool(pauses ? L"\uE769" : L"\uE768", pauses ? L"Pause" : L"Resume");
 				action.Click([this, id = r.Id, pauses](auto&&, auto&&) { pauses ? m_map.PauseRegion(id) : m_map.ResumeRegion(id); });
 			}
 			else if (auto const o = offer(r.Source); o != m_offers.end() && o->Newer) action = install(*o, L"\uE895", L"Update ");
@@ -1599,8 +1599,8 @@ void Chrome::ShowRegions(bool again)
 			parts.VerticalAlignment(VerticalAlignment::Center);
 			auto const part = [&](std::wstring const& text) { auto const t = soft(); t.Text(text); parts.Children().Append(t); };
 			part(L"Map " + Megabytes(r.Bytes - r.PlacesBytes) + (r.FromCarto ? L", CARTO" : L", OpenFreeMap"));
-			if (r.PlacesBytes) part(L"Places, roads " + Megabytes(r.PlacesBytes));
-			auto const see = tool(L"\uE890", L"Show on the map");
+			if (r.PlacesBytes) part(L"Places and roads " + Megabytes(r.PlacesBytes));
+			auto const see = tool(L"\uE890", L"Show on map");
 			see.Click([this, r](auto&&, auto&&) {
 				ShowSettings(false);
 				m_map.IsFollowing(false);
@@ -1628,7 +1628,7 @@ void Chrome::ShowRegions(bool again)
 		{
 			if (std::any_of(m_regions.begin(), m_regions.end(), [&](auto const& r) { return r.first.Source == o.Id; })) continue;
 			auto const about = soft();
-			about.Text(m_installing == o.Id ? std::wstring(L"Starting") : Megabytes(o.Bytes) + L" + map");
+			about.Text(m_installing == o.Id ? std::wstring(L"Starting\u2026") : Megabytes(o.Bytes) + L" + map tiles");
 			add(o.Name, about, install(o, L"\uE896", L"Download ")).Click([this, id = o.Id](auto&&, auto&&) { Install(id); });
 		}
 		if (!same && Find(L"Settings").Visibility() == Visibility::Visible) ShowOffers();
@@ -1660,7 +1660,7 @@ fire_and_forget Chrome::ShowOffers()
 	catch (hresult_error const&) { reached = false; }
 	if (reached) m_offers = std::move(offers);
 	auto const about = Find<TextBlock>(L"RegionsAbout");
-	about.Text(L"More when online");
+	about.Text(L"No connection");
 	about.Visibility(reached ? Visibility::Collapsed : Visibility::Visible);
 	ShowRegions(true);
 }
@@ -1714,14 +1714,14 @@ void Chrome::ShowLocating()
 fire_and_forget Chrome::TellRefused()
 {
 	TextBlock about;
-	about.Text(L"Allow it in Windows, under Privacy, Location.");
+	about.Text(L"Turn on location access in Windows settings.");
 	about.TextWrapping(TextWrapping::Wrap);
 	ContentDialog dialog;
 	dialog.RequestedTheme(m_root.RequestedTheme());
-	dialog.Title(box_value(L"No location"));
+	dialog.Title(box_value(L"Location is off"));
 	dialog.Content(about);
 	dialog.PrimaryButtonText(L"Settings");
-	dialog.SecondaryButtonText(L"Not now");
+	dialog.SecondaryButtonText(L"Cancel");
 	try
 	{
 		if (co_await dialog.ShowAsync() == ContentDialogResult::Primary) co_await Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(L"ms-settings:privacy-location"));
@@ -1829,7 +1829,7 @@ void Chrome::ShowSource()
 	bool const own = !m_map.CartoKey().empty();
 	Find<TextBlock>(L"Source").Text(own ? L"CARTO" : L"OpenFreeMap");
 	Find(L"KeyOffline").Visibility(own ? Visibility::Visible : Visibility::Collapsed);
-	Automation::AutomationProperties::SetName(Find(L"SourceRow"), own ? L"Change the CARTO key" : L"Add a CARTO key");
+	Automation::AutomationProperties::SetName(Find(L"SourceRow"), own ? L"Change CARTO key" : L"Add CARTO key");
 }
 
 void Chrome::ShowStats(bool show)

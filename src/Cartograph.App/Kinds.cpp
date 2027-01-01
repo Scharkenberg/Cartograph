@@ -8,10 +8,10 @@ using Windows::UI::Color;
 std::wstring Kind(std::wstring kind)
 {
 	static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{
-		{ L"alcohol", L"Wine and spirits" }, { L"atm", L"Cash machine" }, { L"attraction", L"Sight" }, { L"beauty", L"Beauty salon" }, { L"beer", L"Pub" }, { L"biergarten", L"Beer garden" },
-		{ L"books", L"Bookshop" }, { L"car", L"Car dealer" }, { L"chemist", L"Drugstore" }, { L"convenience", L"Convenience store" }, { L"doctors", L"Doctor" }, { L"doityourself", L"DIY store" },
-		{ L"dry_cleaning", L"Dry cleaner" }, { L"fast_food", L"Fast food" }, { L"fuel", L"Filling station" }, { L"halt", L"Railway stop" }, { L"information", L"Tourist information" }, { L"jewelry", L"Jeweller" },
-		{ L"mall", L"Shopping center" }, { L"neighborhood", L"Quarter" }, { L"pitch", L"Sports ground" }, { L"post_box", L"Letter box" }, { L"station", L"Railway station" }, { L"subway_entrance", L"Subway entrance" },
+		{ L"alcohol", L"Liquor store" }, { L"atm", L"ATM" }, { L"attraction", L"Attraction" }, { L"beauty", L"Beauty salon" }, { L"beer", L"Pub" }, { L"biergarten", L"Beer garden" },
+		{ L"books", L"Bookstore" }, { L"car", L"Car dealer" }, { L"chemist", L"Drugstore" }, { L"convenience", L"Convenience store" }, { L"doctors", L"Doctor" }, { L"doityourself", L"DIY store" },
+		{ L"dry_cleaning", L"Dry cleaner" }, { L"fast_food", L"Fast food" }, { L"fuel", L"Gas station" }, { L"halt", L"Train stop" }, { L"information", L"Tourist information" }, { L"jewelry", L"Jewelry store" },
+		{ L"mall", L"Shopping center" }, { L"neighborhood", L"Neighborhood" }, { L"pitch", L"Sports ground" }, { L"post_box", L"Mailbox" }, { L"station", L"Train station" }, { L"subway_entrance", L"Subway entrance" },
 		{ L"ticket", L"Ticket office" }, { L"townhall", L"Town hall" }, { L"variety_store", L"Variety store" } };
 	for (auto const& [word, text] : words) if (kind == word) return text;
 	// Shops are called by what they sell.

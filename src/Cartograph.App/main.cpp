@@ -267,7 +267,7 @@ struct App : ApplicationT<App>
 		PasswordBox box;
 		box.Password(map.CartoKey());
 		TextBlock about;
-		about.Text(L"From carto.com/basemaps/apikey");
+		about.Text(L"Get a key at carto.com/basemaps/apikey");
 		about.TextWrapping(TextWrapping::Wrap);
 		about.Margin({ 0, 0, 0, 12 });
 		StackPanel content;
