@@ -18,15 +18,15 @@ public static class Launcher {
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
-foreach ($arguments in 'map log light region=dresden size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 preview',
-	'map log dark size=360,640 view=51.0504,13.7373,16,0,0 find=pulverturm pick from=51.0640,13.7460 drive=300') {
+foreach ($arguments in 'map log dark offline=51.03,13.70,51.07,13.78 size=360,640 layers view=51.0504,13.7373,17,0,0',
+	'map log light basic size=1000,600 view=51.0504,13.7373,17.5,0,0 find=frauenkirche pick') {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
-	Start-Sleep $(if ($arguments -match 'region=|drive=|preview') { 20 } else { 10 })
+	Start-Sleep 8
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"
 	$text
-	if ($arguments -match 'region=' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
+	if ($arguments -match ' light ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
 	if (-not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles') { 'FAILED'; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 	$shot = [Drawing.Bitmap]::new($screen.Width, $screen.Height)
