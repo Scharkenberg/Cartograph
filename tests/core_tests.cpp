@@ -286,6 +286,11 @@ int main(int argc, char** argv)
 		c.zoom = pick(3, 19); c.bearing = pick(-3, 3); c.pitch = pick(0, Camera::MaxPitch);
 		auto const all = FindCover(c, 14, [](TileId) { return true; });
 		CHECK(all.wanted.size() == all.shown.size() && !all.wanted.empty() && all.wanted.size() < 60);
+		// A region that ends at zoom 13: the network has the rest, and until it comes the stored tiles show.
+		auto const depth = [](TileId t) { return t.z <= 13 ? 13 : 0; };
+		auto const online = FindCover(c, 14, [](TileId) { return true; }, depth), offline = FindCover(c, 14, [](TileId t) { return t.z <= 13; }, depth);
+		CHECK(online.shown == all.shown && !offline.shown.empty());
+		for (auto const t : offline.shown) CHECK(t.z <= 13);
 		auto const some = FindCover(c, 14, [&](TileId t) { return t.z == 0 || (t.Key() * 2654435761u >> 7) % 3 == 0; });
 		for (auto const* cover : { &all, &some }) for (int i = 0; i < 40; ++i)
 		{
@@ -505,6 +510,17 @@ int main(int argc, char** argv)
 		CHECK(p.off);
 		p = other.Update(end, 10, std::nan(""), 0); // back on it far ahead
 		CHECK(!p.off && p.arrived);
+
+		Guidance jam(route); // guessed too far in a tunnel, then a real position far behind
+		p = jam.Update(jam.At(900).first, 5, Pi / 2, 14);
+		for (int i = 0; i < 4; ++i) p = jam.Update(jam.At(300 + i).first, 10, Pi / 2, 3);
+		CHECK(!p.off && std::abs(p.along - 303) < 20);
+		Guidance trembling(route);
+		int told = 0;
+		for (int i = 0; i < 12; ++i) told += trembling.Update(trembling.At(first + (i % 2 ? 25 : -25)).first, 10, std::nan(""), 3).call == Call::Now;
+		CHECK(told == 1);
+		Route const here{ { from, from }, { { Turn::Start, 0, "", "", "", 0, 0, 0 }, { Turn::Arrive, 0, "", "", "", 0, 0, 1 } }, 0, 0, { from, from }, Travel::Foot };
+		CHECK(Guidance(here).Update(from, 10, std::nan(""), 0).arrived);
 	}
 
 	// Real tiles, when given.

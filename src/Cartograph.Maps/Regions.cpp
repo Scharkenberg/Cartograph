@@ -57,7 +57,9 @@ namespace carto
 			return place;
 		}
 
-		bool IsFreeOfCharge()
+		enum class Cost { None, Free, Metered };
+
+		Cost CostNow()
 		{
 			using namespace Windows::Networking::Connectivity;
 			try
@@ -65,9 +67,9 @@ namespace carto
 				auto const profile = NetworkInformation::GetInternetConnectionProfile();
 				auto const cost = profile ? profile.GetConnectionCost().NetworkCostType() : NetworkCostType::Unknown;
 				if (cost != NetworkCostType::Unrestricted) Log(L"regions: %ls", !profile ? L"Windows knows of no connection" : cost == NetworkCostType::Unknown ? L"the connection's cost is not known" : L"the connection is metered");
-				return profile && (cost == NetworkCostType::Unrestricted || cost == NetworkCostType::Unknown);
+				return !profile ? Cost::None : cost == NetworkCostType::Unrestricted || cost == NetworkCostType::Unknown ? Cost::Free : Cost::Metered;
 			}
-			catch (hresult_error const&) { return false; }
+			catch (hresult_error const&) { return Cost::None; }
 		}
 	}
 
@@ -171,9 +173,16 @@ namespace carto
 
 	void Regions::Continue()
 	{
-		if (IsFreeOfCharge())
-			for (auto const& [id, r] : m_regions)
+		auto const cost = CostNow();
+		for (auto const& [id, r] : m_regions)
+		{
+			if (cost == Cost::Free)
+			{
+				r->paid = false;
 				if (r->state == RegionState::Paused && !r->head.paused) r->state = RegionState::Loading;
+			}
+			else if (cost == Cost::Metered && r->state == RegionState::Loading && !r->paid) Stop(*r, RegionState::Paused, L"the connection is metered now");
+		}
 		Pump();
 	}
 
@@ -190,6 +199,7 @@ namespace carto
 		if (key == m_key && allowsOffline == m_keyAllows) return;
 		m_key = std::move(key);
 		m_keyAllows = allowsOffline;
+		for (auto const& [id, r] : m_regions) if (r->state == RegionState::Failed && r->head.fromCarto && CanUseCarto()) r->state = RegionState::Paused; // the old key was refused
 		if (auto const it = m_regions.find(m_active); it != m_regions.end() && it->second->head.fromCarto) m_active = 0; // again, with this key
 		if (m_open) Continue();
 	}
@@ -226,6 +236,7 @@ namespace carto
 	uint32_t Regions::Create(std::shared_ptr<Region> region, std::string const& name, Area const& area, bool carto)
 	{
 		auto& r = *region;
+		r.paid = CostNow() == Cost::Metered;
 		r.head.fromCarto = carto;
 		r.head.area = area;
 		CopyText(name, r.head.name);
@@ -233,7 +244,13 @@ namespace carto
 		r.end = sizeof r.head + r.tiles.size() * sizeof(Stored);
 		uint32_t const id = ++m_lastId;
 		r.file.attach(CreateFile2(Path(id).c_str(), GENERIC_READ | GENERIC_WRITE, ShareAll, CREATE_ALWAYS, nullptr));
-		if (!r.file || !r.Write(0, &r.head, sizeof r.head) || !r.Write(sizeof r.head, r.tiles.data(), r.tiles.size() * sizeof(Stored))) throw_last_error();
+		if (!r.file || !r.Write(0, &r.head, sizeof r.head) || !r.Write(sizeof r.head, r.tiles.data(), r.tiles.size() * sizeof(Stored)))
+		{
+			auto const error = HRESULT_FROM_WIN32(GetLastError()); // the storage is full, most likely
+			r.file.close();
+			DeleteFileW(Path(id).c_str());
+			throw_hresult(error);
+		}
 		Log(L"region %u: new, %u tiles to zoom %u from %ls", id, r.wanted, r.head.maxZoom, carto ? L"CARTO" : L"OpenFreeMap");
 		m_regions[id] = std::move(region);
 		return id;
@@ -277,16 +294,31 @@ namespace carto
 		auto const source = to_string(id);
 		auto const data = co_await Get(id + L".guide");
 		std::wstring const fresh{ m_folder + L"\\" + id + L".new" };
+		struct Leftover { std::wstring path; ~Leftover() { if (!path.empty()) DeleteFileW(path.c_str()); } } leftover; // when it fails
 		{
 			file_handle const file{ CreateFile2(fresh.c_str(), GENERIC_WRITE, 0, CREATE_ALWAYS, nullptr) };
 			DWORD done = 0;
-			if (!file || !WriteFile(file.get(), data.data(), data.Length(), &done, nullptr) || done != data.Length()) throw_last_error();
+			if (!file) throw_last_error();
+			leftover.path = fresh;
+			if (!WriteFile(file.get(), data.data(), data.Length(), &done, nullptr) || done != data.Length()) throw_last_error();
 		}
 		auto guide = OpenGuide(fresh); // throws when it is damaged
 		auto const take = [&](uint32_t to, Region& r) { // with the lock held
 			guide = nullptr;
 			r.guide = nullptr;
-			if (!MoveFileExW(fresh.c_str(), GuidePath(to).c_str(), MOVEFILE_REPLACE_EXISTING)) throw_last_error();
+			auto const path = GuidePath(to), old = path + L".new"; // which Open deletes if that doesn't happen here
+			if (!MoveFileExW(fresh.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+			{
+				// A search still reads the old one. It can be renamed, but not replaced.
+				if (!MoveFileExW(path.c_str(), old.c_str(), MOVEFILE_REPLACE_EXISTING)) throw_last_error();
+				if (!MoveFileExW(fresh.c_str(), path.c_str(), 0))
+				{
+					auto const error = HRESULT_FROM_WIN32(GetLastError());
+					MoveFileExW(old.c_str(), path.c_str(), 0);
+					throw_hresult(error);
+				}
+				DeleteFileW(old.c_str());
+			}
 			r.hasGuide = true;
 			++m_guideChanges;
 			Log(L"region %u: places are here, %u KB", to, data.Length() >> 10);
@@ -345,6 +377,9 @@ namespace carto
 
 	std::vector<Found> Regions::Find(std::string const& query, Point center, size_t most)
 	{
+		uint32_t const mine = ++m_finds;
+		std::lock_guard const one(m_finding);
+		if (mine != m_finds) return {}; // the user has typed on
 		std::vector<std::shared_ptr<Guide>> guides;
 		{
 			std::lock_guard const lock(m_lock);
@@ -491,6 +526,7 @@ namespace carto
 		r.head.paused = 0;
 		r.Write(0, &r.head, sizeof r.head);
 		r.state = RegionState::Loading;
+		r.paid = CostNow() == Cost::Metered;
 		Pump();
 		Tell(true);
 	}

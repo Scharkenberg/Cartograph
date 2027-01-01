@@ -1,6 +1,7 @@
 #include "Engine.h"
 #include "Log.h"
 #include <d3d11.h>
+#include <thread>
 #include <windows.ui.xaml.media.dxinterop.h>
 #include <winrt/Windows.Devices.Input.h>
 #include <winrt/Windows.Storage.h>
@@ -81,7 +82,7 @@ namespace carto
 			Log(L"map thread: running");
 			auto last = Clock::now();
 			bool resting = true, unreported = false;
-			while (!m_stop)
+			while (!m_stop) try
 			{
 				RunQueue();
 				if (m_stop) break;
@@ -110,6 +111,7 @@ namespace carto
 				resting = false;
 				unreported = true;
 			}
+			catch (...) { Recover(); }
 		}
 		catch (...)
 		{
@@ -126,6 +128,24 @@ namespace carto
 		m_input = nullptr;
 		m_renderer = nullptr;
 		m_tiles.clear();
+	}
+
+	// Called while an error is handled: the graphics driver began anew, or memory ran out. All is made again, unless that doesn't help.
+	void Engine::Recover()
+	{
+		auto const now = Clock::now();
+		if (now - m_failedAt > 60s) m_failures = 0;
+		m_failedAt = now;
+		if (++m_failures > 4) throw;
+		Log(L"map thread: %ls; makes the graphics again", to_message().c_str());
+		m_renderer = nullptr;
+		ClearTiles();
+		for (int i = 0;; ++i)
+		{
+			try { MakeRenderer(); return; }
+			catch (...) { if (i == 3) throw; }
+			std::this_thread::sleep_for(500ms); // a driver takes a moment
+		}
 	}
 
 	void Engine::MakeRenderer()
@@ -406,12 +426,7 @@ namespace carto
 		bool const glides = m_glide.on && m_fingers.empty() && !m_motion.on;
 		HRESULT const hr = m_renderer->Present(m_saving ? 2 : glides && m_onBattery ? GlideOnBattery : 1);
 		if (first || FAILED(hr)) Log(L"frame %llu: presented, 0x%08X", static_cast<unsigned long long>(m_frame), static_cast<uint32_t>(hr));
-		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
-		{
-			ClearTiles();
-			MakeRenderer();
-		}
-		else check_hresult(hr);
+		check_hresult(hr); // see Recover
 
 		m_work += work;
 		m_worst = std::max(m_worst, work);
@@ -563,11 +578,15 @@ namespace carto
 
 	void Engine::AskForTiles(std::vector<TileId> const& wanted)
 	{
+		auto const now = Clock::now();
 		for (auto const t : wanted)
 		{
-			if (m_loading >= 4) return;
-			if (m_tiles.contains(t.Key())) continue;
-			if (m_loading && !m_source->KnowsServer() && !m_regions->Has(t)) continue;
+			if (m_loading >= 8) return;
+			// One that failed gets another chance when it is still looked at after a while.
+			if (auto const it = m_tiles.find(t.Key()); it != m_tiles.end() && (it->second.ready || it->second.waiting || now - it->second.failed < 60s)) continue;
+			// A slow network doesn't hold up what is on the device.
+			if ((m_loading >= 4 || (m_loading && !m_source->KnowsServer())) && !m_regions->Has(t)) continue;
+			m_tiles[t.Key()] = {};
 			m_tiles[t.Key()].waiting = true;
 			++m_loading;
 			Load(t);
@@ -642,8 +661,8 @@ namespace carto
 			m_namesStale = true;
 			return;
 		}
-		// Asks again after 2, 4 and 8 seconds, then waits for the network to change.
-		if (++entry.attempts > 3) return;
+		// Asks again after 2, 4 and 8 seconds, then waits for the network to change, or for AskForTiles.
+		if (++entry.attempts > 3) { entry.failed = Clock::now(); return; }
 		entry.waiting = true;
 		using namespace Windows::System::Threading;
 		ThreadPoolTimer::CreateTimer([self = shared_from_this(), generation, id](auto&&) {
@@ -798,7 +817,7 @@ namespace carto
 			return;
 		}
 		Point const speed = std::exchange(m_speedAt, {});
-		if (m_wasTap && now - m_pressedAt < 300ms)
+		if (m_wasTap) // not held, which takes half a second
 		{
 			if (now - m_tappedAt < DoubleTap && std::hypot(at.x - m_tappedPoint.x, at.y - m_tappedPoint.y) < 40 * m_camera.dpi)
 			{

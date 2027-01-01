@@ -73,7 +73,7 @@ namespace carto
 		using Clock = std::chrono::steady_clock;
 		using Core = winrt::Windows::UI::Core::CoreIndependentInputSource;
 
-		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; uint32_t origin{}; uint64_t used{}; };
+		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; std::chrono::steady_clock::time_point failed{}; uint32_t origin{}; uint64_t used{}; };
 		struct Finger { Point at; };
 		// Zooms around a point that stays in its place on the screen, or travels to another center.
 		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; };
@@ -85,6 +85,7 @@ namespace carto
 		void Run();
 		void RunQueue();
 		void MakeRenderer();
+		void Recover();
 		void Frame(double seconds);
 		void Advance(double seconds);
 		void TellView(bool rests);
@@ -116,6 +117,8 @@ namespace carto
 		std::shared_ptr<Source> m_source;
 		Core m_input{ nullptr };
 		bool m_stop{}, m_dirty{ true };
+		int m_failures{}; // of the drawing, within a minute
+		Clock::time_point m_failedAt{};
 		uint32_t m_resizeWidth{}, m_resizeHeight{};
 		float m_scaleX{ 1 }, m_scaleY{ 1 };
 

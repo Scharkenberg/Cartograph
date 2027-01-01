@@ -49,6 +49,13 @@ namespace carto
 		Progress now;
 		auto const& steps = m_route.steps;
 		if (m_route.line.size() < 2 || steps.size() < 2) { now.at = p; now.arrived = true; return now; }
+		if (Length() < 1) // already there
+		{
+			now.at = m_route.line[0];
+			now.arrived = true;
+			if (m_call != Call::Now) now.call = m_call = Call::Now;
+			return now;
+		}
 		if (std::isnan(speed) || speed < 0) speed = 0;
 		bool const car = m_route.by == Travel::Car, foot = m_route.by == Travel::Foot;
 		if (speed < (foot ? 0.7 : 2)) heading = std::nan(""); // a slow one means nothing
@@ -57,6 +64,7 @@ namespace carto
 		Hit hit = Nearest(p, m_at - 50, m_at + std::max(300.0, speed * 12), heading);
 		if (hit.cost > wide)
 			if (auto const any = Nearest(p, m_at, Length(), heading); any.cost < wide) hit = any; // a short cut
+			else if (auto const back = Nearest(p, m_at - 1500, m_at, heading); back.cost < wide) hit = back; // a jam in a tunnel, where it was guessed too far
 		// At the very start one has still to get to the road.
 		bool const astray = hit.cost > wide && !(m_at < 1 && hit.along < 1 && hit.away < 100);
 		m_astray = astray ? m_astray + 1 : 0;
@@ -92,8 +100,9 @@ namespace carto
 		double const posts = car && speed > 22 ? 300 : std::min(early, 300.0);
 		now.beacons = now.meters > posts ? 0 : std::clamp(int(std::ceil(now.meters / posts * 3)), 1, 3);
 		if (now.step + 2 < steps.size()) now.then = steps[now.step + 1].meters < std::max(car ? 60.0 : 25.0, speed * 7);
-		if (m_told != now.step) { m_told = now.step; m_call = Call::None; }
-		if (!astray)
+		// Who trembles around a turn doesn't hear it again.
+		if (now.step > m_told || (now.step < m_told && now.meters > 100)) { m_told = now.step; m_call = Call::None; }
+		if (!astray && m_told == now.step)
 		{
 			if (now.meters <= close && m_call != Call::Now) now.call = m_call = Call::Now;
 			else if (now.meters <= early && now.meters > close * 1.5 && m_call == Call::None) now.call = m_call = Call::Early;

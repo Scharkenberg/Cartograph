@@ -4,6 +4,8 @@ namespace carto
 {
 	namespace
 	{
+		constexpr int Whole = 14; // from this zoom on a tile holds everything
+
 		struct Walk
 		{
 			Camera const& camera;
@@ -33,7 +35,7 @@ namespace carto
 			bool Splits(TileId t) const
 			{
 				int const end = stored ? stored(t) : 0;
-				if (t.z >= (end ? end : maxZoom)) return false;
+				if (t.z >= (end >= Whole ? end : std::max(end, maxZoom))) return false;
 				double const side = std::exp2(-t.z);
 				double depth = 1e300;
 				for (int i = 0; i < 4; ++i) depth = std::min(depth, camera.Depth({ (t.x + (i & 1)) * side, (t.y + (i >> 1)) * side }));
@@ -69,6 +71,7 @@ namespace carto
 					TileId const c{ t.z + 1, t.x * 2 + (i & 1), t.y * 2 + (i >> 1) };
 					if (Sees(c) && !Visit(c)) full = false;
 				}
+				if (!full && !ready(t) && stored && stored(t) == t.z) out.wanted.push_back(t); // what there is without a network
 				if (!full && ready(t))
 				{
 					out.shown.resize(mark);

@@ -42,6 +42,7 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan("")); }
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode, double heading);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);
+		void CancelRoutes() { m_regions->GiveUp(); }
 		void ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen);
 		event_token RouteTapped(Windows::Foundation::EventHandler<uint32_t> const& handler) { return m_routeTapped.add(handler); }
 		void RouteTapped(event_token const& token) noexcept { m_routeTapped.remove(token); }
@@ -132,7 +133,7 @@ namespace winrt::Cartograph::Maps::implementation
 		std::shared_ptr<carto::Regions> m_regions;
 		bool m_keyAllowsOffline{}, m_fromCarto{};
 		uint32_t m_origin{};
-		event_token m_network{}, m_suspending{};
+		event_token m_network{}, m_suspending{}, m_resuming{};
 	};
 }
 

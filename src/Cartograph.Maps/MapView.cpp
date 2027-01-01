@@ -163,6 +163,11 @@ namespace winrt::Cartograph::Maps::implementation
 			regions->Wake();
 			if (auto const e = engine.lock()) e->Retry();
 		});
+		// What failed meanwhile, or was never told.
+		m_resuming = Application::Current().Resuming([engine, regions = m_regions](auto&&, auto&&) {
+			regions->Wake();
+			if (auto const e = engine.lock()) e->Retry();
+		});
 		m_suspending = Application::Current().Suspending([engine](auto&&, auto&&) { if (auto const e = engine.lock()) e->Trim(); });
 		Resize();
 		m_engine->Start();
@@ -174,6 +179,7 @@ namespace winrt::Cartograph::Maps::implementation
 		carto::Log(L"control: hidden");
 		NetworkInformation::NetworkStatusChanged(m_network);
 		Application::Current().Suspending(m_suspending);
+		Application::Current().Resuming(m_resuming);
 		m_camera = m_engine->View();
 		m_follows = m_engine->Follows();
 		m_engine->Trim();

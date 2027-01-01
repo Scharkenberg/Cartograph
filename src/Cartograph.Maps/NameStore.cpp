@@ -84,6 +84,7 @@ namespace carto
 
 	void NameStore::Flush()
 	{
+		++m_search; // ends one that runs: the app is about to be frozen
 		std::lock_guard const lock(m_lock);
 		Write();
 	}

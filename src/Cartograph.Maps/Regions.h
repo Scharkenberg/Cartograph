@@ -50,6 +50,7 @@ namespace carto
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.
 		std::optional<Route> Way(std::vector<Point> const& through, Travel by, double heading = std::numeric_limits<double>::quiet_NaN()); // the heading: see FindRoute
 		std::vector<Route> OtherWays(Route const& route); // ended by the next Way
+		void GiveUp() { ++m_ways; ++m_alongs; }
 
 		// Places of a category, or with these words, along a route; see FindAlong. A later call ends it with nothing.
 		std::vector<Detour> Along(Route const& route, Category category, std::string const& query, double most);
@@ -71,6 +72,7 @@ namespace carto
 			winrt::file_handle file;
 			std::shared_ptr<Guide> guide; // once it is needed
 			bool hasGuide{};
+			bool paid{}; // the user wants it on this metered connection, too
 			bool Read(uint64_t at, void* to, size_t size) const;
 			bool Write(uint64_t at, void const* from, size_t size) const;
 		};
@@ -94,7 +96,8 @@ namespace carto
 		winrt::hstring m_key;
 		bool m_keyAllows{};
 		std::vector<std::shared_ptr<Roads>> OpenRoads();
-		std::atomic<uint32_t> m_ways{}, m_alongs{}, m_guideChanges{};
+		std::atomic<uint32_t> m_ways{}, m_alongs{}, m_finds{}, m_guideChanges{};
+		std::mutex m_finding;
 		std::atomic<bool> m_hidesCarto{};
 		std::map<uint32_t, std::shared_ptr<Region>> m_regions;
 		uint32_t m_lastId{}; // also of files that could not be read, so that none is written over

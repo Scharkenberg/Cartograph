@@ -21,6 +21,6 @@ namespace carto
 	};
 
 	// A tile that is stored on the device knows how far down its region goes; for others `stored` gives 0, and the server's
-	// highest zoom counts.
+	// highest zoom counts. It also does below a region that had to leave out the last zooms.
 	Cover FindCover(Camera const& camera, int maxTileZoom, std::function<bool(TileId)> const& ready, std::function<int(TileId)> const& stored = {});
 }

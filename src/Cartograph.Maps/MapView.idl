@@ -272,6 +272,8 @@ namespace Cartograph.Maps
 		// Up to three other ways between the same two places, the fastest first: little slower and for a good part elsewhere. None for
 		// a route with stops. Takes a few times as long as the route itself; the next FindRouteAsync ends it, with nothing.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Route> > FindAlternativesAsync(Route route);
+		// Ends these searches and FindAlongAsync, when nobody waits for them any more.
+		void CancelRoutes();
 		// The chosen one with a dot at its start and its stops, the others dimmer. A tap on one of those raises RouteTapped with its
 		// place in the list. No routes: none is shown.
 		void ShowRoutes(Windows.Foundation.Collections.IVectorView<Route> routes, UInt32 chosen);
