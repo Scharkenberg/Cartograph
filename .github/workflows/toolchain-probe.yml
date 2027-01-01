@@ -4,53 +4,56 @@ on:
     paths: ['probe/**', '.github/workflows/toolchain-probe.yml']
 permissions:
   contents: read
+concurrency: { group: probe, cancel-in-progress: true }
 jobs:
-  arm32-uwp:
+  package:
+    # Nothing is installed: this image has the ARM32 compiler and Windows SDK 17763, the last ones that serve phones.
     runs-on: windows-2022
-    timeout-minutes: 60
-    defaults: { run: { shell: pwsh } }
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: ARM, for: phones }
+          - { platform: Win32, for: emulators }
+          - { platform: ARM64, for: arm64 }
+    defaults: { run: { shell: pwsh, working-directory: probe } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: What the image has
         run: |
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -format json -include packages | ConvertFrom-Json
-          "VS $($vs.installationVersion)"
-          $vs.packages.id | Select-String 'Tools.ARM$|UWP.VC|Windows1\dSDK\.\d+$|Workload.Universal|v141' | Sort-Object -Unique
-          Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\um\arm\d3d11.lib")" }
-      - name: Add the ARM32 compiler
-        run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $a = "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.Tools.ARM --add Microsoft.VisualStudio.Component.UWP.VC.ARM --add Microsoft.VisualStudio.ComponentGroup.UWP.VC --quiet --norestart --nocache"
-          $p = Start-Process "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe" $a -Wait -PassThru
-          "exit $($p.ExitCode)"
-          Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\bin\Hostx64\arm\cl.exe") store=$(Test-Path "$($_.FullName)\lib\arm\store")" }
-      - name: Add Windows SDK 17763, which still has ARM32 libraries
-        run: |
-          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkID=2033908' -OutFile $env:RUNNER_TEMP\sdk.exe
-          if ((Get-AuthenticodeSignature $env:RUNNER_TEMP\sdk.exe).Status -ne 'Valid') { throw 'bad signature' }
-          $p = Start-Process $env:RUNNER_TEMP\sdk.exe '/features OptionId.UWPCPP OptionId.UWPManaged OptionId.DesktopCPParm /quiet /norestart' -Wait -PassThru
-          "exit $($p.ExitCode)"
-          Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Lib\10.0.17763.0\um\arm\d3d11.lib"
+          "VS=$vs" >> $env:GITHUB_ENV
+          Get-ChildItem "$vs\VC\Tools\MSVC" | ForEach-Object { "$($_.Name) arm-cl=$(Test-Path "$($_.FullName)\bin\Hostx64\arm\cl.exe") arm-store=$(Test-Path "$($_.FullName)\lib\arm\store")" }
+          Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Lib" | ForEach-Object { "$($_.Name) arm=$(Test-Path "$($_.FullName)\um\arm\d3d11.lib") arm64=$(Test-Path "$($_.FullName)\um\arm64\d3d11.lib")" }
+          Get-ChildItem "$vs\MSBuild\Microsoft\VC\v170\Application Type\Windows Store\10.0\Platforms" -Name
       - name: Build
-        working-directory: probe
         run: |
           nuget restore packages.config -PackagesDirectory packages
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          & "$vs\MSBuild\Current\Bin\MSBuild.exe" CartographProbe.vcxproj /p:Configuration=Release /p:Platform=ARM /v:m /nologo
+          & "$env:VS\MSBuild\Current\Bin\MSBuild.exe" CartographProbe.vcxproj /p:Configuration=Release /p:Platform=${{ matrix.platform }} /v:m /nologo
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Sign with a throwaway certificate
+        run: |
+          $appx = @(Get-ChildItem AppPackages -Recurse -Include *.appx,*.msix | Where-Object FullName -notmatch 'Dependencies')
+          if ($appx.Count -ne 1) { throw "packages: $($appx.Count)" }
+          "APPX=$($appx[0].FullName)" >> $env:GITHUB_ENV
+          $cert = New-SelfSignedCertificate -Type Custom -Subject 'CN=Cartograph' -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}'
+          Export-Certificate $cert -FilePath "$($appx[0].DirectoryName)\Cartograph-probe.cer" | Out-Null
+          $tool = "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.0.17763.0\x64\signtool.exe"
+          & $tool sign /fd SHA256 /sha1 $cert.Thumbprint $appx[0].FullName
           if ($LASTEXITCODE) { exit 1 }
       - name: Inspect the package
-        working-directory: probe
         run: |
-          $appx = Get-ChildItem -Recurse -Include *.appx,*.msix | Where-Object FullName -notmatch 'packages\\|Dependencies'
-          if (-not $appx) { throw 'no package' }
-          $appx | ForEach-Object { "$($_.Name) $($_.Length)" }
-          Expand-Archive -Path $appx[0].FullName -DestinationPath $env:RUNNER_TEMP\x -Force
+          "$env:APPX $((Get-Item $env:APPX).Length)"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::ExtractToDirectory($env:APPX, "$env:RUNNER_TEMP\x")
           Get-Content $env:RUNNER_TEMP\x\AppxManifest.xml
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $dump = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
+          $dump = (Get-ChildItem "$env:VS\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
           $exe = (Get-ChildItem $env:RUNNER_TEMP\x\*.exe)[0].FullName
-          & $dump /headers $exe | Select-String 'machine|subsystem version'
+          & $dump /headers $exe | Select-String 'machine \(|subsystem version'
           & $dump /dependents $exe | Select-String '\.dll'
-          Get-ChildItem -Recurse -Include *VCLibs*ARM*.appx | ForEach-Object { Expand-Archive $_.FullName $env:RUNNER_TEMP\v -Force; Get-Content $env:RUNNER_TEMP\v\AppxManifest.xml | Select-String 'Identity|TargetDeviceFamily' }
+          Get-ChildItem AppPackages -Recurse -Include *VCLibs*.appx | ForEach-Object {
+            $z = [IO.Compression.ZipFile]::OpenRead($_.FullName); $r = [IO.StreamReader]::new($z.GetEntry('AppxManifest.xml').Open())
+            $_.FullName; $r.ReadToEnd() -split "`n" | Select-String '<Identity|TargetDeviceFamily'; $z.Dispose() }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: probe-arm32, path: 'probe/**/*.appx', if-no-files-found: warn }
+        with: { name: 'probe-${{ matrix.for }}', path: 'probe/AppPackages/**' }
