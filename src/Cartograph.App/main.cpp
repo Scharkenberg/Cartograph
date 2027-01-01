@@ -116,7 +116,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"settings") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -293,6 +293,7 @@ struct App : ApplicationT<App>
 		}
 		if (!chrome) co_return;
 		if (Has(L"settings")) chrome->ShowSettings(true);
+		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
 		using Cartograph::Maps::Highlight;
 		for (auto const& [word, kind] : { std::pair{ L"show=food", Highlight::Food }, { L"show=fuel", Highlight::Fuel }, { L"show=stops", Highlight::Stops }, { L"show=toilets", Highlight::Toilets } })
@@ -335,7 +336,7 @@ struct App : ApplicationT<App>
 		PasswordBox box;
 		box.Password(map.CartoKey());
 		TextBlock about;
-		about.Text(L"Your own key from carto.com/basemaps/apikey. Without one the map comes from OpenFreeMap.");
+		about.Text(L"From carto.com/basemaps/apikey");
 		about.TextWrapping(TextWrapping::Wrap);
 		about.Margin({ 0, 0, 0, 12 });
 		StackPanel content;

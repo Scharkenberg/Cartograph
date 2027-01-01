@@ -109,13 +109,35 @@ constexpr wchar_t ChromeXaml[] = LR"(
     <Border x:Name="ScaleBar" Height="5" HorizontalAlignment="Left" BorderBrush="{ThemeResource Ink}" BorderThickness="1,0,1,1"/>
   </StackPanel>
 
+  <StackPanel x:Name="Credit" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+    <Border x:Name="CreditAll" Visibility="Collapsed" HorizontalAlignment="Right" MaxWidth="280" Background="{ThemeResource Surface}" Padding="12,8,12,10">
+      <StackPanel>
+        <TextBlock x:Name="OriginAbout" FontSize="13" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+        <TextBlock FontSize="13" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Data &#xA9; <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Hyperlink></TextBlock>
+        <TextBlock FontSize="13" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Maps &#xA9; <Hyperlink NavigateUri="https://carto.com/attributions">CARTO</Hyperlink>, <Hyperlink NavigateUri="https://openfreemap.org">OpenFreeMap</Hyperlink> &#xA9; <Hyperlink NavigateUri="https://openmaptiles.org">OpenMapTiles</Hyperlink></TextBlock>
+      </StackPanel>
+    </Border>
+    <Button x:Name="CreditOpen" Style="{StaticResource Flat}" HorizontalAlignment="Right" Height="32" AutomationProperties.Name="About this map"><Grid>
+      <Border Background="{ThemeResource Surface}" Opacity="0.6" Margin="0,6,0,0"/>
+      <StackPanel Orientation="Horizontal" Margin="8,6,6,0">
+        <TextBlock x:Name="OriginText" FontSize="11" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="0,0,6,1"/>
+        <Grid Width="16" Height="16">
+          <Ellipse x:Name="InfoOnline" Stroke="{ThemeResource Soft}" StrokeThickness="1.5"/>
+          <Ellipse x:Name="InfoPartly" Stroke="{ThemeResource Stops}" StrokeThickness="2"/>
+          <Ellipse x:Name="InfoOffline" Fill="{ThemeResource Stops}"/>
+          <TextBlock x:Name="InfoSign" Text="i" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,1"/>
+          <TextBlock x:Name="InfoSignOffline" Text="i" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource Surface}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,1"/>
+        </Grid>
+      </StackPanel></Grid></Button>
+  </StackPanel>
+
   <Border x:Name="Stats" Visibility="Collapsed" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{ThemeResource Surface}" Padding="8,6" Opacity="0.92">
     <TextBlock x:Name="StatsText" FontSize="11" Foreground="{ThemeResource Ink}"/>
   </Border>
 
   <StackPanel x:Name="Tools" HorizontalAlignment="Right" VerticalAlignment="Top">
     <Grid x:Name="Compass" Width="48" Height="48" Background="{ThemeResource Surface}" Margin="0,0,0,8" ManipulationMode="TranslateX,TranslateY" AutomationProperties.Name="Compass"
-      ToolTipService.ToolTip="Click: north up, or tilt. Drag: turn and tilt.">
+      ToolTipService.ToolTip="North up. Drag: turn, tilt">
       <Grid IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"><Grid.Projection><PlaneProjection x:Name="CompassTilt"/></Grid.Projection>
         <Canvas Width="44" Height="44" RenderTransformOrigin="0.5,0.5"><Canvas.RenderTransform><RotateTransform x:Name="CompassTurn"/></Canvas.RenderTransform>
           <Path Fill="{ThemeResource Accent}" Data="M22,5 L28,22 L16,22 Z"/>
@@ -124,11 +146,14 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </Grid>
     </Grid>
     <Border Background="{ThemeResource Surface}">
-      <Button x:Name="Locate" Style="{StaticResource Tool}" AutomationProperties.Name="My location" ToolTipService.ToolTip="Show where I am and follow. Again: off.">
+      <Button x:Name="Locate" Style="{StaticResource Tool}" AutomationProperties.Name="My location" ToolTipService.ToolTip="My location">
         <Grid Width="18" Height="18">
           <Path x:Name="LocateFill" Fill="{ThemeResource Ink}" Opacity="0" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/>
           <Path Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z" Stroke="{ThemeResource Ink}" StrokeThickness="1.5"/>
         </Grid></Button>
+    </Border>
+    <Border x:Name="LayersTool" Background="{ThemeResource Surface}" Margin="0,8,0,0">
+      <Button x:Name="LayersOpen" Style="{StaticResource Tool}" AutomationProperties.Name="Layers" ToolTipService.ToolTip="Layers"><TextBlock Style="{StaticResource Glyph}" Text="&#xE81E;"/></Button>
     </Border>
     <StackPanel x:Name="Zoom" Margin="0,8,0,0" Background="{ThemeResource Surface}">
       <Button x:Name="ZoomIn" Style="{StaticResource Tool}" AutomationProperties.Name="Zoom in"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/></Button>
@@ -164,7 +189,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="SearchClose" Style="{StaticResource Tool}" AutomationProperties.Name="Back"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72B;"/></Button>
-          <TextBox x:Name="Query" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Name, street, kind or coordinates" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
+          <TextBox x:Name="Query" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Search" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
         </Grid>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel x:Name="Results" Padding="0,4"/></ScrollViewer>
       </Grid>
@@ -225,7 +250,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <Button x:Name="RouteAdd" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/><TextBlock Text="Add a stop" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
           <Button x:Name="RouteAlong" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
-            <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/><TextBlock Text="Search along the way" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
+            <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/><TextBlock Text="Along the way" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
           <StackPanel x:Name="RouteSteps"/>
       </StackPanel></ScrollViewer>
 
@@ -234,7 +259,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="AlongClose" Style="{StaticResource Tool}" AutomationProperties.Name="Back"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72B;"/></Button>
-          <TextBox x:Name="AlongQuery" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Name or kind along the way" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
+          <TextBox x:Name="AlongQuery" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Along the way" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
         </Grid>
         <StackPanel Grid.Row="1">
           <Grid>
@@ -255,11 +280,33 @@ constexpr wchar_t ChromeXaml[] = LR"(
 
       <StackPanel x:Name="MeasureBar" Visibility="Collapsed">
         <TextBlock x:Name="Measured" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,12,16,0"/>
-        <TextBlock Text="Tap the map to add a point" FontSize="14" Foreground="{ThemeResource Soft}" Margin="16,2,16,10"/>
+        <TextBlock Text="Tap the map" FontSize="14" Foreground="{ThemeResource Soft}" Margin="16,2,16,10"/>
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="MeasureUndo" Style="{StaticResource Action}" Content="Undo"/>
           <Button x:Name="MeasureDone" Grid.Column="1" Style="{StaticResource Action}" Content="Done"/>
+        </Grid>
+      </StackPanel>
+
+      <StackPanel x:Name="LayersBar" Visibility="Collapsed">
+        <Grid>
+          <TextBlock Text="Layers" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="16,0,48,0"/>
+          <Button x:Name="LayersClose" Style="{StaticResource Tool}" HorizontalAlignment="Right" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+        </Grid>
+        <Grid Margin="16,0,16,8">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <StackPanel>
+            <CheckBox x:Name="LayerFood" Content="Food"/>
+            <CheckBox x:Name="LayerShops" Content="Shops"/>
+            <CheckBox x:Name="LayerStops" Content="Stops"/>
+            <CheckBox x:Name="LayerSights" Content="Sights"/>
+          </StackPanel>
+          <StackPanel Grid.Column="1">
+            <CheckBox x:Name="LayerOther" Content="Other"/>
+            <CheckBox x:Name="LayerNumbers" Content="House numbers"/>
+            <CheckBox x:Name="LayerBuildings" Content="Buildings"/>
+            <CheckBox x:Name="LayerPaths" Content="Paths"/>
+          </StackPanel>
         </Grid>
       </StackPanel>
 
@@ -287,29 +334,29 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <StackPanel x:Name="Column0" Margin="16,8">
         <TextBlock Text="Offline maps" FontSize="18" Margin="0,8,0,4"/>
-        <TextBlock x:Name="NoRegions" TextWrapping="Wrap" Foreground="{ThemeResource Soft}" Text="Areas that you download work without a connection."/>
+        <TextBlock x:Name="NoRegions" TextWrapping="Wrap" Foreground="{ThemeResource Soft}" Text="None yet"/>
         <StackPanel x:Name="Regions" Margin="-16,0"/>
         <TextBlock x:Name="OffersAbout" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="Collapsed"/>
         <StackPanel x:Name="Offers" Margin="-16,0"/>
-        <Button x:Name="AreaChoose" Content="Choose an area on the map" Margin="0,10,0,0"/>
+        <Button x:Name="AreaChoose" Content="Choose area" Margin="0,10,0,0"/>
         </StackPanel>
         <StackPanel x:Name="Column1" Margin="16,8">
         <TextBlock Text="Colors" FontSize="18" Margin="0,8,0,4"/>
-        <RadioButton x:Name="LookSystem" GroupName="Look" Content="Same as Windows"/>
+        <RadioButton x:Name="LookSystem" GroupName="Look" Content="System"/>
         <RadioButton x:Name="LookLight" GroupName="Look" Content="Light"/>
         <RadioButton x:Name="LookDark" GroupName="Look" Content="Dark"/>
         <TextBlock Text="Map data" FontSize="18" Margin="0,24,0,4"/>
         <TextBlock x:Name="Source" TextWrapping="Wrap" Margin="0,0,0,10"/>
         <Button x:Name="SourceRow"/>
         <StackPanel x:Name="KeyOffline" Margin="0,14,0,0">
-          <ToggleSwitch x:Name="KeyAllows" Header="My key allows offline maps"/>
-          <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource Soft}" FontSize="13" Text="CARTO's public terms do not allow them. Turn this on only if your own agreement with CARTO does. Otherwise offline maps come from OpenFreeMap."/>
+          <ToggleSwitch x:Name="KeyAllows" Header="Offline use"/>
+          <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource Soft}" FontSize="13" Text="Only if your CARTO terms allow it"/>
         </StackPanel>
         </StackPanel>
         <StackPanel x:Name="Column2" Margin="16,8">
         <TextBlock Text="Diagnostics" FontSize="18" Margin="0,8,0,4"/>
-        <ToggleSwitch x:Name="StatsRow" Header="Frame times over the map"/>
-        <Button x:Name="LogRow" Content="Open the log" Margin="0,10,0,0"/>
+        <ToggleSwitch x:Name="StatsRow" Header="Frame times"/>
+        <Button x:Name="LogRow" Content="Log" Margin="0,10,0,0"/>
         <TextBlock x:Name="About" FontSize="12" Foreground="{ThemeResource Soft}" Margin="0,28,0,0"/>
         </StackPanel>
       </Grid>
