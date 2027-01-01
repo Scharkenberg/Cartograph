@@ -94,7 +94,7 @@ namespace Cartograph.Maps
 		Double East;
 		UInt32 Tiles;
 		UInt32 TilesReady;
-		UInt64 Bytes;
+		UInt64 Bytes; // on the device, with its places and roads
 		RegionState State;
 		Boolean FromCarto;
 		Boolean HasPlaces; // towns, addresses and places for the search and GetDetailsAsync

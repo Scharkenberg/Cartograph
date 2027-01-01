@@ -435,7 +435,12 @@ namespace carto
 	{
 		std::lock_guard const lock(m_lock);
 		std::vector<RegionInfo> list;
-		for (auto const& [id, r] : m_regions) list.push_back({ id, r->wanted, r->ready, r->end, r->state, r->head.fromCarto != 0, r->head.area, r->head.name, r->hasGuide });
+		for (auto const& [id, r] : m_regions)
+		{
+			WIN32_FILE_ATTRIBUTE_DATA guide{};
+			if (r->hasGuide) GetFileAttributesExW(GuidePath(id).c_str(), GetFileExInfoStandard, &guide);
+			list.push_back({ id, r->wanted, r->ready, r->end + guide.nFileSizeLow, r->state, r->head.fromCarto != 0, r->head.area, r->head.name, r->hasGuide });
+		}
 		return list;
 	}
 
