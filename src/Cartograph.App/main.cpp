@@ -3,9 +3,10 @@
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
 // "view=latitude,longitude,zoom,bearing,pitch" opens there, "offline=south,west,north,east" loads that region,
 // "region=dresden" installs that ready-made one,
-// "size=width,height", "settings", "area", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
+// "size=width,height", "settings", "showlog", "area", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
+#include "LogPage.h"
 #include <stdexcept>
 #include <unknwn.h>
 #include <winrt/Cartograph.Maps.h>
@@ -68,6 +69,7 @@ struct App : ApplicationT<App>
 {
 	Cartograph::Maps::MapView map{ nullptr };
 	std::unique_ptr<Chrome> chrome;
+	std::unique_ptr<LogPage> logPage;
 	std::wstring arguments;
 
 	App()
@@ -116,7 +118,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"settings") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -130,10 +132,10 @@ struct App : ApplicationT<App>
 			auto const own = id.Version();
 			Windows::Security::ExchangeActiveSyncProvisioning::EasClientDeviceInformation const device;
 			wchar_t line[400];
-			swprintf_s(line, L"app: Cartograph %u.%u.%u, package for %ls; %ls %llu.%llu.%llu.%llu on %.60ls %.60ls; %llu of %llu MB memory", own.Major, own.Minor, own.Build,
+			swprintf_s(line, L"app: Cartograph %u.%u.%u, package for %ls; %ls %llu.%llu.%llu.%llu on %.60ls %.60ls; %llu MB memory, the app uses %llu of the %llu MB allowed", own.Major, own.Minor, own.Build,
 				id.Architecture() == Windows::System::ProcessorArchitecture::Arm ? L"ARM32" : id.Architecture() == Windows::System::ProcessorArchitecture::X64 ? L"x64" : id.Architecture() == Windows::System::ProcessorArchitecture::X86 ? L"x86" : L"ARM64",
 				system.DeviceFamily().c_str(), v >> 48, v >> 32 & 0xFFFF, v >> 16 & 0xFFFF, v & 0xFFFF, device.SystemManufacturer().c_str(), device.SystemProductName().c_str(),
-				Windows::System::MemoryManager::AppMemoryUsage() >> 20, Windows::System::MemoryManager::AppMemoryUsageLimit() >> 20);
+				crashlog::InstalledMemory(), Windows::System::MemoryManager::AppMemoryUsage() >> 20, Windows::System::MemoryManager::AppMemoryUsageLimit() >> 20);
 			crashlog::Write(line);
 		}
 		catch (hresult_error const&) {} // already in the log
@@ -149,103 +151,13 @@ struct App : ApplicationT<App>
 		}
 	}
 
-	// The newest lines on top, so that a screenshot shows what matters; the buttons give the whole log.
 	void ShowLog(size_t run)
 	{
-		auto const log = crashlog::Read(run);
-		auto title = run ? L"Run of " + crashlog::Runs()[run] : L"This run";
-		if (run && crashlog::EndedBadly(log)) title += L", which stopped unexpectedly";
-		std::wstring newest;
-		size_t end = log.size();
-		for (int lines = 0; end && lines < 150; ++lines)
-		{
-			size_t const from = end < 2 ? log.npos : log.rfind(L'\n', end - 2);
-			size_t const begin = from == log.npos ? 0 : from + 1;
-			newest.append(log, begin, end - begin);
-			end = begin;
-		}
-
-		Grid root;
-		root.RequestedTheme(ElementTheme::Dark);
-		root.Background(Media::SolidColorBrush(Windows::UI::ColorHelper::FromArgb(255, 11, 13, 16)));
-		root.Padding({ 12, 36, 12, 12 });
-		for (bool const fills : { false, true, false })
-		{
-			RowDefinition row;
-			if (!fills) row.Height(GridLengthHelper::Auto());
-			root.RowDefinitions().Append(row);
-		}
-		TextBlock heading;
-		// The crash and its place go in the heading: the stack below would push them out of a screenshot.
-		std::wstring cause;
-		if (auto const at = log.find(L"CRASH"); at != log.npos)
-		{
-			auto const line = log.find(L'\n', at);
-			cause = log.substr(at, line == log.npos ? line : log.find(L'\n', line + 1) - at) + L"\n";
-		}
-		heading.Text(title + L"\n" + cause + L"Newest line first");
-		heading.FontSize(15);
-		heading.TextWrapping(TextWrapping::Wrap);
-		root.Children().Append(heading);
-
-		TextBlock text;
-		text.Text(newest);
-		text.FontSize(11);
-		text.TextWrapping(TextWrapping::Wrap);
-		text.IsTextSelectionEnabled(true);
-		ScrollViewer scroll;
-		scroll.Content(text);
-		scroll.Margin({ 0, 12, 0, 12 });
-		Grid::SetRow(scroll, 1);
-		root.Children().Append(scroll);
-
-		Grid buttons; // of equal width, so that they fit on a phone
-		Grid::SetRow(buttons, 2);
-		auto const button = [&](wchar_t const* label, auto action) {
-			Button b;
-			b.Content(box_value(label));
-			b.HorizontalAlignment(HorizontalAlignment::Stretch);
-			b.Margin({ 0, 0, 4, 0 });
-			Grid::SetColumn(b, int32_t(buttons.ColumnDefinitions().Size()));
-			buttons.ColumnDefinitions().Append(ColumnDefinition());
-			b.Click([action](auto&& sender, auto&&) { action(sender.template as<Button>()); });
-			buttons.Children().Append(b);
-		};
-		button(L"copy", [log](Button const& b) {
-			try
-			{
-				Windows::ApplicationModel::DataTransfer::DataPackage package;
-				package.SetText(log);
-				Windows::ApplicationModel::DataTransfer::Clipboard::SetContent(package);
-				Windows::ApplicationModel::DataTransfer::Clipboard::Flush();
-				b.Content(box_value(L"copied"));
-			}
-			catch (hresult_error const&) { b.Content(box_value(L"failed")); }
-		});
-		button(L"save", [log](Button const& b) { Save(log, b); });
-		if (run + 1 < crashlog::Runs().size()) button(L"older", [this, run](Button const&) { ShowLog(run + 1); });
-		button(L"map", [this](Button const&) {
+		logPage = std::make_unique<LogPage>(run, chrome ? chrome->Root().RequestedTheme() == ElementTheme::Dark : Chrome::WantsDark(), [this] {
 			if (chrome) Window::Current().Content(chrome->Root());
 			else ShowMap();
 		});
-		root.Children().Append(buttons);
-		Window::Current().Content(root);
-	}
-
-	static fire_and_forget Save(std::wstring log, Button b)
-	{
-		try
-		{
-			Windows::Storage::Pickers::FileSavePicker picker;
-			picker.SuggestedFileName(L"Cartograph log");
-			picker.FileTypeChoices().Insert(L"Text", single_threaded_vector<hstring>({ L".txt" }));
-			if (auto const file = co_await picker.PickSaveFileAsync())
-			{
-				co_await Windows::Storage::FileIO::WriteTextAsync(file, log);
-				b.Content(box_value(L"saved"));
-			}
-		}
-		catch (hresult_error const&) { b.Content(box_value(L"failed")); }
+		Window::Current().Content(logPage->Root());
 	}
 
 	void MakeMap()
@@ -293,6 +205,7 @@ struct App : ApplicationT<App>
 		}
 		if (!chrome) co_return;
 		if (Has(L"settings")) chrome->ShowSettings(true);
+		if (Has(L"showlog")) ShowLog(0);
 		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
 		using Cartograph::Maps::Highlight;
@@ -314,6 +227,7 @@ struct App : ApplicationT<App>
 			if (Has(L"pick")) chrome->PickFirst();
 			if (auto const from = arguments.find(L"from="); from != arguments.npos && swscanf_s(arguments.c_str() + from, L"from=%lf,%lf", &latitude, &longitude) == 2)
 				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude });
+			if (Has(L"turns")) chrome->ShowTurns(true);
 			if (Has(L"along"))
 			{
 				co_await resume_after(std::chrono::milliseconds(1500));

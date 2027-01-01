@@ -207,6 +207,14 @@ namespace crashlog
 		if (g_touched && line.starts_with(L"touch")) SetEvent(g_touched);
 	}
 
+	uint64_t InstalledMemory() noexcept
+	{
+		BOOL(WINAPI* status)(LPMEMORYSTATUSEX) = nullptr;
+		Find(status, "GlobalMemoryStatusEx");
+		MEMORYSTATUSEX memory{ sizeof memory };
+		return status && status(&memory) ? memory.ullTotalPhys >> 20 : 0;
+	}
+
 	void InFront(bool value) noexcept { Write(value ? Back : Away); }
 
 	std::vector<std::wstring> const& Runs() { return g_runs; }

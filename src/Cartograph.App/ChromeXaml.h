@@ -96,6 +96,19 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </Grid>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+)" LR"(
+  <ControlTemplate x:Key="TurnStraight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M12,21 L12,4 M6,10 L12,4 L18,10" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnSlight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M8,21 L8,14 L17,5 M10,5 L17,5 L17,12" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnRight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M6,21 L6,12 Q6,9 9,9 L20,9 M15,4 L20,9 L15,14" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnSharp" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M6,21 L6,5 L17,16 M17,8 L17,16 L9,16" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnBack" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M7,21 L7,9 A5,5 0 0 1 17,9 L17,19 M12.5,14.5 L17,19 L21.5,14.5" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnRamp" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M7,21 L7,3" Stroke="{ThemeResource Soft}" StrokeThickness="2" Opacity="0.6"/><Path Data="M7,21 L7,15 L17,5 M11,5 L17,5 L17,11" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnMerge" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M15,21 L15,4" Stroke="{ThemeResource Soft}" StrokeThickness="2" Opacity="0.6"/><Path Data="M6,21 L6,16 L15,9 L15,4 M10,9 L15,4 L20,9" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnRound" TargetType="ContentControl"><Canvas Width="24" Height="24"><Ellipse Width="22" Height="22" Canvas.Left="1" Canvas.Top="1" Stroke="{ThemeResource Ink}" StrokeThickness="2.5"/><Grid Width="24" Height="24"><ContentPresenter Content="{TemplateBinding Content}" FontSize="12" FontWeight="Bold" Foreground="{ThemeResource Ink}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Grid></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnStart" TargetType="ContentControl"><Canvas Width="24" Height="24"><Ellipse Width="12" Height="12" Canvas.Left="6" Canvas.Top="6" Stroke="{ThemeResource Ink}" StrokeThickness="2.5"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnStop" TargetType="ContentControl"><Canvas Width="24" Height="24"><Ellipse Width="10" Height="10" Canvas.Left="7" Canvas.Top="7" Fill="{ThemeResource Ink}"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnFerry" TargetType="ContentControl"><Canvas Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Canvas.Left="2" Canvas.Top="1" Foreground="{ThemeResource Ink}" Text="&#xE7E3;"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="TurnArrive" TargetType="ContentControl"><Canvas Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Canvas.Left="2" Canvas.Top="1" Foreground="{ThemeResource Accent}" Text="&#xE707;"/></Canvas></ControlTemplate>
 </ResourceDictionary></Grid.Resources>
 )" LR"(
 <Grid Background="{ThemeResource Ground}">
@@ -229,31 +242,37 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <Button x:Name="RouteFrom" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0"><Grid>
-            <TextBlock Text="From" FontSize="14" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="RouteFromText" FontSize="15" Margin="48,0,0,0" TextTrimming="CharacterEllipsis"/></Grid></Button>
+          <Button x:Name="RouteFrom" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0" AutomationProperties.Name="From"><Grid>
+            <Rectangle Width="2" Fill="{ThemeResource Line}" HorizontalAlignment="Left" Margin="7,28,0,0"/>
+            <Ellipse Width="12" Height="12" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" HorizontalAlignment="Left" Margin="2,0,0,0"/>
+            <TextBlock x:Name="RouteFromText" FontSize="15" Margin="32,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></Grid></Button>
           <StackPanel x:Name="RouteVias" Grid.Row="1" Grid.ColumnSpan="2"/>
-          <Button x:Name="RouteTo" Grid.Row="2" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0"><Grid>
-            <TextBlock Text="To" FontSize="14" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="RouteToText" FontSize="15" Margin="48,0,0,0" TextTrimming="CharacterEllipsis"/></Grid></Button>
+          <Button x:Name="RouteTo" Grid.Row="2" Style="{StaticResource Flat}" Height="44" Padding="16,0,0,0" AutomationProperties.Name="To"><Grid>
+            <Rectangle Width="2" Height="14" Fill="{ThemeResource Line}" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="7,0,0,0"/>
+            <TextBlock Style="{StaticResource Glyph}" Foreground="{ThemeResource Accent}" HorizontalAlignment="Left" Text="&#xE707;"/>
+            <TextBlock x:Name="RouteToText" FontSize="15" Margin="32,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></Grid></Button>
           <Button x:Name="RouteClose" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
           <Button x:Name="RouteSwap" Grid.Row="2" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="The other way round"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
         </Grid>
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" Content="Car"/>
-          <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" Content="Bike"/>
-          <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" Content="Foot"/>
+          <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
+          <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><TextBlock FontFamily="Segoe UI Emoji" IsColorFontEnabled="False" FontSize="20" Text="&#x1F6B2;"/></ToggleButton>
+          <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Foot"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
         </Grid>
           <TextBlock x:Name="RouteTime" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,10,16,0"/>
           <TextBlock x:Name="RouteAbout" FontSize="14" Foreground="{ThemeResource Soft}" TextWrapping="Wrap" Margin="16,2,16,10"/>
-          <Button x:Name="RouteAdd" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
-            <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/><TextBlock Text="Add a stop" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
-          <Button x:Name="RouteAlong" Style="{StaticResource Flat}" Height="44" Padding="16,0"><StackPanel Orientation="Horizontal">
-            <TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/><TextBlock Text="Along the way" FontSize="14" Margin="16,0,0,0"/></StackPanel></Button>
+          <StackPanel x:Name="RouteOptions"/>
+          <Grid x:Name="RouteTools" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <Button x:Name="RouteAdd" Style="{StaticResource Action}" AutomationProperties.Name="Add a stop" ToolTipService.ToolTip="Add a stop"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/></Button>
+            <Button x:Name="RouteAlong" Grid.Column="1" Style="{StaticResource Action}" AutomationProperties.Name="Along the way" ToolTipService.ToolTip="Along the way"><TextBlock Style="{StaticResource Glyph}" Text="&#xE721;"/></Button>
+            <ToggleButton x:Name="RouteTurns" Grid.Column="2" Style="{StaticResource Filter}" Height="48" AutomationProperties.Name="Turns" ToolTipService.ToolTip="Turns"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8FD;"/></ToggleButton>
+          </Grid>
           <StackPanel x:Name="RouteSteps"/>
       </StackPanel></ScrollViewer>
 
+)" LR"(
       <Grid x:Name="AlongBar" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">

@@ -31,6 +31,7 @@ struct Chrome
 
 	enum class Look { System, Light, Dark };
 	void SetLook(Look look, bool remember);
+	static bool WantsDark(); // as the user chose, for a page without a map
 	void ShowSettings(bool show);
 	void ShowSource(); // after the key changed
 	bool Back();       // closes what is in front; false when there is nothing to close
@@ -40,6 +41,7 @@ struct Chrome
 	void ChooseArea(); // to download
 	void SearchAlong(winrt::Cartograph::Maps::Highlight kind); // along the route
 	void ShowLayers(); // the choice of what the map shows
+	void ShowTurns(bool show); // of the route
 	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from); // to the chosen place; from nowhere: from the user
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
@@ -70,6 +72,9 @@ private:
 	void ListVias();
 	winrt::fire_and_forget FindAlong();
 	void AddVia(winrt::Cartograph::Maps::AlongSpot const& found);
+	void ListRoutes(); // the chosen one and the others
+	void Choose(size_t route);
+	void ShowChoices(); // all of them, on the map
 	void ListSteps();
 	void Show(double south, double west, double north, double east); // in the part of the map that is free
 
@@ -116,7 +121,8 @@ private:
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
 	std::optional<winrt::Cartograph::Maps::Spot> m_from; // of the route; none: the user's place. The spot is its end.
-	winrt::Cartograph::Maps::Route m_route{ nullptr };
+	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
+	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
 	int m_routes{}, m_alongs{}; // searches so far
 	winrt::Cartograph::Maps::Highlight m_along{}; // the kind to find along the way

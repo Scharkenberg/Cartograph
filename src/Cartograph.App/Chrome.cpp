@@ -14,6 +14,7 @@
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
+#include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
@@ -91,26 +92,69 @@ namespace
 	constexpr double Detours[]{ 500, 1000, 2000, 5000, 10000, 20000, 50000 }; // meters, for the steps of the slider
 	std::wstring DetourText(double step) { return (step < 1 ? std::wstring(L"500 m") : std::to_wstring(int(Detours[size_t(step)] / 1000)) + L" km") + L" detour"; }
 
-	// What to do, and how far the arrow for it is turned from straight on.
-	std::pair<std::wstring, double> Turn(Cartograph::Maps::RouteStep const& s)
+	// What to do in words, its icon, and whether that is drawn the other way round.
+	struct Sign { std::wstring words; wchar_t const* icon; bool mirrored; };
+	Sign Turn(Cartograph::Maps::RouteStep const& s)
 	{
 		using Cartograph::Maps::RouteTurn;
 		switch (s.Turn)
 		{
-		case RouteTurn::Start: return { L"Start", 0 };
-		case RouteTurn::SlightLeft: return { L"Slightly left", -45 };
-		case RouteTurn::Left: return { L"Left", -90 };
-		case RouteTurn::SharpLeft: return { L"Sharp left", -135 };
-		case RouteTurn::SlightRight: return { L"Slightly right", 45 };
-		case RouteTurn::Right: return { L"Right", 90 };
-		case RouteTurn::SharpRight: return { L"Sharp right", 135 };
-		case RouteTurn::Back: return { L"Turn back", 180 };
-		case RouteTurn::Roundabout: return { s.Exit > 0 ? L"Roundabout, exit " + std::to_wstring(s.Exit) : L"Roundabout", 0 };
-		case RouteTurn::Ferry: return { L"Ferry", 0 };
-		case RouteTurn::Stop: return { L"Stop", 0 };
-		case RouteTurn::Arrive: return { L"Arrive", 0 };
-		default: return { L"Straight on", 0 };
+		case RouteTurn::Start: return { L"Start", L"TurnStart", false };
+		case RouteTurn::SlightLeft: return { L"Slightly left", L"TurnSlight", true };
+		case RouteTurn::Left: return { L"Left", L"TurnRight", true };
+		case RouteTurn::SharpLeft: return { L"Sharp left", L"TurnSharp", true };
+		case RouteTurn::SlightRight: return { L"Slightly right", L"TurnSlight", false };
+		case RouteTurn::Right: return { L"Right", L"TurnRight", false };
+		case RouteTurn::SharpRight: return { L"Sharp right", L"TurnSharp", false };
+		case RouteTurn::RampLeft: return { L"Ramp on the left", L"TurnRamp", true };
+		case RouteTurn::RampRight: return { L"Ramp on the right", L"TurnRamp", false };
+		case RouteTurn::Merge: return { L"Merge", L"TurnMerge", false };
+		case RouteTurn::Back: return { L"Turn back", L"TurnBack", true };
+		case RouteTurn::Roundabout: return { s.Exit > 0 ? L"Roundabout, exit " + std::to_wstring(s.Exit) : L"Roundabout", L"TurnRound", false };
+		case RouteTurn::Ferry: return { L"Ferry", L"TurnFerry", false };
+		case RouteTurn::Stop: return { L"Stop", L"TurnStop", false };
+		case RouteTurn::Arrive: return { L"Arrive", L"TurnArrive", false };
+		default: return { L"Straight on", L"TurnStraight", false };
 		}
+	}
+
+	// The numbers of a road, without the European ones: those stand beside a national one.
+	std::vector<std::wstring> Numbers(std::wstring_view ref)
+	{
+		std::vector<std::wstring> numbers;
+		while (!ref.empty())
+		{
+			auto const end = std::min(ref.find(L';'), ref.size());
+			auto one = ref.substr(0, end);
+			while (!one.empty() && one.front() == L' ') one.remove_prefix(1);
+			if (!one.empty() && one.front() != L'E') numbers.emplace_back(one);
+			ref.remove_prefix(std::min(end + 1, ref.size()));
+		}
+		return numbers;
+	}
+
+	enum class Road { Motorway, Federal, Other };
+	Road ClassOf(std::wstring_view number) { return number.starts_with(L'A') ? Road::Motorway : number.starts_with(L'B') ? Road::Federal : Road::Other; }
+
+	// A road number as on its signs.
+	Border Shield(std::wstring const& number)
+	{
+		auto const road = ClassOf(number);
+		Border shield;
+		TextBlock text;
+		text.Text(number);
+		text.FontSize(12);
+		text.FontWeight(Windows::UI::Text::FontWeights::Bold());
+		text.Foreground(SolidColorBrush(road == Road::Motorway ? Windows::UI::Colors::White() : Windows::UI::Colors::Black()));
+		shield.Child(text);
+		shield.Background(SolidColorBrush(road == Road::Motorway ? Color{ 255, 0, 82, 165 } : road == Road::Federal ? Color{ 255, 250, 200, 0 } : Windows::UI::Colors::White()));
+		shield.BorderBrush(SolidColorBrush(road == Road::Motorway ? Windows::UI::Colors::White() : Windows::UI::Colors::Black()));
+		shield.BorderThickness({ 1, 1, 1, 1 });
+		shield.CornerRadius({ 3, 3, 3, 3 });
+		shield.Padding({ 5, 0, 5, 1 });
+		shield.Margin({ 0, 0, 6, 0 });
+		shield.VerticalAlignment(VerticalAlignment::Center);
+		return shield;
 	}
 
 	// OpenStreetMap's word for what a place is, as people would say it.
@@ -323,6 +367,8 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"RouteTo").Click([this](auto&&, auto&&) { FindWhere(Pick::To); });
 	Find<Button>(L"RouteAdd").Click([this](auto&&, auto&&) { FindWhere(Pick::Via); });
 	Find<Button>(L"RouteAlong").Click([this](auto&&, auto&&) { SearchAlong(m_along); });
+	Find<Primitives::ToggleButton>(L"RouteTurns").Click([this](auto&&, auto&&) { ListSteps(); });
+	m_map.RouteTapped([this](auto&&, uint32_t index) { if (m_bar == Bar::Route) Choose(index); });
 	Find<Button>(L"AlongClose").Click([this](auto&&, auto&&) { Back(); });
 	Find<TextBox>(L"AlongQuery").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Along) m_typing.Start(); });
 	for (auto const& [name, kind] : { std::pair{ L"AlongFood", Highlight::Food }, { L"AlongFuel", Highlight::Fuel }, { L"AlongStops", Highlight::Stops }, { L"AlongToilets", Highlight::Toilets } })
@@ -468,7 +514,7 @@ void Chrome::Arrange()
 	// On a phone the search takes the whole screen, and the keyboard needs half of it.
 	bool const whole = !m_wide && m_bar == Bar::Search;
 	// A place leaves the middle of the map free, where its pin is.
-	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.55), 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
+	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.6), 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
 	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
 	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
 	m_sheet.Width(m_wide ? std::min(std::clamp(width * 0.28, 340.0, 440.0), width * 0.56) : std::nan(""));
@@ -933,6 +979,7 @@ void Chrome::StartRoute(std::optional<Spot> from)
 	if (!m_spot) return;
 	m_from = std::move(from);
 	m_vias.clear();
+	ShowTurns(false);
 	m_map.IsFollowing(false);
 	if (!m_from && !m_location.IsOn()) m_location.Start();
 	ShowLocating();
@@ -945,7 +992,8 @@ void Chrome::EndRoute()
 {
 	++m_routes; // what is still being searched comes too late
 	m_route = nullptr;
-	m_map.ShowRoute(nullptr);
+	m_choices.clear();
+	m_map.ShowRoutes(m_choices, 0);
 	m_map.ShowLine({});
 	ShowBar(Bar::Spot);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
@@ -966,17 +1014,18 @@ void Chrome::ListVias()
 	list.Children().Clear();
 	for (size_t i = 0; i < m_vias.size(); ++i)
 	{
-		TextBlock via, name, cross;
-		via.Text(L"Via");
-		via.FontSize(14);
-		via.Opacity(0.7);
+		TextBlock name, cross;
+		ContentControl via;
+		via.Template(m_root.Resources().Lookup(box_value(L"TurnStop")).as<ControlTemplate>());
 		via.VerticalAlignment(VerticalAlignment::Center);
-		via.Margin({ 16, 0, 0, 0 });
+		via.HorizontalAlignment(HorizontalAlignment::Left);
+		via.Margin({ 12, 0, 0, 0 });
+		via.IsTabStop(false);
 		name.Text(NameOf(m_vias[i]));
 		name.FontSize(15);
 		name.TextTrimming(TextTrimming::CharacterEllipsis);
 		name.VerticalAlignment(VerticalAlignment::Center);
-		name.Margin({ 64, 0, 52, 0 });
+		name.Margin({ 48, 0, 52, 0 });
 		cross.Style(StyleOf(m_root, L"Glyph"));
 		cross.Text(L"\uE738"); // a minus, as the cross above closes the route
 		Button away;
@@ -1008,9 +1057,11 @@ fire_and_forget Chrome::FindRoute()
 	SetText(Find<TextBlock>(L"RouteToText"), NameOf(*m_spot));
 	ListVias();
 	m_route = nullptr;
-	m_map.ShowRoute(nullptr);
+	m_choices.clear();
+	m_map.ShowRoutes(m_choices, 0);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
 	m_map.ShowLine({});
+	ListRoutes();
 	ListSteps();
 	if (!m_from && !m_here)
 	{
@@ -1035,52 +1086,192 @@ fire_and_forget Chrome::FindRoute()
 		about.Text(installed ? L"Both ends need a road in an offline region" : L"Needs an offline region, see Settings");
 		co_return;
 	}
-	m_route = route;
-	m_map.ShowRoute(route);
-	time.Text(TimeText(route.Seconds()));
-	auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(route.Seconds()));
-	about.Text(Length(route.Meters()) + L", there at " + std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)));
-	ListSteps();
+	m_choices = { route };
+	Choose(0);
 	Find<ScrollViewer>(L"RouteBar").ChangeView(nullptr, 0.0, nullptr);
+	ShowChoices();
+	// The others take longer, so they come after the first.
+	try { for (auto const& other : co_await m_map.FindAlternativesAsync(route)) if (mine == m_routes) m_choices.push_back(other); }
+	catch (hresult_error const&) {} // already in the log
+	if (mine != m_routes || m_choices.size() < 2) co_return;
+	Choose(0);
+	if (m_bar == Bar::Route) ShowChoices();
+}
+
+void Chrome::ShowChoices()
+{
 	m_sheet.UpdateLayout();
-	Show(route.South(), route.West(), route.North(), route.East());
+	double south = 90, west = 180, north = -90, east = -180;
+	for (auto const& r : m_choices)
+	{
+		south = std::min(south, r.South());
+		west = std::min(west, r.West());
+		north = std::max(north, r.North());
+		east = std::max(east, r.East());
+	}
+	Show(south, west, north, east);
+}
+
+void Chrome::Choose(size_t index)
+{
+	if (index >= m_choices.size()) return;
+	m_route = m_choices[index];
+	m_map.ShowRoutes(m_choices, static_cast<uint32_t>(index));
+	ListRoutes();
+	ListSteps();
+}
+
+// Each route with its time, its main roads and a band that shows which kinds of road it takes, and for how long.
+void Chrome::ListRoutes()
+{
+	auto const list = Find<StackPanel>(L"RouteOptions");
+	list.Children().Clear();
+	auto const shown = [](bool yes) { return yes ? Visibility::Visible : Visibility::Collapsed; };
+	Find(L"RouteTime").Visibility(shown(!m_route));
+	Find(L"RouteAbout").Visibility(shown(!m_route));
+	Find(L"RouteTools").Visibility(shown(!!m_route));
+	if (!m_route) return;
+	for (size_t i = 0; i < m_choices.size(); ++i)
+	{
+		auto const route = m_choices[i];
+		bool const chosen = route == m_route;
+		std::vector<std::pair<double, std::wstring>> roads; // meters on each
+		std::vector<std::pair<double, Road>> band;
+		for (auto const& s : route.Steps())
+		{
+			auto const numbers = Numbers(s.Ref);
+			auto const road = numbers.empty() ? Road::Other : ClassOf(numbers.front());
+			if (!band.empty() && band.back().second == road) band.back().first += s.Meters;
+			else band.push_back({ s.Meters, road });
+			if (numbers.empty()) continue;
+			auto const it = std::find_if(roads.begin(), roads.end(), [&](auto const& r) { return r.second == numbers.front(); });
+			if (it != roads.end()) it->first += s.Meters;
+			else roads.push_back({ s.Meters, numbers.front() });
+		}
+		std::sort(roads.begin(), roads.end(), std::greater<>());
+
+		TextBlock time, length, aside;
+		time.Text(TimeText(route.Seconds()));
+		time.FontSize(chosen ? 20 : 16);
+		time.VerticalAlignment(VerticalAlignment::Center);
+		time.FontWeight(chosen ? Windows::UI::Text::FontWeights::SemiBold() : Windows::UI::Text::FontWeights::Normal());
+		time.Margin({ 0, 0, 12, 0 });
+		StackPanel top;
+		top.Orientation(Orientation::Horizontal);
+		top.Children().Append(time);
+		for (size_t r = 0; r < roads.size() && r < 2; ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
+		length.Text(Length(route.Meters()));
+		length.FontSize(14);
+		length.Opacity(0.7);
+		auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::duration<double>(route.Seconds()));
+		double const more = route.Seconds() - m_route.Seconds();
+		aside.Text(chosen ? Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival)
+			: hstring(std::abs(more) < 30 ? std::wstring(L"=") : (more > 0 ? L"+" : L"\u2212") + TimeText(std::abs(more))));
+		aside.FontSize(15);
+		aside.HorizontalAlignment(HorizontalAlignment::Right);
+		aside.VerticalAlignment(VerticalAlignment::Center);
+		StackPanel both;
+		both.VerticalAlignment(VerticalAlignment::Center);
+		both.Children().Append(top);
+		if (chosen) both.Children().Append(length); // the others take one line, so that four fit on a phone
+		Grid stripes;
+		stripes.Height(4);
+		stripes.VerticalAlignment(VerticalAlignment::Bottom);
+		for (auto const& [meters, road] : band)
+		{
+			ColumnDefinition column;
+			column.Width(GridLengthHelper::FromValueAndType(std::max(1.0, meters), GridUnitType::Star));
+			stripes.ColumnDefinitions().Append(column);
+			Shapes::Rectangle part;
+			part.Fill(SolidColorBrush(road == Road::Motorway ? Color{ 255, 46, 134, 222 } : road == Road::Federal ? Color{ 255, 232, 184, 0 } : Color{ 255, 140, 148, 158 }));
+			Grid::SetColumn(part, static_cast<int32_t>(stripes.ColumnDefinitions().Size()) - 1);
+			stripes.Children().Append(part);
+		}
+		Grid line;
+		line.Children().Append(both);
+		line.Children().Append(aside);
+		line.Children().Append(stripes);
+		Button row;
+		row.Style(StyleOf(m_root, L"Row"));
+		row.Height(chosen ? 68 : 44);
+		row.Opacity(chosen ? 1 : 0.7);
+		row.Content(line);
+		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()));
+		row.Click([this, i](auto&&, auto&&) { Choose(i); });
+		list.Children().Append(row);
+	}
+}
+
+void Chrome::ShowTurns(bool show)
+{
+	Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked(show);
+	ListSteps();
 }
 
 void Chrome::ListSteps()
 {
 	auto const list = Find<StackPanel>(L"RouteSteps");
 	list.Children().Clear();
-	if (!m_route) return;
+	if (!m_route || !Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value()) return;
 	for (auto const& s : m_route.Steps())
 	{
 		using Cartograph::Maps::RouteTurn;
-		auto const [words, angle] = Turn(s);
-		TextBlock sign, text, length;
-		sign.Style(StyleOf(m_root, L"Glyph"));
-		sign.Text(s.Turn == RouteTurn::Arrive || s.Turn == RouteTurn::Stop ? L"\uE707" : s.Turn == RouteTurn::Roundabout ? L"\uE72C" : L"\uE74A");
-		sign.HorizontalAlignment(HorizontalAlignment::Left);
-		RotateTransform turned;
-		turned.Angle(angle);
-		sign.RenderTransformOrigin({ 0.5f, 0.5f });
-		sign.RenderTransform(turned);
-		text.Text(words + (s.Road.empty() ? L"" : L", " + std::wstring(s.Road)));
-		text.FontSize(14);
-		text.TextTrimming(TextTrimming::CharacterEllipsis);
+		auto const sign = Turn(s);
+		ContentControl icon;
+		icon.Template(m_root.Resources().Lookup(box_value(sign.icon)).as<ControlTemplate>());
+		icon.IsTabStop(false);
+		icon.VerticalAlignment(VerticalAlignment::Center);
+		icon.HorizontalAlignment(HorizontalAlignment::Left);
+		if (s.Turn == RouteTurn::Roundabout && s.Exit > 0) icon.Content(box_value(to_hstring(s.Exit)));
+		if (sign.mirrored)
+		{
+			ScaleTransform mirror;
+			mirror.ScaleX(-1);
+			icon.RenderTransformOrigin({ 0.5f, 0.5f });
+			icon.RenderTransform(mirror);
+		}
+		TextBlock name, toward, length;
+		name.Text(s.Road);
+		name.FontSize(15);
+		name.TextTrimming(TextTrimming::CharacterEllipsis);
+		name.VerticalAlignment(VerticalAlignment::Center);
+		Grid road;
+		ColumnDefinition signs, rest;
+		signs.Width(GridLengthHelper::Auto());
+		road.ColumnDefinitions().Append(signs);
+		road.ColumnDefinitions().Append(rest);
+		StackPanel shields;
+		shields.Orientation(Orientation::Horizontal);
+		auto const numbers = Numbers(s.Ref);
+		for (size_t i = 0; i < numbers.size() && i < 2; ++i) shields.Children().Append(Shield(numbers[i]));
+		Grid::SetColumn(name, 1);
+		road.Children().Append(shields);
+		road.Children().Append(name);
+		StackPanel text;
 		text.VerticalAlignment(VerticalAlignment::Center);
-		text.Margin({ 32, 0, 64, 0 });
+		text.Margin({ 40, 0, 72, 0 });
+		text.Children().Append(road);
+		if (!s.Toward.empty())
+		{
+			toward.Text(s.Toward);
+			toward.FontSize(13);
+			toward.Opacity(0.7);
+			toward.TextTrimming(TextTrimming::CharacterEllipsis);
+			text.Children().Append(toward);
+		}
 		length.Text(s.Turn == RouteTurn::Arrive ? L"" : Length(s.Meters));
-		length.FontSize(13);
-		length.Opacity(0.7);
+		length.FontSize(14);
 		length.HorizontalAlignment(HorizontalAlignment::Right);
 		length.VerticalAlignment(VerticalAlignment::Center);
 		Grid line;
-		line.Children().Append(sign);
+		line.Children().Append(icon);
 		line.Children().Append(text);
 		line.Children().Append(length);
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(44);
+		row.Height(52);
 		row.Content(line);
+		Automation::AutomationProperties::SetName(row, sign.words + L", " + std::wstring(s.Road) + L", " + Length(s.Meters));
 		row.Click([this, s](auto&&, auto&&) { Show(s.Latitude, s.Longitude, s.Latitude, s.Longitude); });
 		list.Children().Append(row);
 	}
@@ -1485,6 +1676,12 @@ void Chrome::ShowSettings(bool show)
 {
 	Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
 	if (show) ShowOffers();
+}
+
+bool Chrome::WantsDark()
+{
+	auto const look = static_cast<Look>(unbox_value_or<int32_t>(Settings().TryLookup(L"look"), 0));
+	return look == Look::System ? Windows::UI::ViewManagement::UISettings().GetColorValue(Windows::UI::ViewManagement::UIColorType::Background).R < 128 : look == Look::Dark;
 }
 
 void Chrome::SetLook(Look look, bool remember)
