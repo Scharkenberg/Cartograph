@@ -33,6 +33,7 @@ namespace carto
 		std::function<void(bool carto)> sourceChanged; // called on the map's thread
 		std::function<void(uint32_t origin)> originChanged; // the same
 		std::function<void()> viewChanged;            // the same
+		std::function<void(uint32_t index)> routeTouched; // the same; one that was not chosen
 		std::function<void(Spot spot, bool held)> touched; // the same; a spot without name and kind is a bare place
 
 		// What the user marks. Positions never go into the log.
@@ -41,7 +42,7 @@ namespace carto
 		void SetPin(std::optional<Point> at);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
-		void SetRoute(std::vector<Point> route, std::vector<Point> stops) { Post([this, route = std::move(route), stops = std::move(stops)]() mutable { m_marks.route = std::move(route); m_marks.stops = std::move(stops); m_dirty = true; }); }
+		void SetRoute(std::vector<Point> route, std::vector<Point> stops, std::vector<Marks::Other> others) { Post([this, route = std::move(route), stops = std::move(stops), others = std::move(others)]() mutable { m_marks.route = std::move(route); m_marks.stops = std::move(stops); m_marks.others = std::move(others); m_dirty = true; }); }
 		void SetDots(std::vector<Spot> dots) { Post([this, dots = std::move(dots)]() mutable { m_dots = std::move(dots); m_marks.dots.clear(); for (auto const& d : m_dots) m_marks.dots.push_back(d.at); m_dirty = true; }); }
 		void SetHere(std::optional<Point> at, double accuracy);
 		void SetHeading(double radians);

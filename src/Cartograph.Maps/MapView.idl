@@ -35,13 +35,15 @@ namespace Cartograph.Maps
 	};
 
 	enum RouteMode { Car, Bike, Foot };
-	enum RouteTurn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop };
+	enum RouteTurn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop, RampLeft, RampRight, Merge };
 
 	struct RouteStep
 	{
 		RouteTurn Turn;
 		Int32 Exit; // of a roundabout
-		String Road; // the one that follows; may be empty
+		String Road; // the name of the one that follows; may be empty, as the next two
+		String Ref; // its numbers: "B 6;B 173"
+		String Toward; // what the signs of a ramp say: "Chemnitz, Leipzig"
 		Double Meters; // until the next step
 		Double Seconds;
 		Double Latitude;
@@ -212,6 +214,13 @@ namespace Cartograph.Maps
 		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
 		// device and without the network. Null when there is none. A later search ends one that still runs, with null.
 		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode);
+		// Up to three other ways between the same two places, the fastest first: little slower and for a good part elsewhere. None for
+		// a route with stops. Takes a few times as long as the route itself; the next FindRouteAsync ends it, with nothing.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Route> > FindAlternativesAsync(Route route);
+		// The chosen one with a dot at its start and its stops, the others dimmer. A tap on one of those raises RouteTapped with its
+		// place in the list. No routes: none is shown.
+		void ShowRoutes(Windows.Foundation.Collections.IVectorView<Route> routes, UInt32 chosen);
+		event Windows.Foundation.EventHandler<UInt32> RouteTapped;
 		// With a dot at its start and its stops. Null takes it away.
 		void ShowRoute(Route route);
 		// Places of a kind, or with these words in their name or kind (None: any kind), that the route can visit with at most so

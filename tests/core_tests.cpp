@@ -423,6 +423,9 @@ int main(int argc, char** argv)
 		std::vector<LabelVertex> all;
 		marks.Build(c, all);
 		CHECK(all.size() > v.size() && all.size() < 10240);
+		// Another route leaves the chosen one: a tap finds it only where they are apart.
+		marks.others = { { 2, { c.center, { c.center.x, c.center.y + 1e-4 } } } };
+		CHECK(marks.OtherAt({ c.center.x, c.center.y + 5e-5 }, 1e-5) == 2 && !marks.OtherAt(c.center, 1e-5) && !marks.OtherAt({ c.center.x + 2e-5, c.center.y + 5e-5 }, 1e-5));
 		for (auto const& a : v) CHECK(std::isfinite(a.ox) && std::isfinite(a.oy) && std::isfinite(a.ax));
 		if (!out.empty())
 		{

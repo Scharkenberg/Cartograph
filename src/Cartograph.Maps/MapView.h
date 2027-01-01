@@ -39,7 +39,11 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncAction InstallRegionAsync(hstring id) { return m_regions->Install(id); }
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);
 		void ShowRoute(Cartograph::Maps::Route const& route);
+		void ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen);
+		event_token RouteTapped(Windows::Foundation::EventHandler<uint32_t> const& handler) { return m_routeTapped.add(handler); }
+		void RouteTapped(event_token const& token) noexcept { m_routeTapped.remove(token); }
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters);
 		void ShowDots(array_view<Spot const> spots);
 		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
@@ -112,6 +116,7 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::UI::Xaml::Controls::TextBlock m_credit;
 		Windows::UI::Xaml::Controls::Border m_creditBack;
 		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged, m_regionsChanged, m_originChanged;
+		event<Windows::Foundation::EventHandler<uint32_t>> m_routeTapped;
 		event<Windows::Foundation::EventHandler<Spot>> m_spotTapped, m_spotHeld;
 		carto::Settings m_settings;
 		carto::Marks m_marks; // to show them again with a new engine

@@ -413,9 +413,14 @@ static void Drive(std::vector<std::shared_ptr<Roads>> const& regions, string con
 	printf("%s: %.0f ms, %zu KB read", way.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), (bytes - before) >> 10);
 	if (!route) { printf(", no way\n"); return; }
 	printf(", %.1f km, %.1f s, %zu points, %zu steps\n", route->meters / 1000, route->seconds, route->line.size(), route->steps.size());
-	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive", "stop" };
+	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive", "stop", "ramp on the left", "ramp on the right", "merge" };
 	for (size_t i = 0; i < route->steps.size(); ++i)
-		if (auto const& s = route->steps[i]; i < 14 || i + 6 > route->steps.size()) printf("    %s%s %s, %.1f km\n", turns[int(s.turn)], s.exit ? (" " + std::to_string(s.exit)).c_str() : "", s.name.c_str(), s.meters / 1000);
+		if (auto const& s = route->steps[i]; i < 14 || i + 6 > route->steps.size()) printf("    %s%s %s [%s] > %s, %.1f km\n", turns[int(s.turn)], s.exit ? (" " + std::to_string(s.exit)).c_str() : "", s.name.c_str(), s.ref.c_str(), s.toward.c_str(), s.meters / 1000);
+	auto const again = std::chrono::steady_clock::now();
+	auto const others = FindAlternatives(regions, *route);
+	printf("    others: %.0f ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - again).count());
+	for (auto const& o : others) printf("; %.1f km, %.1f s, %zu steps", o.meters / 1000, o.seconds, o.steps.size());
+	printf("\n");
 }
 
 int main(int argc, char** argv)
