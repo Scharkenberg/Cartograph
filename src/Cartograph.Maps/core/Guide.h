@@ -22,7 +22,7 @@ namespace carto
 	struct GuideHead
 	{
 		static constexpr uint32_t Mark = 0x31474743; // "CGG1", changes with the format
-		uint32_t mark{ Mark }, day{}, size{}, unused{}; // day: of the data, since 1970; size: of the directory
+		uint32_t mark{ Mark }, day{}, size{}, roads{}; // day: of the data, since 1970; size: of the directory; roads: see Roads.h
 		uint64_t at{}; // of the directory
 	};
 

@@ -9,6 +9,7 @@
 #include <osmium/io/any_input.hpp>
 #include <osmium/visitor.hpp>
 #include <zlib.h>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -87,6 +88,23 @@ static string Tag(osmium::TagList const& t, std::initializer_list<char const*> k
 	return {};
 }
 
+// Leaves out points that are less than `tolerance` from the line.
+static void Simplify(Ring const& in, size_t a, size_t b, double tolerance, Ring& out)
+{
+	double most = 0;
+	size_t at = a;
+	double const dx = in[b].x - in[a].x, dy = in[b].y - in[a].y, l = std::hypot(dx, dy);
+	for (size_t i = a + 1; i < b; ++i)
+	{
+		double const d = l > 0 ? std::abs((in[i].x - in[a].x) * dy - (in[i].y - in[a].y) * dx) / l : std::hypot(in[i].x - in[a].x, in[i].y - in[a].y);
+		if (d > most) { most = d; at = i; }
+	}
+	if (most > tolerance) { Simplify(in, a, at, tolerance, out); Simplify(in, at, b, tolerance, out); }
+	else out.push_back(in[b]);
+}
+
+#include "roads.h"
+
 // What a named thing is, in OpenStreetMap's words; empty when it is nothing to look for.
 static string KindOf(osmium::TagList const& t)
 {
@@ -114,6 +132,7 @@ struct Reader : osmium::handler::Handler
 	std::vector<Thing> things;
 	std::vector<Number> numbers;
 	std::vector<Road> roads;
+	Network network;
 
 	void Take(osmium::TagList const& t, Point at)
 	{
@@ -131,10 +150,12 @@ struct Reader : osmium::handler::Handler
 		d.website = Tag(t, { "website", "contact:website", "url" });
 		things.push_back({ at, name, std::move(kind), std::move(d) });
 	}
-	void node(osmium::Node const& n) { if (!n.tags().empty()) Take(n.tags(), At(n.location())); }
+	void node(osmium::Node const& n) { if (n.tags().empty()) return; network.node(n); Take(n.tags(), At(n.location())); }
+	void relation(osmium::Relation const& r) { network.relation(r); }
 	void way(osmium::Way const& w)
 	{
 		if (w.tags().empty()) return;
+		network.way(w);
 		double x = 0, y = 0;
 		size_t n = 0;
 		for (auto const& r : w.nodes()) if (r.location().valid()) { auto const p = At(r.location()); x += p.x; y += p.y; ++n; }
@@ -177,21 +198,6 @@ static int WeightOf(Item const& i)
 {
 	auto const is = [&](std::initializer_list<char const*> kinds) { return std::any_of(kinds.begin(), kinds.end(), [&](char const* k) { return i.kind == k; }); };
 	return is({ "city" }) ? 7 : is({ "town" }) ? 5 : is({ "village", "suburb", "station" }) ? 3 : is({ "road", "hamlet", "halt", "neighborhood", "quarter", "attraction", "museum", "hospital", "castle" }) ? 1 : 0;
-}
-
-// Leaves out points that are less than `tolerance` from the line.
-static void Simplify(Ring const& in, size_t a, size_t b, double tolerance, Ring& out)
-{
-	double most = 0;
-	size_t at = a;
-	double const dx = in[b].x - in[a].x, dy = in[b].y - in[a].y, l = std::hypot(dx, dy);
-	for (size_t i = a + 1; i < b; ++i)
-	{
-		double const d = l > 0 ? std::abs((in[i].x - in[a].x) * dy - (in[i].y - in[a].y) * dx) / l : std::hypot(in[i].x - in[a].x, in[i].y - in[a].y);
-		if (d > most) { most = d; at = i; }
-	}
-	if (most > tolerance) { Simplify(in, a, at, tolerance, out); Simplify(in, at, b, tolerance, out); }
-	else out.push_back(in[b]);
 }
 
 static std::vector<string> Split(string const& s, char by)
@@ -379,14 +385,34 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 	Num(dir, blockCount); dir.insert(dir.end(), blocks.begin(), blocks.end());
 	Num(dir, wordCount); dir.insert(dir.end(), wordBlocks.begin(), wordBlocks.end());
 	auto const z = Zip(dir);
-	GuideHead const head{ GuideHead::Mark, day, uint32_t(z.size()), 0, file.size() };
+	uint32_t roadsSize = 0;
+	auto const network = all.network.Make(inside, roadsSize);
+	GuideHead const head{ GuideHead::Mark, day, uint32_t(z.size()), roadsSize, file.size() };
 	size_t const wordBytes = file.size() - itemBytes;
 	file.insert(file.end(), z.begin(), z.end());
+	file.insert(file.end(), network.begin(), network.end());
 	std::memcpy(file.data(), &head, sizeof head);
 	printf("%s: %zu roads with %zu addresses, %zu places, %zu of them with hours, phone or website; %zu towns, %zu kinds, %zu words, outline of %zu corners\n"
 		"  %.2f MB: places and addresses %.2f, words %.2f, directory %.3f\n", title.c_str(), roads, addresses, items.size() - roads, details, used.size(), kinds.size(), words.size(), corners,
 		double(file.size()) / 1e6, double(itemBytes) / 1e6, double(wordBytes) / 1e6, double(z.size()) / 1e6);
 	return file;
+}
+
+// "car:51.0504,13.7373:51.3397,12.3731" over all the regions made here.
+static void Drive(std::vector<std::shared_ptr<Roads>> const& regions, string const& way, std::atomic<size_t> const& bytes)
+{
+	auto const part = Split(way, ':');
+	std::vector<Point> through;
+	for (size_t i = 1; i < part.size(); ++i) { auto const at = Split(part[i], ','); through.push_back(FromLatLon(std::stod(at.at(0)), std::stod(at.at(1)))); }
+	size_t const before = bytes;
+	auto const start = std::chrono::steady_clock::now();
+	auto const route = FindRoute(regions, through, part[0] == "car" ? Travel::Car : part[0] == "bike" ? Travel::Bike : Travel::Foot);
+	printf("%s: %.0f ms, %zu KB read", way.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), (bytes - before) >> 10);
+	if (!route) { printf(", no way\n"); return; }
+	printf(", %.1f km, %.1f s, %zu points, %zu steps\n", route->meters / 1000, route->seconds, route->line.size(), route->steps.size());
+	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive" };
+	for (size_t i = 0; i < route->steps.size(); ++i)
+		if (auto const& s = route->steps[i]; i < 14 || i + 6 > route->steps.size()) printf("    %s%s %s, %.1f km\n", turns[int(s.turn)], s.exit ? (" " + std::to_string(s.exit)).c_str() : "", s.name.c_str(), s.meters / 1000);
 }
 
 int main(int argc, char** argv)
@@ -418,6 +444,7 @@ try
 		reader.close();
 	}
 	printf("read: %zu borders, %zu named places, %zu addresses, %zu named roads\n", all.borders.size(), all.things.size(), all.numbers.size(), all.roads.size());
+	all.network.Connect();
 	if (!day) day = uint32_t(std::time(nullptr) / 86400);
 
 	// A town is a municipality, or a city that is a district of its own.
@@ -426,6 +453,8 @@ try
 	for (auto const& b : all.borders) if (b.level == 6) towns.push_back(&b);
 
 	string catalog;
+	std::vector<std::shared_ptr<Roads>> made;
+	std::atomic<size_t> roadBytes = 0;
 	std::ifstream list(argv[2]);
 	for (string line; std::getline(list, line);)
 	{
@@ -444,7 +473,9 @@ try
 			}
 			districts.push_back(&*it);
 		}
-		auto const file = Make(part[1], day, districts, all, towns);
+		auto const kept = std::make_shared<Bytes>(Make(part[1], day, districts, all, towns));
+		auto const& file = *kept;
+		made.push_back(Roads::Open([kept, &roadBytes](uint64_t at, uint32_t size) { roadBytes += size; if (at + size > kept->size()) throw std::runtime_error("read past the end"); return Bytes(kept->begin() + std::ptrdiff_t(at), kept->begin() + std::ptrdiff_t(at + size)); }));
 		std::ofstream(folder + "/" + part[0] + ".guide", std::ios::binary).write(reinterpret_cast<char const*>(file.data()), std::streamsize(file.size()));
 		catalog += string(catalog.empty() ? "" : ",\n") + "{\"id\":\"" + part[0] + "\",\"name\":\"" + part[1] + "\",\"group\":\"" + part[2] + "\",\"day\":" + std::to_string(day) + ",\"bytes\":" + std::to_string(file.size()) + "}";
 
@@ -454,6 +485,7 @@ try
 		for (auto const* d : districts) { center.x += (d->left + d->right) / 2 / double(districts.size()); center.y += (d->top + d->bottom) / 2 / double(districts.size()); }
 		for (int i = 5; i < argc; ++i)
 		{
+			if (std::strchr(argv[i], ':')) continue;
 			reads = bytes = 0;
 			auto const start = std::chrono::steady_clock::now();
 			auto const found = guide.Find(argv[i], center, 5);
@@ -465,6 +497,7 @@ try
 			}
 		}
 	}
+	for (int i = 5; i < argc; ++i) if (std::strchr(argv[i], ':')) Drive(made, argv[i], roadBytes);
 	if (catalog.empty()) { std::cerr << "the list has no region of " << argv[3] << '\n'; return 1; }
 	std::ofstream(folder + "/regions.json", std::ios::binary) << "[" << catalog << "]\n";
 }
