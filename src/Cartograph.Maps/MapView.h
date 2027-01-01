@@ -69,6 +69,11 @@ namespace winrt::Cartograph::Maps::implementation
 		void SpotHeld(event_token const& token) noexcept { m_spotHeld.remove(token); }
 		Highlight Highlighted() const { return static_cast<Highlight>(m_settings.highlight); }
 		void Highlighted(Highlight value);
+		MapLayers Layers() const { return static_cast<MapLayers>(m_settings.layers); }
+		void Layers(MapLayers value);
+		MapOrigin Origin() const { return static_cast<MapOrigin>(m_origin); }
+		event_token OriginChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_originChanged.add(handler); }
+		void OriginChanged(event_token const& token) noexcept { m_originChanged.remove(token); }
 		void ShowPin(double latitude, double longitude) { SetPin(carto::FromLatLon(latitude, longitude)); }
 		void HidePin() { SetPin({}); }
 		void ShowLine(array_view<double const> places);
@@ -90,6 +95,8 @@ namespace winrt::Cartograph::Maps::implementation
 		hstring Region() const { return m_engine ? m_engine->Place().second : hstring(); }
 		Windows::UI::Xaml::Thickness CreditMargin() const { return m_creditBack.Margin(); }
 		void CreditMargin(Windows::UI::Xaml::Thickness const& value) { m_creditBack.Margin(value); }
+		bool IsCreditVisible() const { return m_creditBack.Visibility() == Windows::UI::Xaml::Visibility::Visible; }
+		void IsCreditVisible(bool value) { m_creditBack.Visibility(value ? Windows::UI::Xaml::Visibility::Visible : Windows::UI::Xaml::Visibility::Collapsed); }
 		hstring Diagnostics() const { return m_engine ? hstring(m_engine->Diagnostics()) : hstring(); }
 
 	private:
@@ -104,7 +111,7 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::UI::Xaml::Controls::SwapChainPanel m_panel;
 		Windows::UI::Xaml::Controls::TextBlock m_credit;
 		Windows::UI::Xaml::Controls::Border m_creditBack;
-		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged, m_regionsChanged;
+		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged, m_regionsChanged, m_originChanged;
 		event<Windows::Foundation::EventHandler<Spot>> m_spotTapped, m_spotHeld;
 		carto::Settings m_settings;
 		carto::Marks m_marks; // to show them again with a new engine
@@ -114,6 +121,7 @@ namespace winrt::Cartograph::Maps::implementation
 		std::shared_ptr<carto::Engine> m_engine;
 		std::shared_ptr<carto::Regions> m_regions;
 		bool m_keyAllowsOffline{}, m_fromCarto{};
+		uint32_t m_origin{};
 		event_token m_network{}, m_suspending{};
 	};
 }

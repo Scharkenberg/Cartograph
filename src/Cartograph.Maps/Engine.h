@@ -16,7 +16,10 @@
 
 namespace carto
 {
-	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Category highlight{}; };
+	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Category highlight{}; uint32_t layers = Layers::Usual; };
+
+	// Where tiles come from, as bits. The same values as MapOrigin.
+	namespace Origin { enum : uint32_t { OfflineCarto = 1, OfflineFree = 2, OnlineCarto = 4, OnlineFree = 8 }; }
 
 	struct Engine : std::enable_shared_from_this<Engine>
 	{
@@ -28,11 +31,13 @@ namespace carto
 		void Stop() { Post([this] { m_stop = true; }); }
 		void Resize(double width, double height, float scaleX, float scaleY);
 		std::function<void(bool carto)> sourceChanged; // called on the map's thread
+		std::function<void(uint32_t origin)> originChanged; // the same
 		std::function<void()> viewChanged;            // the same
 		std::function<void(Spot spot, bool held)> touched; // the same; a spot without name and kind is a bare place
 
 		// What the user marks. Positions never go into the log.
 		void SetHighlight(Category c) { Post([this, c] { m_settings.highlight = c; m_dirty = m_namesStale = true; }); }
+		void SetLayers(uint32_t layers) { Post([this, layers] { m_settings.layers = layers; m_dirty = m_namesStale = true; }); }
 		void SetPin(std::optional<Point> at);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
@@ -59,7 +64,7 @@ namespace carto
 		using Clock = std::chrono::steady_clock;
 		using Core = winrt::Windows::UI::Core::CoreIndependentInputSource;
 
-		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; uint64_t used{}; };
+		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; uint32_t origin{}; uint64_t used{}; };
 		struct Finger { Point at; };
 		// Zooms around a point that stays in its place on the screen, or travels to another center.
 		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; };
@@ -78,8 +83,8 @@ namespace carto
 
 		void AskForTiles(std::vector<TileId> const& wanted);
 		void Load(TileId id);
-		winrt::fire_and_forget LoadStored(TileId id, Source::Done done);
-		void Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile);
+		winrt::fire_and_forget LoadStored(TileId id, std::shared_ptr<uint32_t> origin, Source::Done done);
+		void Arrived(uint32_t generation, TileId id, Source::Result result, std::optional<GpuTile> tile, uint32_t origin);
 		void DropOldTiles();
 		void ClearTiles();
 		void PlaceNames(std::vector<NamedTile> tiles);
@@ -109,6 +114,11 @@ namespace carto
 		uint32_t m_generation{}, m_loading{};
 		uint64_t m_frame{};
 		size_t m_bytes{};
+		uint32_t m_origin{}; // of the tiles on the screen
+
+		// The house numbers of the regions around the screen. Only the thread that places names uses it, and there is one at a time.
+		struct Nearby { Point from, to; uint32_t changes{}; Numbers numbers; };
+		std::shared_ptr<Nearby> m_nearby = std::make_shared<Nearby>();
 
 		std::shared_ptr<Glyphs> m_glyphs;
 		std::shared_ptr<NameStore> m_store;

@@ -12,7 +12,7 @@ namespace carto
 	// Fill: a = color index. Line: a, b = offset across the line, c = along its round end, d = across; 128 is zero, 63 is one.
 	struct Vertex { int16_t x, y; uint8_t a, b, c, d; };
 
-	struct Batch { Line line; uint32_t firstIndex, indexCount, baseVertex; }; // Line::None: the tile's fills
+	struct Batch { Line line; uint32_t firstIndex, indexCount, baseVertex; }; // Line::None and Buildings: fills
 
 	struct TilePoint { float x, y; };
 
@@ -21,6 +21,8 @@ namespace carto
 	// A shop, a stop or the like. There are thousands in the middle of a city, so they stay small.
 	struct Poi { int16_t x, y; uint32_t text; Category category; uint8_t rank, nameSize, kindSize; };
 
+	struct HouseNumber { int16_t x, y; uint32_t text; uint8_t size; };
+
 	struct TileMesh
 	{
 		std::vector<Vertex> vertices;
@@ -28,9 +30,11 @@ namespace carto
 		std::vector<Batch> batches; // fills first, then by line
 		std::vector<Name> names;
 		std::vector<Poi> pois;
-		std::string poiText;
+		std::vector<HouseNumber> numbers;
+		std::string poiText; // of the places and the numbers
 
 		std::string_view NameOf(Poi const& p) const { return std::string_view(poiText).substr(p.text, p.nameSize); } // may be empty
+		std::string_view TextOf(HouseNumber const& n) const { return std::string_view(poiText).substr(n.text, n.size); }
 		std::string_view KindOf(Poi const& p) const { return std::string_view(poiText).substr(p.text + p.nameSize, p.kindSize); } // as in OpenStreetMap: "bus_stop"
 	};
 

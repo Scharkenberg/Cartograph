@@ -39,7 +39,7 @@ namespace carto
 
 	Theme const& GetTheme(bool dark) { return dark ? Dark : Light; }
 
-	size_t GetLinePasses(Theme const& t, double z, LinePasses& out)
+	size_t GetLinePasses(Theme const& t, double z, LinePasses& out, uint32_t layers)
 	{
 		size_t n = 0;
 		auto const add = [&](Line line, Color color, float width) { if (width > 0.05f) out[n++] = { line, color, width }; };
@@ -52,9 +52,9 @@ namespace carto
 
 		add(Line::WaterEdge, t.fills[size_t(Fill::Water)], 1);
 		add(Line::Waterway, t.waterway, Grow(z, 9, 0.6, 18, 10));
-		add(Line::BuildingEdge, t.buildingEdge, z >= 15 ? 0.8f : 0);
+		add(Line::BuildingEdge, t.buildingEdge, z >= 15 && (layers & Layers::Buildings) ? 0.8f : 0);
 		add(Line::Tunnel, t.tunnel, Grow(z, 12, 0.6, 18, 13));
-		add(Line::Path, t.path, Grow(z, 14.5, 0.6, 18, 2.5));
+		if (layers & Layers::Paths) add(Line::Path, t.path, Grow(z, 14.5, 0.6, 18, 2.5));
 		for (bool const casing : { true, false })
 		{
 			road(Line::Service, t.service, service, casing);
@@ -82,7 +82,8 @@ namespace carto
 			{ 12, 3, 20, false, true },  // Water
 			{ 12, 12, 20, false, false },// MajorRoad
 			{ 11.5f, 14.5, 20, false, false },// Road
-			{ 11.5f, 15.5, 20, false, false } // Poi
+			{ 11.5f, 15.5, 20, false, false },// Poi
+			{ 10, 17, 20, false, false }  // Number
 		} };
 		return styles[size_t(kind)];
 	}
@@ -105,7 +106,7 @@ namespace carto
 			else if (Any(p.kind, { "park", "garden", "forest", "wood", "grass", "meadow", "wetland", "golf_course", "nature_reserve", "national_park", "protected_area", "recreation_ground", "dog_park", "playground", "village_green" })) a.cls = "park";
 			else a.cls = p.kind;
 		}
-		else if (layer == "buildings") layer = p.kind == "building" ? "building" : ""; // its parts lie within it
+		else if (layer == "buildings") layer = p.kind == "building" ? "building" : p.kind == "address" ? "housenumber" : ""; // the parts of a building lie within it
 		else if (layer == "boundaries")
 		{
 			layer = "boundary";
@@ -196,7 +197,13 @@ namespace carto
 		if (Any(a.cls, { "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream", "bakery" }) || Any(a.subclass, { "food_court", "biergarten", "bakery" })) return Category::Food;
 		if (a.cls == "fuel" || Any("charging_station", { a.cls, a.subclass })) return Category::Fuel;
 		if (Any(a.cls, { "bus", "railway" }) || a.subclass == "ferry_terminal") return Category::Stops;
-		return Any("toilets", { a.cls, a.subclass }) ? Category::Toilets : Category::Other;
+		if (Any("toilets", { a.cls, a.subclass })) return Category::Toilets;
+		// OpenMapTiles has classes of shops; the Protomaps schema has OpenStreetMap's own words.
+		if (Any(a.cls, { "shop", "grocery", "clothing_store", "alcohol_shop", "laundry", "music", "car", "supermarket", "convenience", "clothes", "fashion", "shoes", "books", "butcher", "florist", "hairdresser",
+			"beauty", "optician", "mobile_phone", "jewelry", "greengrocer", "newsagent", "stationery", "tobacco", "perfumery", "gift", "computer", "hifi", "garden_centre", "car_parts", "car_repair",
+			"motorcycle", "travel_agency", "bookmaker", "lottery", "chemist", "department_store", "mall", "furniture", "electronics", "hardware", "doityourself", "kiosk", "sports", "toys", "bicycle" })) return Category::Shops;
+		if (Any(a.cls, { "attraction", "castle", "art_gallery", "museum", "monument", "memorial", "artwork", "viewpoint", "gallery", "zoo", "theme_park", "aquarium", "place_of_worship", "theatre", "ruins", "fort", "landmark", "archaeological_site" })) return Category::Sights;
+		return Category::Other;
 	}
 
 	Category CategoryOf(std::string_view kind)
@@ -209,7 +216,7 @@ namespace carto
 
 	std::string_view KindName(Text kind)
 	{
-		static constexpr std::array<std::string_view, size_t(Text::Count)> names{ "", "country", "state", "city", "town", "village", "suburb", "neighborhood", "water", "road", "road", "place" };
+		static constexpr std::array<std::string_view, size_t(Text::Count)> names{ "", "country", "state", "city", "town", "village", "suburb", "neighborhood", "water", "road", "road", "place", "house" };
 		return names[size_t(kind)];
 	}
 }

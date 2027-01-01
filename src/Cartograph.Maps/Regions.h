@@ -43,6 +43,8 @@ namespace carto
 
 		// Among the towns, addresses and places of all regions.
 		std::vector<Found> Find(std::string const& query, Point center, size_t most);
+		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to); // of houses
+		uint32_t GuideChanges() const { return m_guideChanges; } // another number once there is something new to read
 		std::optional<Details> Lookup(Point at, std::string const& name);
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.
 		std::optional<Route> Way(std::vector<Point> const& through, Travel by);
@@ -52,7 +54,7 @@ namespace carto
 
 		bool Has(TileId t) const { return Depth(t) > 0; }
 		int Depth(TileId t) const; // the highest zoom of the region that holds this tile, or 0
-		std::optional<std::vector<uint8_t>> Read(TileId t) const; // unzipped; nothing when it is not here or damaged
+		std::optional<std::vector<uint8_t>> Read(TileId t, bool& fromCarto) const; // unzipped; nothing when it is not here or damaged
 
 	private:
 		struct Region
@@ -89,7 +91,7 @@ namespace carto
 		winrt::hstring m_key;
 		bool m_keyAllows{};
 		std::vector<std::shared_ptr<Roads>> OpenRoads();
-		std::atomic<uint32_t> m_ways{}, m_alongs{};
+		std::atomic<uint32_t> m_ways{}, m_alongs{}, m_guideChanges{};
 		std::map<uint32_t, std::shared_ptr<Region>> m_regions;
 
 		// The download that runs now. Answers to an earlier one are not for it.

@@ -106,6 +106,18 @@ namespace winrt::Cartograph::Maps::implementation
 				self->Credit();
 			});
 		};
+		m_engine->originChanged = [weak = get_weak(), dispatcher = Dispatcher()](uint32_t origin) {
+			try
+			{
+				dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, origin] {
+					auto const self = weak.get();
+					if (!self || self->m_origin == origin) return;
+					self->m_origin = origin;
+					self->m_originChanged(*self, nullptr);
+				});
+			}
+			catch (hresult_error const&) {} // the window is closing
+		};
 		// At most one is on its way, so that a slow thread never falls behind. It reads the view only when it arrives.
 		m_engine->viewChanged = [weak = get_weak(), dispatcher = Dispatcher(), waiting = std::make_shared<std::atomic<bool>>()] {
 			if (waiting->exchange(true)) return;
@@ -238,6 +250,12 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		m_settings.highlight = static_cast<carto::Category>(value);
 		if (m_engine) m_engine->SetHighlight(m_settings.highlight);
+	}
+
+	void MapView::Layers(MapLayers value)
+	{
+		m_settings.layers = static_cast<uint32_t>(value);
+		if (m_engine) m_engine->SetLayers(m_settings.layers);
 	}
 
 	void MapView::SetPin(std::optional<carto::Point> at)

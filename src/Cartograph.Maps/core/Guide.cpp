@@ -321,4 +321,19 @@ namespace carto
 		}
 		return best;
 	}
+
+	std::vector<std::pair<std::string, Point>> Guide::Numbers(Point from, Point to) const
+	{
+		// A block's box holds where its roads are, not their numbers.
+		double const margin = 1500 / 40'075'017. / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * from.y))) * Steps;
+		std::vector<std::pair<std::string, Point>> found;
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			auto const& b = m_items[i];
+			if (to.x * Steps + margin < b.x || to.y * Steps + margin < b.y || from.x * Steps - margin > double(b.x) + b.width || from.y * Steps - margin > double(b.y) + b.height) continue;
+			for (auto& item : Items(i)) for (auto& n : item.numbers)
+				if (n.second.x >= from.x && n.second.x <= to.x && n.second.y >= from.y && n.second.y <= to.y) found.push_back(std::move(n));
+		}
+		return found;
+	}
 }

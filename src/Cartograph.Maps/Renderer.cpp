@@ -118,7 +118,7 @@ namespace carto
 			tile.indices = MakeBuffer(mesh.indices.data(), i, D3D11_BIND_INDEX_BUFFER);
 			tile.bytes = v + i;
 		}
-		tile.bytes += mesh.pois.size() * sizeof(Poi) + mesh.poiText.size();
+		tile.bytes += mesh.pois.size() * sizeof(Poi) + mesh.numbers.size() * sizeof(HouseNumber) + mesh.poiText.size();
 		mesh.vertices = {};
 		mesh.indices = {};
 		tile.mesh = std::make_shared<TileMesh const>(std::move(mesh));
@@ -162,7 +162,7 @@ namespace carto
 		m_context->UpdateSubresource(m_constantBuffer.get(), 0, nullptr, &m_constants, 0, 0);
 	}
 
-	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks)
+	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers)
 	{
 		auto* const c = m_context.get();
 		if (!m_target)
@@ -214,12 +214,13 @@ namespace carto
 		c->PSSetShader(m_fillPS.get(), nullptr, 0);
 		std::copy(theme.fills.begin(), theme.fills.end(), m_constants.palette);
 		pass(Line::None, 0);
+		if (layers & Layers::Buildings) pass(Line::Buildings, 0);
 
 		c->OMSetBlendState(m_blend.get(), nullptr, ~0u);
 		c->VSSetShader(m_lineVS.get(), nullptr, 0);
 		c->PSSetShader(m_linePS.get(), nullptr, 0);
 		LinePasses passes;
-		for (size_t i = 0, n = GetLinePasses(theme, camera.zoom, passes); i < n; ++i)
+		for (size_t i = 0, n = GetLinePasses(theme, camera.zoom, passes, layers); i < n; ++i)
 		{
 			// A line thinner than a pixel is drawn one pixel wide and fainter.
 			float const least = float(1 / camera.dpi), width = passes[i].width;

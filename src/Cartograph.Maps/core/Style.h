@@ -7,12 +7,24 @@
 
 namespace carto
 {
-	// In drawing order.
+	// In drawing order. Buildings: the fills of houses, apart from the others so that they can be hidden.
 	enum class Fill : uint8_t { None, Built, Green, Water, Runway, Building, Count };
-	enum class Line : uint8_t { None, WaterEdge, Waterway, BuildingEdge, Boundary, Tunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
-	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Count };
-	// What the map can highlight.
-	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets };
+	enum class Line : uint8_t { None, Buildings, WaterEdge, Waterway, BuildingEdge, Boundary, Tunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
+	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Number, Count };
+	// Kinds of places. The map can highlight those up to Toilets, each in its own color.
+	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets, Shops, Sights };
+	constexpr bool CanHighlight(Category c) { return c > Category::Other && c <= Category::Toilets; }
+
+	// What the map shows, as bits. The same values as MapLayers.
+	namespace Layers
+	{
+		enum : uint32_t { Food = 1, Shops = 2, Stops = 4, Sights = 8, OtherPlaces = 16, HouseNumbers = 32, Buildings = 64, Paths = 128, All = 255 };
+		constexpr uint32_t Usual = Stops | Sights | HouseNumbers | Buildings | Paths;
+	}
+	constexpr uint32_t LayerOf(Category c)
+	{
+		return c == Category::Food ? Layers::Food : c == Category::Shops ? Layers::Shops : c == Category::Stops ? Layers::Stops : c == Category::Sights ? Layers::Sights : Layers::OtherPlaces;
+	}
 
 	struct Color { float r{}, g{}, b{}, a{ 1 }; };
 
@@ -31,9 +43,9 @@ namespace carto
 
 	Theme const& GetTheme(bool dark);
 
-	// The line passes in drawing order, at this zoom; those too thin to see are left out. Returns how many.
+	// The line passes in drawing order, at this zoom; those too thin to see or hidden are left out. Returns how many.
 	using LinePasses = std::array<LinePass, 20>;
-	size_t GetLinePasses(Theme const& theme, double zoom, LinePasses& out);
+	size_t GetLinePasses(Theme const& theme, double zoom, LinePasses& out, uint32_t layers = Layers::All);
 
 	TextStyle const& GetTextStyle(Text kind);
 

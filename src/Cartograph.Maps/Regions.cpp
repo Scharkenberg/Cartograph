@@ -263,6 +263,7 @@ namespace carto
 			r.guide = nullptr;
 			if (!MoveFileExW(fresh.c_str(), GuidePath(to).c_str(), MOVEFILE_REPLACE_EXISTING)) throw_last_error();
 			r.hasGuide = true;
+			++m_guideChanges;
 			Log(L"region %u: places are here, %u KB", to, data.Length() >> 10);
 		};
 		bool carto;
@@ -360,6 +361,25 @@ namespace carto
 		return roads;
 	}
 
+	std::vector<std::pair<std::string, Point>> Regions::Numbers(Point from, Point to)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		if (guides.empty()) return {};
+		auto const start = std::chrono::steady_clock::now();
+		std::vector<std::pair<std::string, Point>> all;
+		for (auto const& g : guides)
+		{
+			try { for (auto& n : g->Numbers(from, to)) all.push_back(std::move(n)); }
+			catch (std::exception const& e) { Log(L"house numbers: %hs", e.what()); }
+		}
+		Log(L"house numbers: %zu read, %lld ms", all.size(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return all;
+	}
+
 	std::vector<Detour> Regions::Along(Route const& route, Category category, std::string const& query, double most)
 	{
 		uint32_t const now = ++m_alongs;
@@ -453,7 +473,7 @@ namespace carto
 		return depth;
 	}
 
-	std::optional<std::vector<uint8_t>> Regions::Read(TileId t) const
+	std::optional<std::vector<uint8_t>> Regions::Read(TileId t, bool& fromCarto) const
 	{
 		std::shared_ptr<Region> from;
 		Stored stored;
@@ -463,6 +483,7 @@ namespace carto
 				if (auto const i = r->plan.Find(t); i && r->tiles[*i].IsHere() && (!from || r->head.maxZoom > from->head.maxZoom)) { from = r; stored = r->tiles[*i]; }
 		}
 		if (!from) return {};
+		fromCarto = from->head.fromCarto != 0;
 		std::vector<uint8_t> data(stored.Size());
 		try
 		{
