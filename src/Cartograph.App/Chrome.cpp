@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <cwctype>
 #include <winrt/Windows.ApplicationModel.Core.h>
+#include <winrt/Windows.ApplicationModel.DataTransfer.h>
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.System.h>
@@ -21,6 +23,7 @@ using namespace Windows::UI::Xaml::Controls;
 using namespace Windows::UI::Xaml::Input;
 using namespace Windows::UI::Xaml::Media;
 using Windows::UI::Color;
+using Cartograph::Maps::Spot;
 using Windows::UI::ViewManagement::ApplicationView;
 
 namespace
@@ -60,6 +63,40 @@ namespace
 		wchar_t text[80];
 		swprintf_s(text, L"%.4f\u00B0 %lc, %.4f\u00B0 %lc", std::abs(latitude), latitude < 0 ? L'S' : L'N', std::abs(longitude), longitude < 0 ? L'W' : L'E');
 		return text;
+	}
+
+	double Meters(double lat0, double lon0, double lat1, double lon1)
+	{
+		constexpr double k = 3.14159265358979 / 180;
+		double const s = std::sin((lat1 - lat0) * k / 2), t = std::sin((lon1 - lon0) * k / 2);
+		return 2 * 6371008.8 * std::asin(std::min(1.0, std::sqrt(s * s + std::cos(lat0 * k) * std::cos(lat1 * k) * t * t)));
+	}
+
+	std::wstring Length(double meters)
+	{
+		wchar_t text[40];
+		if (meters < 1000) swprintf_s(text, L"%.0f m", meters);
+		else swprintf_s(text, meters < 99950 ? L"%.1f km" : L"%.0f km", meters / 1000);
+		return text;
+	}
+
+	// "bus_stop" is "Bus stop" to people.
+	std::wstring Kind(std::wstring kind)
+	{
+		if (kind == L"station") return L"Railway station";
+		std::replace(kind.begin(), kind.end(), L'_', L' ');
+		if (!kind.empty()) kind[0] = static_cast<wchar_t>(std::towupper(kind[0]));
+		return kind;
+	}
+
+	std::wstring NameOf(Spot const& s) { return !s.Name.empty() ? std::wstring(s.Name) : s.Kind.empty() ? Coordinates(s.Latitude, s.Longitude) : Kind(std::wstring(s.Kind)); }
+
+	// How close a place wants to be seen.
+	double ZoomFor(std::wstring_view kind)
+	{
+		for (auto const& [name, zoom] : { std::pair{ L"country", 5.0 }, { L"state", 7.0 }, { L"city", 12.0 }, { L"town", 13.0 }, { L"village", 14.0 }, { L"suburb", 14.0 }, { L"neighborhood", 15.0 }, { L"water", 14.0 }, { L"road", 16.0 } })
+			if (kind == name) return zoom;
+		return 17;
 	}
 
 	std::wstring ToText(View const& v)
@@ -145,6 +182,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_writing.Tick([this](auto&&, auto&&) { m_writing.Stop(); Write(); });
 	m_map.ViewChanged([this](auto&&, auto&&) {
 		TurnCompass();
+		ShowLocating();
 		if (!m_writing.IsEnabled()) m_writing.Start();
 	});
 	m_ticking.Interval(std::chrono::seconds(1));
@@ -154,11 +192,86 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		auto name = m_map.Place();
 		for (auto const& p : m_places) if (p.name == name) { name = L""; break; } // a second view of the same place goes by its position
 		auto const v = Now();
-		m_places.insert(m_places.begin(), { name.empty() ? Coordinates(v.latitude, v.longitude) : std::wstring(name), v });
-		SavePlaces();
-		ListPlaces();
-		crashlog::Write(L"app: a place saved");
+		AddPlace(name.empty() ? Coordinates(v.latitude, v.longitude) : std::wstring(name), v);
 	});
+
+	using Cartograph::Maps::Highlight;
+	for (auto const& [name, kind] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
+		Find<Primitives::ToggleButton>(name).Click([this, kind = kind](auto&&, auto&&) { this->Highlight(m_map.Highlighted() == kind ? Highlight::None : kind); });
+
+	// The search runs a moment after the last letter.
+	Find<Button>(L"SearchOpen").Click([this](auto&&, auto&&) { Search(L""); });
+	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); Open(false); });
+	m_typing.Interval(std::chrono::milliseconds(150));
+	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
+	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Search) m_typing.Start(); });
+	Find<TextBox>(L"Query").KeyDown([this](auto&&, KeyRoutedEventArgs const& e) {
+		if (e.Key() != Windows::System::VirtualKey::Enter || m_results.empty()) return;
+		e.Handled(true);
+		auto const first = m_results.front();
+		Select(first, true);
+	});
+	auto const keyboard = Windows::UI::ViewManagement::InputPane::GetForCurrentView();
+	keyboard.Showing([this](auto&&, Windows::UI::ViewManagement::InputPaneVisibilityEventArgs const& e) {
+		e.EnsuredFocusedElementInView(true); // the sheet moves up by itself
+		m_keyboard = e.OccludedRect().Height;
+		Arrange();
+	});
+	keyboard.Hiding([this](auto&&, Windows::UI::ViewManagement::InputPaneVisibilityEventArgs const& e) {
+		e.EnsuredFocusedElementInView(true);
+		m_keyboard = 0;
+		Arrange();
+	});
+
+	m_map.SpotTapped([this](auto&&, Spot const& s) {
+		if (m_bar == Bar::Measure) Measure(s.Latitude, s.Longitude);
+		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
+		else if (m_spot) Deselect();
+		else if (!m_wide) Open(false);
+	});
+	m_map.SpotHeld([this](auto&&, Spot s) {
+		if (m_bar == Bar::Measure) { Measure(s.Latitude, s.Longitude); return; }
+		crashlog::Write(L"app: a pin dropped");
+		Select(s, false);
+	});
+	Find<Button>(L"SpotSave").Click([this](auto&&, auto&&) {
+		if (!m_spot) return;
+		auto const v = Now();
+		AddPlace(NameOf(*m_spot), { m_spot->Latitude, m_spot->Longitude, std::max(v.zoom, ZoomFor(m_spot->Kind)), v.bearing, v.pitch });
+		Find<Button>(L"SpotSave").Content(box_value(L"Saved"));
+	});
+	Find<Button>(L"SpotShare").Click([this](auto&&, auto&&) { Share(); });
+	Find<Button>(L"SpotMeasure").Click([this](auto&&, auto&&) {
+		if (!m_spot) return;
+		m_line.clear();
+		ShowBar(Bar::Measure);
+		Measure(m_spot->Latitude, m_spot->Longitude);
+	});
+	Find<Button>(L"SpotClose").Click([this](auto&&, auto&&) { Deselect(); });
+	Find<Button>(L"MeasureUndo").Click([this](auto&&, auto&&) {
+		if (m_line.size() > 2) m_line.resize(m_line.size() - 2);
+		ShowMeasured();
+	});
+	Find<Button>(L"MeasureDone").Click([this](auto&&, auto&&) { Deselect(); });
+	Windows::ApplicationModel::DataTransfer::DataTransferManager::GetForCurrentView().DataRequested([this](auto&&, Windows::ApplicationModel::DataTransfer::DataRequestedEventArgs const& e) {
+		if (!m_spot) return;
+		wchar_t links[200];
+		swprintf_s(links, L"https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=17/%.5f/%.5f\ngeo:%.5f,%.5f", m_spot->Latitude, m_spot->Longitude, m_spot->Latitude, m_spot->Longitude, m_spot->Latitude, m_spot->Longitude);
+		auto const data = e.Request().Data();
+		data.Properties().Title(NameOf(*m_spot));
+		data.SetText(NameOf(*m_spot) + L"\n" + links);
+	});
+
+	Find<Button>(L"Locate").Click([this](auto&&, auto&&) { LocateClick(); });
+	m_location.moved = [this](double latitude, double longitude, double accuracy) {
+		m_here = { latitude, longitude };
+		m_map.ShowLocation(latitude, longitude, accuracy);
+		Write();
+	};
+	m_location.turned = [this](double degrees) { m_map.Heading(degrees); };
+	m_location.refused = [this] { m_map.IsFollowing(false); ShowLocating(); TellRefused(); };
+	// A dark screen needs no satellites.
+	Window::Current().VisibilityChanged([this](auto&&, Windows::UI::Core::VisibilityChangedEventArgs const& e) { m_location.Pause(!e.Visible()); });
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<RadioButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
 	m_system.ColorValuesChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
@@ -199,7 +312,7 @@ void Chrome::Arrange()
 	auto const all = Window::Current().Bounds(), visible = ApplicationView::GetForCurrentView().VisibleBounds();
 	auto const bar = Windows::ApplicationModel::Core::CoreApplication::GetCurrentView().TitleBar();
 	double const left = std::max(0.f, visible.X - all.X), right = std::max(0.f, all.X + all.Width - visible.X - visible.Width);
-	double const top = std::max<double>(std::max(0.f, visible.Y - all.Y), bar.Height()), bottom = std::max(0.f, all.Y + all.Height - visible.Y - visible.Height);
+	double const top = std::max<double>(std::max(0.f, visible.Y - all.Y), bar.Height()), bottom = std::max<double>(std::max(0.f, all.Y + all.Height - visible.Y - visible.Height), m_keyboard);
 
 	m_wide = width >= 600 || width > height;
 	auto const sheet = m_sheet.as<Border>();
@@ -258,6 +371,7 @@ void Chrome::Settle(bool open, double from)
 {
 	crashlog::Write(open ? L"app: the sheet opens" : L"app: the sheet closes");
 	m_open = open;
+	if (!open && m_bar == Bar::Search) EndSearch();
 	if (m_sliding) { m_sliding.Stop(); m_sliding = nullptr; }
 	if (m_wide || !m_system.AnimationsEnabled()) { Rest(); return; }
 
@@ -305,9 +419,25 @@ void Chrome::TurnCompass()
 void Chrome::Write()
 {
 	auto const v = Now();
+	std::wstring title, subtitle;
+	if (m_bar == Bar::Measure)
+	{
+		double meters = 0;
+		for (size_t i = 2; i + 1 < m_line.size(); i += 2) meters += Meters(m_line[i - 2], m_line[i - 1], m_line[i], m_line[i + 1]);
+		title = Length(meters);
+		subtitle = L"Tap the map to add a point";
+	}
+	else if (m_spot)
+	{
+		title = NameOf(*m_spot);
+		subtitle = m_spot->Kind.empty() ? L"Dropped pin" : m_spot->Name.empty() ? L"" : Kind(std::wstring(m_spot->Kind));
+		auto const add = [&](std::wstring const& text) { subtitle += (subtitle.empty() ? L"" : L"  \u00B7  ") + text; };
+		if (m_here) add(Length(Meters(m_here->first, m_here->second, m_spot->Latitude, m_spot->Longitude)) + L" away");
+		if (!m_spot->Kind.empty()) add(Coordinates(m_spot->Latitude, m_spot->Longitude));
+	}
 	std::wstring const place(m_map.Place()), region(m_map.Region()), at = Coordinates(v.latitude, v.longitude);
-	SetText(Find<TextBlock>(L"Title"), place.empty() ? at : place);
-	SetText(Find<TextBlock>(L"Subtitle"), place.empty() ? L"Middle of the map" : region.empty() ? at : region + L"  \u00B7  " + at);
+	SetText(Find<TextBlock>(L"Title"), !title.empty() ? title : place.empty() ? at : place);
+	SetText(Find<TextBlock>(L"Subtitle"), !title.empty() ? subtitle : place.empty() ? L"Middle of the map" : region.empty() ? at : region + L"  \u00B7  " + at);
 
 	// The longest round distance that fits into 76 DIPs.
 	double const meters = 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom)), most = meters * 76;
@@ -345,18 +475,249 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	using Windows::System::VirtualKey;
 	// Not while a dialog or the log is in front.
 	if (Window::Current().Content() != m_root || VisualTreeHelper::GetOpenPopups(Window::Current()).Size()) return;
+	bool const typing = Find<TextBox>(L"Query").FocusState() != FocusState::Unfocused;
+	if (typing && e.VirtualKey() != VirtualKey::Escape) return;
 	switch (e.VirtualKey())
 	{
 	case VirtualKey::Add: case static_cast<VirtualKey>(0xBB): ZoomBy(1); break;
 	case VirtualKey::Subtract: case static_cast<VirtualKey>(0xBD): ZoomBy(-1); break;
 	case VirtualKey::N: NorthUp(); break;
-	case VirtualKey::Escape: Open(false); break;
+	case VirtualKey::Escape: Back(); break;
 	default: return;
 	}
 	e.Handled(true);
 }
 
+bool Chrome::Back()
+{
+	if (m_open) Open(false); // ends a search as well
+	else if (m_bar == Bar::Search) EndSearch();
+	else if (m_bar == Bar::Measure || m_spot) Deselect();
+	else if (m_map.Highlighted() != Cartograph::Maps::Highlight::None) Highlight(Cartograph::Maps::Highlight::None);
+	else return false;
+	return true;
+}
+
+// ---- finding places ----
+
+void Chrome::ShowBar(Bar bar)
+{
+	m_bar = bar;
+	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
+	show(L"ChipsBar", bar == Bar::Chips);
+	show(L"SearchBar", bar == Bar::Search);
+	show(L"SpotBar", bar == Bar::Spot);
+	show(L"MeasureBar", bar == Bar::Measure);
+	show(L"Results", bar == Bar::Search);
+	show(L"Home", bar != Bar::Search);
+}
+
+void Chrome::Highlight(Cartograph::Maps::Highlight kind)
+{
+	using Cartograph::Maps::Highlight;
+	m_map.Highlighted(kind);
+	for (auto const& [name, own] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
+		Find<Primitives::ToggleButton>(name).IsChecked(own == kind);
+	// Places are only in the tiles from zoom 14 on.
+	if (auto v = Now(); kind != Highlight::None && v.zoom < 14.1) { v.zoom = 14.1; Go(v); }
+}
+
+void Chrome::Search(std::wstring const& text)
+{
+	m_results.clear();
+	ShowBar(Bar::Search);
+	auto const box = Find<TextBox>(L"Query");
+	box.Text(text);
+	FindNames(text);
+	Open(true);
+	box.Focus(FocusState::Programmatic);
+}
+
+void Chrome::EndSearch()
+{
+	if (m_bar != Bar::Search) return;
+	m_typing.Stop();
+	ShowBar(m_spot ? Bar::Spot : Bar::Chips);
+	Find<StackPanel>(L"Results").Children().Clear();
+	Find<Button>(L"Toggle").Focus(FocusState::Programmatic); // sends the keyboard away
+}
+
+fire_and_forget Chrome::FindNames(std::wstring text)
+{
+	std::vector<Spot> found;
+	// Coordinates are a place too.
+	if (double latitude, longitude; swscanf_s(text.c_str(), L"%lf%*[, ]%lf", &latitude, &longitude) == 2 && std::abs(latitude) <= 85 && std::abs(longitude) <= 180)
+		found.push_back({ L"", L"", latitude, longitude });
+	else if (text.find_first_not_of(L' ') != text.npos)
+	{
+		try { for (auto const& s : co_await m_map.SearchAsync(text)) found.push_back(s); }
+		catch (hresult_error const&) {} // already in the log
+	}
+	if (m_bar != Bar::Search || Find<TextBox>(L"Query").Text() != text) co_return; // there is a newer one
+	m_results = std::move(found);
+
+	auto const list = Find<StackPanel>(L"Results");
+	list.Children().Clear();
+	if (m_results.empty())
+	{
+		TextBlock none;
+		none.Text(text.empty() ? L"Finds places on every map you have opened in the last 30 days, also offline." : L"Not on the maps you have opened so far. Move the map there once, then it can be found.");
+		none.TextWrapping(TextWrapping::Wrap);
+		none.FontSize(14);
+		none.Opacity(0.7);
+		none.Margin({ 0, 0, 0, 10 });
+		list.Children().Append(none);
+	}
+	auto const v = Now();
+	for (auto const& s : m_results)
+	{
+		TextBlock name, about;
+		name.Text(NameOf(s));
+		name.FontSize(15);
+		name.TextTrimming(TextTrimming::CharacterEllipsis);
+		double const away = m_here ? Meters(m_here->first, m_here->second, s.Latitude, s.Longitude) : Meters(v.latitude, v.longitude, s.Latitude, s.Longitude);
+		about.Text((s.Kind.empty() ? L"Coordinates" : Kind(std::wstring(s.Kind))) + L"  \u00B7  " + Length(away) + (m_here ? L" away" : L" from here on the map"));
+		about.FontSize(12.5);
+		about.Opacity(0.7);
+		about.TextTrimming(TextTrimming::CharacterEllipsis);
+		StackPanel both;
+		both.Children().Append(name);
+		both.Children().Append(about);
+		Button row;
+		row.Style(m_root.Resources().Lookup(box_value(L"Flat")).as<Windows::UI::Xaml::Style>());
+		row.Height(52);
+		row.Margin({ -10, 0, -10, 0 });
+		row.Padding({ 10, 0, 10, 0 });
+		row.Content(both);
+		row.Click([this, s](auto&&, auto&&) { Select(s, true); });
+		list.Children().Append(row);
+	}
+}
+
+void Chrome::Select(Spot const& spot, bool go)
+{
+	m_spot = spot;
+	EndSearch();
+	ShowBar(Bar::Spot);
+	Find<Button>(L"SpotSave").Content(box_value(L"Save"));
+	m_map.ShowPin(spot.Latitude, spot.Longitude);
+	if (go)
+	{
+		m_map.IsFollowing(false);
+		auto const v = Now();
+		Go({ spot.Latitude, spot.Longitude, ZoomFor(spot.Kind), v.bearing, v.pitch });
+	}
+	Write();
+	if (!m_wide) Open(false);
+}
+
+void Chrome::Deselect()
+{
+	m_spot.reset();
+	m_line.clear();
+	m_map.HidePin();
+	m_map.ShowLine({});
+	ShowBar(Bar::Chips);
+	Write();
+}
+
+void Chrome::Measure(double latitude, double longitude)
+{
+	if (m_line.size() >= 200) return;
+	m_line.push_back(latitude);
+	m_line.push_back(longitude);
+	crashlog::Write(L"app: measuring, points: " + std::to_wstring(m_line.size() / 2));
+	ShowMeasured();
+}
+
+void Chrome::ShowMeasured()
+{
+	m_map.HidePin(); // it would cover the first point
+	m_map.ShowLine(m_line);
+	Write();
+}
+
+void Chrome::Share() { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); }
+
+void Chrome::OpenGeo(std::wstring const& link)
+{
+	double latitude = 0, longitude = 0, zoom = 0;
+	if (swscanf_s(link.c_str(), L"geo:%lf,%lf", &latitude, &longitude) != 2 || !(std::abs(latitude) <= 90 && std::abs(longitude) <= 180)) return;
+	if (auto const z = link.find(L"z="); z != link.npos) swscanf_s(link.c_str() + z, L"z=%lf", &zoom);
+	std::wstring label;
+	if (auto const q = link.find(L"q="); q != link.npos)
+	{
+		std::wstring query = link.substr(q + 2, link.find(L'&', q) - q - 2);
+		std::replace(query.begin(), query.end(), L'+', L' ');
+		try { query = Windows::Foundation::Uri::UnescapeComponent(query); }
+		catch (hresult_error const&) {}
+		// Either "51.05,13.74(Name)" or something to search for.
+		double a, b;
+		if (swscanf_s(query.c_str(), L"%lf,%lf", &a, &b) == 2 && std::abs(a) <= 90 && std::abs(b) <= 180)
+		{
+			latitude = a;
+			longitude = b;
+			if (auto const open = query.find(L'('); open != query.npos) label = query.substr(open + 1, query.rfind(L')') - open - 1);
+		}
+		else if (latitude == 0 && longitude == 0) { Search(query); return; }
+		else label = query;
+	}
+	Select({ hstring(label), L"", latitude, longitude }, true);
+	if (zoom >= 1) Go({ latitude, longitude, std::min(zoom, 20.0), 0, 0 });
+}
+
+// ---- my location ----
+
+// Off, following, off again; a map that was dragged away first comes back.
+void Chrome::LocateClick()
+{
+	if (m_location.IsOn() && m_map.IsFollowing())
+	{
+		m_location.Stop();
+		m_here.reset();
+		m_map.IsFollowing(false);
+		m_map.HideLocation();
+		m_map.Heading(std::nan(""));
+		Write();
+	}
+	else
+	{
+		m_map.IsFollowing(true);
+		if (!m_location.IsOn()) m_location.Start();
+	}
+	ShowLocating();
+}
+
+void Chrome::ShowLocating() { Find(L"LocateFill").Opacity(!m_location.IsOn() ? 0 : m_map.IsFollowing() ? 1 : 0.35); }
+
+fire_and_forget Chrome::TellRefused()
+{
+	TextBlock about;
+	about.Text(L"Windows does not let Cartograph see where you are. Allow it in the settings, under Privacy and Location.");
+	about.TextWrapping(TextWrapping::Wrap);
+	ContentDialog dialog;
+	dialog.RequestedTheme(m_root.RequestedTheme());
+	dialog.Title(box_value(L"No location"));
+	dialog.Content(about);
+	dialog.PrimaryButtonText(L"Settings");
+	dialog.SecondaryButtonText(L"Not now");
+	try
+	{
+		if (co_await dialog.ShowAsync() == ContentDialogResult::Primary) co_await Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(L"ms-settings:privacy-location"));
+	}
+	catch (hresult_error const&) {} // another dialog is open
+}
+
 // ---- places ----
+
+void Chrome::AddPlace(std::wstring name, View const& view)
+{
+	std::replace(name.begin(), name.end(), L'\n', L' ');
+	m_places.insert(m_places.begin(), { std::move(name), view });
+	SavePlaces();
+	ListPlaces();
+	crashlog::Write(L"app: a place saved");
+}
 
 void Chrome::LoadPlaces()
 {
@@ -400,6 +761,7 @@ void Chrome::ListPlaces()
 		b.Style(m_root.Resources().Lookup(box_value(L"PlaceButton")).as<Windows::UI::Xaml::Style>());
 		b.Content(box_value(m_places[i].name));
 		b.Click([this, view = m_places[i].view](auto&&, auto&&) {
+			m_map.IsFollowing(false);
 			Go(view);
 			if (!m_wide) Open(false);
 		});

@@ -1,0 +1,88 @@
+#include "Location.h"
+#include "CrashLog.h"
+#include <algorithm>
+#include <cmath>
+#include <winrt/Windows.Graphics.Display.h>
+
+using namespace winrt;
+using namespace Windows::Devices::Geolocation;
+using namespace Windows::Devices::Sensors;
+using namespace Windows::Graphics::Display;
+using Windows::UI::Core::CoreDispatcherPriority;
+
+namespace
+{
+	// A compass counts from the top of the device, not of the picture on it.
+	double ScreenTurn()
+	{
+		auto const display = DisplayInformation::GetForCurrentView();
+		auto const quarter = [](DisplayOrientations o) { return o == DisplayOrientations::Portrait ? 1 : o == DisplayOrientations::LandscapeFlipped ? 2 : o == DisplayOrientations::PortraitFlipped ? 3 : 0; };
+		return (quarter(display.NativeOrientation()) - quarter(display.CurrentOrientation()) + 4) % 4 * 90;
+	}
+}
+
+fire_and_forget Location::Run()
+{
+	if (m_locator || m_asking || m_paused) co_return;
+	m_asking = true;
+	auto access = GeolocationAccessStatus::Unspecified;
+	try { access = co_await Geolocator::RequestAccessAsync(); }
+	catch (hresult_error const&) {} // already in the log
+	m_asking = false;
+	if (!m_on || m_paused) co_return;
+	crashlog::Write(access == GeolocationAccessStatus::Allowed ? L"location: allowed" : L"location: not allowed");
+	if (access != GeolocationAccessStatus::Allowed) { Refuse(); co_return; }
+	try
+	{
+		m_locator = Geolocator();
+		m_locator.DesiredAccuracy(PositionAccuracy::High);
+		m_locator.MovementThreshold(4); // no news from a phone that lies still, so the map rests
+		m_moved = m_locator.PositionChanged([this](auto&&, PositionChangedEventArgs const& e) {
+			auto const c = e.Position().Coordinate();
+			auto const p = c.Point().Position();
+			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy()] { if (m_locator) moved(p.Latitude, p.Longitude, accuracy); });
+		});
+		m_status = m_locator.StatusChanged([this](auto&&, StatusChangedEventArgs const& e) {
+			crashlog::Write(L"location: status " + std::to_wstring(static_cast<int>(e.Status())));
+			if (e.Status() == PositionStatus::Disabled) m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this] { if (m_locator) Refuse(); });
+		});
+		m_compass = Compass::GetDefault();
+		if (!m_compass) { crashlog::Write(L"location: no compass"); co_return; }
+		m_compass.ReportInterval(std::max(200u, m_compass.MinimumReportInterval()));
+		m_turned = m_compass.ReadingChanged([this](auto&&, CompassReadingChangedEventArgs const& e) {
+			auto const north = e.Reading().HeadingTrueNorth();
+			m_dispatcher.RunAsync(CoreDispatcherPriority::Low, [this, heading = north ? north.Value() : e.Reading().HeadingMagneticNorth()] {
+				if (!m_compass) return;
+				double const now = heading + ScreenTurn();
+				if (std::abs(std::remainder(now - m_heading, 360)) < 4 && m_heading < 999) return; // every change draws the map once
+				m_heading = now;
+				turned(now);
+			});
+		});
+	}
+	catch (hresult_error const&) { Refuse(); }
+}
+
+void Location::Halt()
+{
+	if (m_compass)
+	{
+		m_compass.ReadingChanged(m_turned);
+		m_compass.ReportInterval(0); // lets the sensor sleep
+		m_compass = nullptr;
+	}
+	if (m_locator)
+	{
+		m_locator.PositionChanged(m_moved);
+		m_locator.StatusChanged(m_status);
+		m_locator = nullptr;
+		crashlog::Write(L"location: off");
+	}
+	m_heading = 999;
+}
+
+void Location::Refuse()
+{
+	Stop();
+	refused();
+}

@@ -97,6 +97,9 @@ foreach ($case in @(
 	@{ name = 'touch'; args = 'map log view=51.0504,13.7373,13,0,0'; touches = $true },
 	@{ name = 'phone'; args = 'map log dark size=360,640 view=51.0504,13.7373,15.2,30,45'; drags = $true },
 	@{ name = 'small phone'; args = 'map log light size=320,533 view=51.0504,13.7373,13.5,0,0' },
+	@{ name = 'chips'; args = 'map log dark size=360,640 show=food here=51.0506,13.7376,60,40 view=51.0504,13.7373,16,0,0'; taps = $true },
+	@{ name = 'pin'; args = 'map log light size=320,533 show=stops view=51.0504,13.7373,15,0,0'; holds = $true },
+	@{ name = 'search'; args = 'map log dark size=360,640 view=51.0504,13.7373,15.5,0,0 find=frauenkirche'; searches = $true },
 	@{ name = 'crash'; args = 'map crash'; crashes = $true },
 	@{ name = 'report'; args = ''; reports = $true })) {
 	$id = 0
@@ -130,7 +133,7 @@ foreach ($case in @(
 	}
 	if ($case.drags -and -not $NoMouse) {
 		# Lays the map flat with the compass, pulls the sheet up by its head, and saves the view.
-		$r = [Frame]::Place(); $x = [int](($r.L + $r.R_) / 2); $y = $r.B - 45
+		$r = [Frame]::Place(); $x = [int](($r.L + $r.R_) / 2); $y = $r.B - 100 # the head, above the chips
 		"window: $($r.L) $($r.T) $($r.R_) $($r.B)"
 		[Touch]::Start()
 		[Touch]::Down(0, $r.R_ - 46, $r.T + 67); [Touch]::Up(0)
@@ -139,6 +142,25 @@ foreach ($case in @(
 		Start-Sleep 2
 		[Touch]::Down(0, $r.R_ - 70, $r.B - 353); [Touch]::Up(0)
 		Start-Sleep 2
+	}
+	if ($case.taps -and -not $NoMouse) {
+		# Taps its way over the map until it meets a place.
+		$r = [Frame]::Place(); [Touch]::Start()
+		foreach ($y in 200, 240, 280, 320, 360) { foreach ($x in 60, 120, 180, 240) {
+			if ((Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8) -match 'a place tapped') { break }
+			[Touch]::Down(0, $r.L + $x, $r.T + $y); [Touch]::Up(0); Start-Sleep -Milliseconds 600
+		} }
+		Start-Sleep 1
+	}
+	if ($case.holds -and -not $NoMouse) {
+		# Holds a finger, presses Measure, and taps two more places.
+		$r = [Frame]::Place(); [Touch]::Start()
+		[Touch]::Down(0, $r.L + 100, $r.T + 200); foreach ($i in 1..8) { Start-Sleep -Milliseconds 100; [Touch]::Move(0, $r.L + 100, $r.T + 200) }; [Touch]::Up(0)
+		Start-Sleep 1
+		[Touch]::Down(0, $r.L + 200, $r.B - 42); [Touch]::Up(0)
+		Start-Sleep 1
+		foreach ($p in @(230, 260), @(150, 330)) { [Touch]::Down(0, $r.L + $p[0], $r.T + $p[1]); [Touch]::Up(0); Start-Sleep -Milliseconds 700 }
+		Start-Sleep 1
 	}
 	if ($case.moves -and -not $NoMouse) {
 		# Drags the map with a flick, then zooms in with the wheel: 4 notches are two zoom levels.
@@ -168,6 +190,9 @@ foreach ($case in @(
 		"zooms: $([bool]$zoomed), tilts: $([bool]$tilted), turns: $([bool]$turned), moves after the storm: $moves"
 		if (-not ($zoomed -and $tilted -and $turned -and $moves)) { $failed = $true }
 	}
+	if ($case.taps -and -not $NoMouse -and $text -notmatch 'a place tapped') { 'No tap met a place.'; $failed = $true }
+	if ($case.holds -and -not $NoMouse -and ($text -notmatch 'a pin dropped' -or $text -notmatch 'measuring, points: 3')) { 'Holding or measuring did not work.'; $failed = $true }
+	if ($case.searches -and $text -notmatch 'search: [1-9]\d* found') { 'The search found nothing.'; $failed = $true }
 	$bad = if ($case.crashes) { $alive -or $text -notmatch 'CRASH: exception 0xC0000005, writing' -or $text -notmatch 'in \S+ Cartograph.exe\+' }
 		elseif ($case.reports) { -not $alive -or $text -match 'making the map' }
 		else { -not $alive -or $text -match 'STOPPED|CRASH|0x8000000C' -or ($text -split 'for its description').Count -ne 2 -or $text -notmatch 'stats: .*[1-9]\d* tiles' }

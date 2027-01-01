@@ -20,6 +20,8 @@ The app keeps the logs of its last 8 runs. After a crash it opens with the log i
 
 One finger moves the map, two zoom and turn it, two fingers side by side that slide up or down tilt it, and a double tap zooms in.
 
+A tap on a place raises `SpotTapped`, a finger that stays or the right button `SpotHeld`. `Highlighted` brings out food, fuel, stops or toilets; `ShowPin`, `ShowLine` and `ShowLocation` mark places. `SearchAsync` looks through the names of all tiles of the last 30 days, without the network; they are kept in `LocalCache\names.bin`, on the device only.
+
 ## Third party
 
 [earcut.hpp](https://github.com/mapbox/earcut.hpp) (ISC), in `src/Cartograph.Maps/third_party`.

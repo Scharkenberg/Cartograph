@@ -1,5 +1,17 @@
 namespace Cartograph.Maps
 {
+	// Something on the map. The kind is OpenStreetMap's word for it: "restaurant", "bus_stop", "city".
+	struct Spot
+	{
+		String Name;
+		String Kind;
+		Double Latitude;
+		Double Longitude;
+	};
+
+	// The places that the map can bring out with a dot for each.
+	enum Highlight { None, Food, Fuel, Stops, Toilets };
+
 	// A vector map. Needs the internetClient capability.
 	[default_interface]
 	runtimeclass MapView : Windows.UI.Xaml.Controls.Grid
@@ -27,6 +39,28 @@ namespace Cartograph.Maps
 		// The place in the middle and the town around it, guessed from the names nearby; empty when there is none.
 		String Place{ get; };
 		String Region{ get; };
+
+		// A tap, and a finger that stays or the right mouse button. Where there is nothing to tap, name and kind are empty.
+		event Windows.Foundation.EventHandler<Spot> SpotTapped;
+		event Windows.Foundation.EventHandler<Spot> SpotHeld;
+
+		Highlight Highlighted;
+
+		// One pin, and one line through places, given as latitude, longitude, latitude and so on. An empty line goes.
+		void ShowPin(Double latitude, Double longitude);
+		void HidePin();
+		void ShowLine(Double[] places);
+
+		// Where the user is, which the app has to find out. The accuracy is in meters; the heading is in degrees from north,
+		// or not a number when it is unknown. A map that follows stops doing so when it is dragged.
+		void ShowLocation(Double latitude, Double longitude, Double accuracy);
+		void HideLocation();
+		Double Heading;
+		Boolean IsFollowing;
+
+		// Looks through the names of all tiles that the map has loaded in the last 30 days, without the network. The best and
+		// nearest come first. An older search that still runs gives nothing.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > SearchAsync(String text);
 
 		// Keeps the names of the map's makers clear of what the app puts over the map.
 		Windows.UI.Xaml.Thickness CreditMargin;

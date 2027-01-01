@@ -339,7 +339,7 @@ namespace carto
 				else if (r.field == 5 && r.wire == 0) extent = int(std::clamp<uint64_t>(r.Varint(), 1, 65536));
 				else r.Skip();
 			}
-			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place" };
+			constexpr std::string_view used[]{ "water", "building", "park", "landcover", "landuse", "aeroway", "waterway", "boundary", "transportation", "transportation_name", "water_name", "place", "poi" };
 			if (std::find(std::begin(used), std::end(used), layer) == std::end(used)) return;
 
 			std::vector<Ring> parts, polygon;
@@ -376,7 +376,23 @@ namespace carto
 					else r.Skip();
 				}
 
-				if (Text const text = TextFor(layer, a); text != Text::None)
+				if (layer == "poi")
+				{
+					auto const category = CategoryFor(a);
+					if (type != 1 || a.cls == "entrance" || (name.empty() && category == Category::Other)) continue;
+					ReadGeometry(geometry, extent, parts, true);
+					if (parts.empty()) continue;
+					auto const [x, y] = parts[0][0];
+					if (x < 0 || x >= TileExtent || y < 0 || y >= TileExtent) continue; // a neighbor's
+					// A church is a place of worship before it is a Christian one.
+					std::string_view const kind = a.subclass.empty() || a.subclass == "yes" || a.cls == "place_of_worship" ? a.cls : a.subclass;
+					size_t cut = std::min<size_t>(name.size(), 200);
+					while (cut < name.size() && cut && (name[cut] & 0xC0) == 0x80) --cut; // not within a letter
+					Poi const p{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)) };
+					out.mesh.poiText.append(name.substr(0, cut)).append(kind.substr(0, p.kindSize));
+					out.mesh.pois.push_back(p);
+				}
+				else if (Text const text = TextFor(layer, a); text != Text::None)
 				{
 					if (name.empty() || type == 3) continue;
 					ReadGeometry(geometry, extent, parts, type == 1);

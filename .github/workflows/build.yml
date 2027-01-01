@@ -30,7 +30,7 @@ jobs:
         shell: pwsh
         run: build\bundle.ps1 -Version 0.2.${{ github.run_number }}.0
       - name: Run it here
-        timeout-minutes: 6
+        timeout-minutes: 8
         shell: powershell # the Appx commands do not load in PowerShell 7 here
         run: tests\run-app.ps1 -Folder dist
       # archive: false gives the file itself, not a .zip around it.
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run the same bundle on ARM64
-        timeout-minutes: 7
+        timeout-minutes: 8
         shell: powershell
         env: { GH_TOKEN: '${{ github.token }}', BUNDLE: '${{ needs.app.outputs.bundle }}', CER: '${{ needs.app.outputs.cer }}' }
         run: |

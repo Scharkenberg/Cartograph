@@ -1,0 +1,39 @@
+// The signs on the map that are not letters: dots, the pin, the measured line and the user's place. Their shapes are distance
+// fields in the first rows of the letter texture, so they are drawn together with the names.
+#pragma once
+#include "Camera.h"
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <vector>
+
+namespace carto
+{
+	constexpr int AtlasSize = 1024, MarkCell = 64; // pixels
+
+	// The anchor lies on the map, in pixels from LabelSet::center at LabelSet::zoom. The offset is in screen pixels;
+	// with turns set it turns with the map.
+	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, unused[2]; };
+
+	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Count };
+	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around }; // the palette of the shader
+	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
+
+	// Draws the shapes into the first MarkCell rows of the texture.
+	void DrawMarkShapes(uint8_t* pixels);
+
+	// A square around a place on the map, turned on the screen by an angle.
+	void AddMark(std::vector<LabelVertex>& out, MarkShape shape, Point anchor, double size, MarkColor color, double down = 0, double angle = 0);
+
+	struct Marks
+	{
+		std::optional<Point> pin, here;
+		std::vector<Point> line;
+		double accuracy{};                                          // of the user's place, in meters
+		double heading{ std::numeric_limits<double>::quiet_NaN() }; // radians, clockwise from north
+
+		bool Any() const { return pin || here || !line.empty(); }
+		// Placed for this very view.
+		void Build(Camera const& camera, std::vector<LabelVertex>& out) const;
+	};
+}

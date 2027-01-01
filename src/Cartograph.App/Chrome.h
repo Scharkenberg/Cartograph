@@ -3,7 +3,9 @@
 #pragma once
 #include <unknwn.h>
 #include <inspectable.h>
+#include "Location.h"
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include <winrt/Cartograph.Maps.h>
@@ -29,6 +31,11 @@ struct Chrome
 	void Open(bool open);
 	bool IsOpen() const { return m_open; }
 	void ShowSource(); // after the key changed
+	bool Back();       // closes what is in front; false when there is nothing to close
+
+	void Search(std::wstring const& text); // opens the search
+	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
+	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
 	static bool LastView(View& view); // where the map was when the app was left
 	void SaveView() const;
@@ -38,6 +45,20 @@ private:
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
+
+	enum class Bar { Chips, Search, Spot, Measure };
+	void ShowBar(Bar bar);
+	void EndSearch();
+	winrt::fire_and_forget FindNames(std::wstring text);
+	void Select(winrt::Cartograph::Maps::Spot const& spot, bool go);
+	void Deselect();
+	void Measure(double latitude, double longitude);
+	void ShowMeasured();
+	void Share();
+	void AddPlace(std::wstring name, View const& view);
+	void LocateClick();
+	void ShowLocating();
+	winrt::fire_and_forget TellRefused();
 
 	void Arrange();
 	void Settle(bool open, double from); // slides the sheet to its place
@@ -64,6 +85,14 @@ private:
 	winrt::Windows::UI::Xaml::DispatcherTimer m_writing, m_ticking;
 	winrt::Windows::UI::ViewManagement::UISettings m_system;
 	std::vector<Place> m_places;
+	Location m_location;
+	std::optional<std::pair<double, double>> m_here;
+	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
+	std::vector<double> m_line; // latitude, longitude, latitude...
+	std::vector<winrt::Cartograph::Maps::Spot> m_results;
+	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;
+	Bar m_bar{ Bar::Chips };
+	double m_keyboard{}; // height of the part that the keyboard covers
 	Look m_look{ Look::System };
 	bool m_open{}, m_wide{}, m_dragging{}, m_logStats{}, m_showStats{};
 	double m_hidden{};     // how much of the open sheet lies below the edge when it is closed

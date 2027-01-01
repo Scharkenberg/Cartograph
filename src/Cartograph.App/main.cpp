@@ -2,7 +2,7 @@
 // Launch arguments, for tests: "basic" draws as on the oldest phones, "light" and "dark" set the look, "log" puts the
 // diagnostics in the log, "map" shows the map even after a crash, "crash" crashes,
 // "view=latitude,longitude,zoom,bearing,pitch" opens there,
-// "size=width,height" and "open" see PrepareTest.
+// "size=width,height", "open", "show=kind", "find=text" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
 #include <stdexcept>
@@ -88,7 +88,22 @@ struct App : ApplicationT<App>
 	void OnLaunched(Windows::ApplicationModel::Activation::LaunchActivatedEventArgs const& e)
 	{
 		if (Window::Current().Content()) { Window::Current().Activate(); return; }
-		arguments = e.Arguments();
+		Begin(e.Arguments());
+	}
+
+	// A geo: link from another app. What it says stays out of the log.
+	void OnActivated(Windows::ApplicationModel::Activation::IActivatedEventArgs const& e)
+	{
+		if (!Window::Current().Content()) Begin(L"");
+		else Window::Current().Activate();
+		if (e.Kind() != Windows::ApplicationModel::Activation::ActivationKind::Protocol || !chrome) return;
+		Window::Current().Content(chrome->Root());
+		chrome->OpenGeo(std::wstring(e.as<Windows::ApplicationModel::Activation::IProtocolActivatedEventArgs>().Uri().RawUri()));
+	}
+
+	void Begin(hstring const& text)
+	{
+		arguments = text;
 		crashlog::Write(L"app: launched at " + crashlog::Runs()[0] + L" " + arguments);
 		Describe();
 		crashlog::Write(L"app: trying a C++ exception");
@@ -100,7 +115,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"open")) PrepareTest();
+		if (Has(L"size=") || Has(L"open") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -254,7 +269,8 @@ struct App : ApplicationT<App>
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
 
-	// For tests: "size=width,height" makes the window as small as a phone, "open" opens the sheet.
+	// For tests: "size=width,height" makes the window as small as a phone, "open" opens the sheet,
+	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -267,15 +283,30 @@ struct App : ApplicationT<App>
 			view.SetPreferredMinSize({ 320, 320 });
 			crashlog::Write(view.TryResizeView({ width, height }) ? L"app: resized" : L"app: not resized");
 		}
-		if (Has(L"open") && chrome) chrome->Open(true);
+		if (!chrome) co_return;
+		if (Has(L"open")) chrome->Open(true);
+		using Cartograph::Maps::Highlight;
+		for (auto const& [word, kind] : { std::pair{ L"show=food", Highlight::Food }, { L"show=fuel", Highlight::Fuel }, { L"show=stops", Highlight::Stops }, { L"show=toilets", Highlight::Toilets } })
+			if (Has(word)) chrome->Highlight(kind);
+		double latitude, longitude, accuracy, heading;
+		if (auto const at = arguments.find(L"here="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"here=%lf,%lf,%lf,%lf", &latitude, &longitude, &accuracy, &heading) == 4)
+		{
+			map.ShowLocation(latitude, longitude, accuracy);
+			map.Heading(heading);
+		}
+		if (auto const at = arguments.find(L"find="); at != arguments.npos)
+		{
+			co_await resume_after(std::chrono::seconds(4));
+			co_await resume_foreground(dispatcher);
+			chrome->Search(arguments.substr(at + 5, arguments.find(L' ', at) - at - 5));
+		}
 	}
 
 	void GoBack(Windows::UI::Core::BackRequestedEventArgs const& e)
 	{
 		if (!chrome) return;
 		if (Window::Current().Content() != chrome->Root()) Window::Current().Content(chrome->Root());
-		else if (chrome->IsOpen()) chrome->Open(false);
-		else return;
+		else if (!chrome->Back()) return;
 		e.Handled(true);
 	}
 

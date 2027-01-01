@@ -22,7 +22,7 @@ namespace carto
 		void SetAtlas(std::vector<uint8_t> const& rows, int top, int bottom); // full rows, from top on
 
 		void Resize(uint32_t width, uint32_t height, float scaleX, float scaleY);
-		void Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme);
+		void Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks);
 		HRESULT Present(uint32_t interval) { return m_chain->Present(interval, 0); }
 		void Trim();
 
@@ -31,6 +31,7 @@ namespace carto
 		uint32_t DrawCalls() const { return m_drawCalls; }
 
 	private:
+		static constexpr size_t MostMarks = 2048; // vertices
 		struct Constants { float rows[3][4]; Color color; float size[4], turn[4]; Color palette[6]; };
 		winrt::com_ptr<ID3D11Buffer> MakeBuffer(void const* data, size_t size, uint32_t bind) const;
 		void SetMatrix(Mat3 const& m);
@@ -48,7 +49,7 @@ namespace carto
 		winrt::com_ptr<ID3D11SamplerState> m_sampler;
 		winrt::com_ptr<ID3D11Texture2D> m_atlas;
 		winrt::com_ptr<ID3D11ShaderResourceView> m_atlasView;
-		winrt::com_ptr<ID3D11Buffer> m_constantBuffer, m_nameVertices, m_quadIndices;
+		winrt::com_ptr<ID3D11Buffer> m_constantBuffer, m_nameVertices, m_markVertices, m_quadIndices;
 		LabelSet m_labels;
 		Constants m_constants{};
 		std::wstring m_adapter;

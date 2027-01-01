@@ -11,7 +11,8 @@
         <uap:DefaultTile Square71x71Logo="Assets\Logo71.png" Wide310x150Logo="Assets\Wide310.png" ShortName="Cartograph"><uap:ShowNameOnTiles><uap:ShowOn Tile="square150x150Logo" /><uap:ShowOn Tile="wide310x150Logo" /></uap:ShowNameOnTiles></uap:DefaultTile>
         <uap:SplashScreen Image="Assets\Splash.png" BackgroundColor="#0B0D10" />
       </uap:VisualElements>
+      <Extensions><uap:Extension Category="windows.protocol"><uap:Protocol Name="geo"><uap:DisplayName>Place on a map</uap:DisplayName></uap:Protocol></uap:Extension></Extensions>
     </Application>
   </Applications>
-  <Capabilities><Capability Name="internetClient" /></Capabilities>
+  <Capabilities><Capability Name="internetClient" /><DeviceCapability Name="location" /></Capabilities>
 </Package>

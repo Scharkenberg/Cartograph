@@ -26,6 +26,22 @@ namespace winrt::Cartograph::Maps::implementation
 		double Zoom() const { return View().zoom; }
 		double Bearing() const { return View().bearing * 180 / carto::Pi; }
 		double Pitch() const { return View().pitch * 180 / carto::Pi; }
+		event_token SpotTapped(Windows::Foundation::EventHandler<Spot> const& handler) { return m_spotTapped.add(handler); }
+		void SpotTapped(event_token const& token) noexcept { m_spotTapped.remove(token); }
+		event_token SpotHeld(Windows::Foundation::EventHandler<Spot> const& handler) { return m_spotHeld.add(handler); }
+		void SpotHeld(event_token const& token) noexcept { m_spotHeld.remove(token); }
+		Highlight Highlighted() const { return static_cast<Highlight>(m_settings.highlight); }
+		void Highlighted(Highlight value);
+		void ShowPin(double latitude, double longitude) { SetPin(carto::FromLatLon(latitude, longitude)); }
+		void HidePin() { SetPin({}); }
+		void ShowLine(array_view<double const> places);
+		void ShowLocation(double latitude, double longitude, double accuracy);
+		void HideLocation();
+		double Heading() const { return m_marks.heading * 180 / carto::Pi; }
+		void Heading(double value);
+		bool IsFollowing() const { return m_engine ? m_engine->Follows() : m_follows; }
+		void IsFollowing(bool value);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> SearchAsync(hstring text);
 		event_token ViewChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_viewChanged.add(handler); }
 		void ViewChanged(event_token const& token) noexcept { m_viewChanged.remove(token); }
 		hstring Place() const { return m_engine ? m_engine->Place().first : hstring(); }
@@ -37,6 +53,7 @@ namespace winrt::Cartograph::Maps::implementation
 	private:
 		carto::Camera View() const { return m_engine ? m_engine->View() : m_camera; }
 		static carto::Camera Target(double latitude, double longitude, double zoom, double bearing, double pitch);
+		void SetPin(std::optional<carto::Point> at);
 		void Show();
 		void Hide();
 		void Resize();
@@ -46,7 +63,10 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::UI::Xaml::Controls::TextBlock m_credit;
 		Windows::UI::Xaml::Controls::Border m_creditBack;
 		event<Windows::Foundation::EventHandler<Windows::Foundation::IInspectable>> m_viewChanged;
+		event<Windows::Foundation::EventHandler<Spot>> m_spotTapped, m_spotHeld;
 		carto::Settings m_settings;
+		carto::Marks m_marks; // to show them again with a new engine
+		bool m_follows{};
 		carto::Camera m_camera;
 		std::shared_ptr<carto::Engine> m_engine;
 		event_token m_network{}, m_suspending{};

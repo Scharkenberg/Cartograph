@@ -1,10 +1,12 @@
 // Tests of the map core, for any compiler: a tile made here is read, turned into shapes, and drawn in software with the
 // same arithmetic as the shaders. With a path as argument the pictures are written there.
 #include "../src/Cartograph.Maps/core/Cover.h"
+#include "../src/Cartograph.Maps/core/Index.h"
 #include "../src/Cartograph.Maps/core/Labels.h"
 #include "../src/Cartograph.Maps/core/Places.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -69,7 +71,7 @@ Path Rect(int x0, int y0, int x1, int y1, bool hole = false)
 Bytes City()
 {
 	Bytes tile;
-	Layer water, green, building, road, name, place;
+	Layer water, green, building, road, name, place, poi;
 	Path bank{ { -80, 2300 }, { 900, 2100 }, { 1800, 2500 }, { 2900, 2450 }, { 4200, 2000 }, { 4200, 2400 }, { 2900, 2850 }, { 1800, 2900 }, { 900, 2500 }, { -80, 2700 } };
 	water.Add(3, { bank, Rect(2000, 2600, 2400, 2750, true) }, { { "class", "river" } });
 	green.Add(3, { Rect(300, 300, 1100, 1000) }, { { "class", "grass" } });
@@ -87,6 +89,11 @@ Bytes City()
 	name.Add(2, { main }, { { "class", "primary" }, { "name", "Main Street" } });
 	place.Add(1, { { { 2048, 2048 } } }, { { "class", "city" }, { "name", "Testville" } });
 	place.Add(1, { { { 4096, 10 } } }, { { "class", "town" }, { "name", "Elsewhere" } });
+	poi.Add(1, { { { 1000, 1000 } } }, { { "class", "cafe" }, { "subclass", "cafe" }, { "name", "Caf\u00E9 Gr\u00FCn" } });
+	poi.Add(1, { { { 3000, 1200 } } }, { { "class", "toilets" }, { "subclass", "toilets" } });
+	poi.Add(1, { { { 3000, 3000 } } }, { { "class", "bench" } });                            // nothing to say about it
+	poi.Add(1, { { { 5000, 3000 } } }, { { "class", "cafe" }, { "name", "Next door" } });    // the neighbor's
+	poi.Write(tile, "poi");
 	water.Write(tile, "water"); building.Write(tile, "building"); green.Write(tile, "landcover");
 	road.Write(tile, "transportation"); name.Write(tile, "transportation_name"); place.Write(tile, "place");
 	return tile;
@@ -327,13 +334,84 @@ int main(int argc, char** argv)
 		CHECK((places.Find(c, {}) == Whereabouts{}));
 	}
 
+	// Places: what is kept, what is highlighted, and what a tap finds.
+	{
+		CHECK(mesh->pois.size() == 2 && mesh->NameOf(mesh->pois[0]) == "Caf\u00E9 Gr\u00FCn" && mesh->KindOf(mesh->pois[0]) == "cafe");
+		CHECK(mesh->pois[0].category == Category::Food && mesh->pois[1].category == Category::Toilets && mesh->NameOf(mesh->pois[1]).empty());
+		Camera c = cam;
+		c.zoom = 14.1; c.pitch = 0; c.bearing = 0; c.center = { (id.x + 0.5) / 16384.0, (id.y + 0.5) / 16384.0 };
+		std::vector<NamedTile> const one{ { id, mesh } };
+		auto const count = [&](LabelSet const& set, std::string_view kind) { return std::count_if(set.spots.begin(), set.spots.end(), [&](Spot const& s) { return s.kind == kind; }); };
+		CHECK(count(PlaceLabels(c, one, shaper), "cafe") == 0);
+		CHECK(count(PlaceLabels(c, one, shaper, Category::Toilets), "toilets") == 1);
+		CHECK(count(PlaceLabels(c, one, shaper, Category::Food), "cafe") == 1);
+		c.zoom = 17; c.center = { (id.x + 1000 / 4096.0) / 16384.0, (id.y + 1000 / 4096.0) / 16384.0 };
+		LabelSet const set = PlaceLabels(c, one, shaper);
+		CHECK(count(set, "cafe") == 1);
+		for (auto const& s : set.spots) if (s.kind == "cafe") CHECK(Meters(s.at, c.center) < 1);
+
+		// The marks stand where they should, and the distance fields are whole.
+		std::vector<uint8_t> atlas(size_t(AtlasSize) * MarkCell);
+		DrawMarkShapes(atlas.data());
+		CHECK(atlas[32 * AtlasSize + 32] > 200 && atlas[0] == 0 && atlas[20 * AtlasSize + 64 + 32] < 100 && atlas[30 * AtlasSize + 64 + 32] > 128);
+		Marks marks;
+		CHECK(!marks.Any());
+		marks.pin = c.center; marks.here = c.center; marks.accuracy = 50; marks.heading = 1;
+		marks.line = { c.center, { c.center.x + 1e-5, c.center.y }, { c.center.x + 1e-5, c.center.y + 1e-5 } };
+		c.pitch = 0.8; c.bearing = 0.4;
+		std::vector<LabelVertex> v;
+		marks.Build(c, v);
+		CHECK(v.size() == 4 * (3 + 2 + 3 + 1));
+		for (auto const& a : v) CHECK(std::isfinite(a.ox) && std::isfinite(a.oy) && std::isfinite(a.ax));
+		if (!out.empty())
+		{
+			std::ofstream f(out + "/marks.pgm", std::ios::binary);
+			f << "P5\n" << AtlasSize << " " << MarkCell << "\n255\n";
+			f.write(reinterpret_cast<char const*>(atlas.data()), std::streamsize(atlas.size()));
+		}
+	}
+
+	// Search: without accents, by kind, the nearest first, towns before shops, and damaged blocks do no harm.
+	{
+		std::string f;
+		Fold("M\u00DCNCHEN-Stra\u00DFe \u0160koda \u041C\u043E\u0441\u043A\u0432\u0430", f);
+		CHECK(f == "munchen strasse skoda \u043C\u043E\u0441\u043A\u0432\u0430");
+		CHECK(std::abs(Meters(FromLatLon(51.05, 13.74), FromLatLon(52.52, 13.405)) - 165100) < 500);
+		auto const block = MakeBlock(id, 1, *mesh), next = MakeBlock({ 14, id.x + 40, id.y }, 1, *mesh);
+		auto const find = [&](std::string_view q) {
+			Finder finder(q, { (id.x + 0.3) / 16384.0, (id.y + 0.3) / 16384.0 });
+			for (auto const* b : { &next, &block })
+			{
+				BlockHead head;
+				std::memcpy(&head, b->data(), sizeof head);
+				CHECK(head.size + sizeof head == b->size());
+				finder.Scan(head.Tile(), std::span(*b).subspan(sizeof head));
+			}
+			return finder.Take(20);
+		};
+		auto const cafes = find("gru caf");
+		CHECK(cafes.size() == 2 && cafes[0].name == "Caf\u00E9 Gr\u00FCn" && std::abs(cafes[0].at.x * 16384 - id.x - 1000 / 4096.0) < 1e-3);
+		CHECK(find("test")[0].name == "Testville" && find("main street").size() == 2);
+		CHECK(find("Street 3").size() == 2 && find("zzz").empty() && find(" ").empty());
+		CHECK(find("cafe")[0].kind == "cafe" && find("toilets").empty());
+		for (int round = 0; round < 2000; ++round)
+		{
+			auto bad = block;
+			bad.resize(sizeof(BlockHead) + random() % (bad.size() - sizeof(BlockHead)));
+			for (int i = 0; i < 4 && bad.size() > sizeof(BlockHead); ++i) bad[sizeof(BlockHead) + random() % (bad.size() - sizeof(BlockHead))] = uint8_t(random());
+			Finder finder("main", {});
+			finder.Scan(id, std::span(bad).subspan(sizeof(BlockHead)));
+			finder.Take(20);
+		}
+	}
+
 	// Real tiles, when given.
 	for (int i = 2; i < argc; ++i)
 	{
 		std::ifstream f(argv[i], std::ios::binary);
 		Bytes const real{ std::istreambuf_iterator<char>(f), {} };
 		TileMesh const m = BuildTile(real);
-		std::cout << argv[i] << ": " << real.size() << " bytes, " << m.vertices.size() << " vertices, " << m.indices.size() / 3 << " triangles, " << m.batches.size() << " batches, " << m.names.size() << " names\n";
+		std::cout << argv[i] << ": " << real.size() << " bytes, " << m.vertices.size() << " vertices, " << m.indices.size() / 3 << " triangles, " << m.batches.size() << " batches, " << m.names.size() << " names, " << m.pois.size() << " places\n";
 		CHECK(!m.vertices.empty() && !m.names.empty());
 	}
 	std::cout << "all passed\n";

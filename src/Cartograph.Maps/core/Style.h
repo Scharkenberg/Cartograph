@@ -10,7 +10,9 @@ namespace carto
 	// In drawing order.
 	enum class Fill : uint8_t { None, Built, Green, Water, Runway, Building, Count };
 	enum class Line : uint8_t { None, WaterEdge, Waterway, BuildingEdge, Boundary, Tunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
-	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Count };
+	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Count };
+	// What the map can highlight.
+	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets };
 
 	struct Color { float r{}, g{}, b{}, a{ 1 }; };
 
@@ -23,6 +25,7 @@ namespace carto
 		Color land, text, mutedText, waterText, halo;
 		std::array<Color, size_t(Fill::Count)> fills;
 		Color waterway, buildingEdge, boundary, tunnel, path, rail, casing, service, minor, medium, major, motorway;
+		Color accent, here; // what the user marks, and where the user is
 	};
 
 	Theme const& GetTheme(bool dark);
@@ -37,4 +40,6 @@ namespace carto
 	Fill FillFor(std::string_view layer, Attributes const& a);
 	Line LineFor(std::string_view layer, Attributes const& a);
 	Text TextFor(std::string_view layer, Attributes const& a);
+	Category CategoryFor(Attributes const& a);
+	std::string_view KindName(Text kind); // "city", "road"
 }

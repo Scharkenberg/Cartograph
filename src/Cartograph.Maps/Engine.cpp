@@ -3,6 +3,7 @@
 #include <d3d11.h>
 #include <windows.ui.xaml.media.dxinterop.h>
 #include <winrt/Windows.Devices.Input.h>
+#include <winrt/Windows.Storage.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.System.Power.h>
 #include <winrt/Windows.System.Threading.h>
@@ -17,12 +18,14 @@ namespace carto
 	namespace
 	{
 		double Seconds(std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); }
+		constexpr auto DoubleTap = 300ms;
 		double Length(Point p) { return std::hypot(p.x, p.y); }
 	}
 
 	void Engine::Start()
 	{
 		using namespace Windows::System::Threading;
+		m_store = std::make_shared<NameStore>(std::wstring(Windows::Storage::ApplicationData::Current().LocalCacheFolder().Path()) + L"\\names.bin");
 		ThreadPool::RunAsync([self = shared_from_this()](auto&&) { self->Run(); }, WorkItemPriority::High, WorkItemOptions::TimeSliced);
 	}
 
@@ -180,24 +183,94 @@ namespace carto
 
 	void Engine::MoveTo(Point center, double zoom, double bearing, double pitch)
 	{
+		Post([=, this] { Travel(center, zoom, bearing, pitch); });
+	}
+
+	void Engine::Travel(Point center, double zoom, double bearing, double pitch)
+	{
+		if (!m_fingers.empty()) return;
+		m_speed = {};
+		Motion m{ .on = true, .travels = true, .length = 0.4, .zoom0 = m_camera.zoom, .zoom1 = zoom, .bearing0 = m_camera.bearing, .bearing1 = bearing,
+			.pitch0 = m_camera.pitch, .pitch1 = pitch, .from = m_camera.center, .to = center };
+		double const away = std::hypot(center.x - m.from.x, center.y - m.from.y) * TileDips * m_camera.dpi * std::exp2(std::min(zoom, m.zoom0));
+		if (away > 2 * std::max(m_camera.width, m_camera.height) || std::abs(zoom - m.zoom0) > 4)
+		{
+			// Too far: starts right above the target.
+			m.from = center;
+			m.zoom0 = std::max(Camera::MinZoom, zoom - 0.5);
+			m.bearing0 = bearing;
+			m.pitch0 = pitch;
+		}
+		m.bearing1 = m.bearing0 + std::remainder(m.bearing1 - m.bearing0, 2 * Pi); // the short way
+		m_motion = m;
+		m_dirty = true;
+	}
+
+	// ---- marks ----
+
+	void Engine::SetHere(std::optional<Point> at, double accuracy)
+	{
 		Post([=, this] {
-			if (!m_fingers.empty()) return;
-			m_speed = {};
-			Motion m{ .on = true, .travels = true, .length = 0.4, .zoom0 = m_camera.zoom, .zoom1 = zoom, .bearing0 = m_camera.bearing, .bearing1 = bearing,
-				.pitch0 = m_camera.pitch, .pitch1 = pitch, .from = m_camera.center, .to = center };
-			double const away = std::hypot(center.x - m.from.x, center.y - m.from.y) * TileDips * m_camera.dpi * std::exp2(std::min(zoom, m.zoom0));
-			if (away > 2 * std::max(m_camera.width, m_camera.height) || std::abs(zoom - m.zoom0) > 4)
-			{
-				// Too far: starts right above the target.
-				m.from = center;
-				m.zoom0 = std::max(Camera::MinZoom, zoom - 0.5);
-				m.bearing0 = bearing;
-				m.pitch0 = pitch;
-			}
-			m.bearing1 = m.bearing0 + std::remainder(m.bearing1 - m.bearing0, 2 * Pi); // the short way
-			m_motion = m;
+			bool const first = at && !m_marks.here;
+			m_marks.here = at;
+			m_marks.accuracy = accuracy;
 			m_dirty = true;
+			if (at && m_follows) Travel(*at, first ? std::max(m_camera.zoom, 15.5) : m_motion.on ? m_motion.zoom1 : m_camera.zoom, m_motion.on ? m_motion.bearing1 : m_camera.bearing, m_motion.on ? m_motion.pitch1 : m_camera.pitch);
 		});
+	}
+
+	void Engine::SetHeading(double radians)
+	{
+		Post([=, this] {
+			m_marks.heading = radians;
+			if (!m_marks.here) return;
+			Point const p = m_camera.ToScreen(*m_marks.here);
+			m_dirty = m_dirty || (p.x > 0 && p.y > 0 && p.x < m_camera.width && p.y < m_camera.height);
+		});
+	}
+
+	void Engine::Follow(bool follow)
+	{
+		{
+			std::lock_guard const lock(m_sharedLock);
+			m_shared.follows = follow;
+		}
+		Post([=, this] {
+			m_follows = follow;
+			if (follow && m_marks.here) Travel(*m_marks.here, std::max(m_camera.zoom, 15.5), m_camera.bearing, m_camera.pitch);
+		});
+	}
+
+	void Engine::StopFollowing()
+	{
+		if (!m_follows) return;
+		m_follows = false;
+		m_untold = true;
+		std::lock_guard const lock(m_sharedLock);
+		m_shared.follows = false;
+	}
+
+	std::vector<Found> Engine::Search(std::string const& query) { return m_store->Find(query, View().center, 30); }
+
+	void Engine::Trim()
+	{
+		m_store->Flush(); // at once: the app is about to be frozen
+		Post([this] { if (m_renderer) m_renderer->Trim(); });
+	}
+
+	// The nearest thing under a finger, which is not an exact tool.
+	Spot Engine::SpotAt(Point screen) const
+	{
+		double best = 14 * m_camera.dpi;
+		Spot const* found = nullptr;
+		for (auto const& s : m_spots)
+		{
+			Point const p = m_camera.ToScreen(s.at);
+			double const x = screen.x - p.x, y = screen.y - p.y;
+			double const away = std::hypot(std::max({ s.left - x, 0.0, x - s.right }), std::max({ s.top - y, 0.0, y - s.bottom })) + std::hypot(x, y) / 1000;
+			if (away < best) { best = away; found = &s; }
+		}
+		return found ? *found : Spot{ m_camera.ToWorld(screen), 0, 0, 0, 0, {}, {} };
 	}
 
 	void Engine::Retry()
@@ -241,7 +314,9 @@ namespace carto
 
 		bool const first = m_frame <= 3; // the likeliest to fail
 		if (first) Log(L"frame %llu: drawing %zu tiles", static_cast<unsigned long long>(m_frame), tiles.size());
-		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark));
+		m_markVertices.clear();
+		m_marks.Build(m_camera, m_markVertices);
+		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices);
 		double const work = Seconds(Clock::now() - start) * 1000;
 
 		if (start - m_powerChecked > 2s)
@@ -326,7 +401,7 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, tiles = std::move(tiles), whole](auto&&) {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, tiles = std::move(tiles), highlight = m_settings.highlight, whole](auto&&) {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
@@ -336,14 +411,14 @@ namespace carto
 			{
 				where = places->Find(camera, tiles);
 				glyphs->MakeRoom();
-				set = PlaceLabels(camera, tiles, *glyphs);
+				set = PlaceLabels(camera, tiles, *glyphs, highlight);
 				changed = glyphs->TakeChanged();
 				if (whole) changed = { 0, Glyphs::AtlasSize };
 				auto const at = glyphs->Pixels().begin();
 				rows.assign(at + ptrdiff_t(changed.first) * Glyphs::AtlasSize, at + ptrdiff_t(changed.second) * Glyphs::AtlasSize);
 			}
 			catch (...) { Log(L"names: %ls", to_message().c_str()); } // a map without names is better than none
-			Log(L"names: %zu placed in %.0f ms", set.names, Seconds(Clock::now() - begin) * 1000);
+			Log(L"names: %zu placed, %zu to tap, in %.0f ms", set.names, set.spots.size(), Seconds(Clock::now() - begin) * 1000);
 			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed, place = to_hstring(where.place), region = to_hstring(where.region)]() mutable {
 				self->m_placing = false;
 				self->m_dirty = true;
@@ -356,6 +431,7 @@ namespace carto
 				if (!self->m_renderer) return;
 				if (!rows.empty()) self->m_renderer->SetAtlas(rows, changed.first, changed.second);
 				self->m_nameCount = set.names;
+				self->m_spots = std::move(set.spots);
 				self->m_renderer->SetLabels(std::move(set));
 			});
 		});
@@ -385,7 +461,8 @@ namespace carto
 				try
 				{
 					*mesh = BuildTile({ data.data(), data.Length() });
-					Log(L"tile %d/%d/%d: %zu vertices, %zu names, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), Seconds(Clock::now() - begin) * 1000);
+					Log(L"tile %d/%d/%d: %zu vertices, %zu names, %zu places, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), mesh->pois.size(), Seconds(Clock::now() - begin) * 1000);
+					self->m_store->Add(id, *mesh);
 				}
 				catch (std::exception const& e)
 				{
@@ -484,6 +561,18 @@ namespace carto
 		m_pressedPoint = at;
 		m_turning = false;
 		m_turned = m_spread = m_slid = 0;
+		++m_presses;
+		if (!m_wasTap) return;
+		// A finger that stays, or the right button, marks the place under it.
+		auto const hold = [this, at] {
+			m_wasTap = false;
+			Log(L"touch: held");
+			if (touched) touched({ m_camera.ToWorld(at), 0, 0, 0, 0, {}, {} }, true);
+		};
+		if (p.Properties().IsRightButtonPressed()) { hold(); return; }
+		Windows::System::Threading::ThreadPoolTimer::CreateTimer([self = shared_from_this(), press = m_presses, hold](auto&&) {
+			self->Post([self = self.get(), press, hold] { if (self->m_presses == press && self->m_wasTap && self->m_fingers.size() == 1) hold(); });
+		}, 500ms);
 	}
 
 	void Engine::Moved(PointerPoint const& p)
@@ -499,6 +588,7 @@ namespace carto
 		{
 			if (m_wasTap && std::hypot(at.x - m_pressedPoint.x, at.y - m_pressedPoint.y) < slack) return; // not yet a movement
 			m_wasTap = false;
+			StopFollowing();
 			it->second.at = at;
 			m_camera.Hold(m_camera.ToWorld(was), at);
 			double const dt = std::max(0.001, Seconds(now - m_movedAt)), k = std::min(1.0, dt / 0.04);
@@ -568,12 +658,25 @@ namespace carto
 		Point const speed = std::exchange(m_speedAt, {});
 		if (m_wasTap && now - m_pressedAt < 300ms)
 		{
-			if (now - m_tappedAt < 400ms && std::hypot(at.x - m_tappedPoint.x, at.y - m_tappedPoint.y) < 40 * m_camera.dpi)
+			if (now - m_tappedAt < DoubleTap && std::hypot(at.x - m_tappedPoint.x, at.y - m_tappedPoint.y) < 40 * m_camera.dpi)
 			{
 				m_tappedAt = {};
 				ZoomTo(m_camera.zoom + 1, m_camera.bearing, at);
 			}
-			else { m_tappedAt = now; m_tappedPoint = at; }
+			else
+			{
+				m_tappedAt = now;
+				m_tappedPoint = at;
+				// Only when no second tap follows, which would mean zooming.
+				Windows::System::Threading::ThreadPoolTimer::CreateTimer([self = shared_from_this(), press = m_presses, at](auto&&) {
+					self->Post([self = self.get(), press, at] {
+						if (self->m_presses != press || !self->touched) return;
+						auto spot = self->SpotAt(at);
+						Log(L"touch: a tap on %ls", spot.kind.empty() ? L"the bare map" : L"a place");
+						self->touched(std::move(spot), false);
+					});
+				}, DoubleTap);
+			}
 		}
 		else if (m_gesture == Gesture::Pan && now - m_movedAt < 60ms && Length(speed) > 80 * m_camera.dpi)
 		{

@@ -69,6 +69,28 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </StackPanel>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource Flat}">
+    <Setter Property="Background" Value="{ThemeResource Raised}"/><Setter Property="Height" Value="40"/><Setter Property="Padding" Value="14,0"/>
+    <Setter Property="Margin" Value="0,0,8,0"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Left"/>
+  </Style>
+  <Style x:Key="Chip" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Height" Value="40"/><Setter Property="Padding" Value="14,0"/><Setter Property="Margin" Value="0,0,8,0"/><Setter Property="FontSize" Value="14"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Grid Background="Transparent">
+        <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal"/><VisualState x:Name="PointerOver"/><VisualState x:Name="Disabled"/><VisualState x:Name="Indeterminate"/>
+          <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.6"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Mark.Opacity" Value="1"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Mark.Opacity" Value="1"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Mark.Opacity" Value="0.6"/></VisualState.Setters></VisualState>
+        </VisualStateGroup></VisualStateManager.VisualStateGroups>
+        <Border x:Name="Back" Background="{ThemeResource Raised}" CornerRadius="10"/>
+        <Border x:Name="Mark" BorderBrush="{ThemeResource Accent}" BorderThickness="2" CornerRadius="10" Opacity="0"/>
+        <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" Padding="{TemplateBinding Padding}" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="Heading" TargetType="TextBlock">
     <Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{ThemeResource Soft}"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
@@ -106,6 +128,13 @@ constexpr wchar_t ChromeXaml[] = LR"(
         </Canvas>
       </Grid>
     </Grid>
+    <Border Margin="0,12,0,0" Width="44" Background="{ThemeResource Surface}" BorderBrush="{ThemeResource Line}" BorderThickness="1" CornerRadius="11">
+      <Button x:Name="Locate" Style="{StaticResource Flat}" Height="44" HorizontalContentAlignment="Center" AutomationProperties.Name="My location" ToolTipService.ToolTip="Show where I am and follow. Again: off.">
+        <Grid Width="18" Height="18">
+          <Path x:Name="LocateFill" Fill="{ThemeResource Accent}" Opacity="0" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/>
+          <Path Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z" Stroke="{ThemeResource Ink}" StrokeThickness="1.8" StrokeLineJoin="Round"/>
+        </Grid></Button>
+    </Border>
     <Border x:Name="Zoom" Margin="0,12,0,0" Width="44" Background="{ThemeResource Surface}" BorderBrush="{ThemeResource Line}" BorderThickness="1" CornerRadius="11">
       <StackPanel>
         <Button x:Name="ZoomIn" Style="{StaticResource Flat}" Height="44" HorizontalContentAlignment="Center" AutomationProperties.Name="Zoom in">
@@ -121,7 +150,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
     <Border.Transitions><TransitionCollection><EntranceThemeTransition FromHorizontalOffset="0" FromVerticalOffset="60"/></TransitionCollection></Border.Transitions>
     <Border.RenderTransform><TranslateTransform x:Name="SheetSlide"/></Border.RenderTransform>
     <Grid>
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <Grid x:Name="Header" Background="Transparent" ManipulationMode="TranslateY" Padding="20,24,20,14">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel>
@@ -136,8 +165,38 @@ constexpr wchar_t ChromeXaml[] = LR"(
       <Button x:Name="Toggle" Style="{StaticResource Flat}" Height="22" Width="64" VerticalAlignment="Top" HorizontalAlignment="Center" HorizontalContentAlignment="Center" AutomationProperties.Name="Places and settings">
         <Path x:Name="Chevron" Data="M0,5 L12,0 L24,5" Stroke="{ThemeResource Soft}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
       </Button>
-      <ScrollViewer x:Name="Content" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
-        <StackPanel Padding="20,0,20,12">
+      <ScrollViewer x:Name="ChipsBar" Grid.Row="1" Margin="0,0,0,14" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Horizontal" Padding="20,0,12,0">
+          <Button x:Name="SearchOpen" Style="{StaticResource Action}" AutomationProperties.Name="Search"><StackPanel Orientation="Horizontal">
+            <Path VerticalAlignment="Center" Margin="0,0,9,0" Stroke="{ThemeResource Ink}" StrokeThickness="2" StrokeEndLineCap="Round" Data="M6.5,1 A5.5,5.5 0 1 0 6.5,12 A5.5,5.5 0 1 0 6.5,1 Z M10.6,10.6 L15,15"/>
+            <TextBlock Text="Search" FontSize="14"/></StackPanel></Button>
+          <ToggleButton x:Name="ChipFood" Style="{StaticResource Chip}" Content="Food"/>
+          <ToggleButton x:Name="ChipFuel" Style="{StaticResource Chip}" Content="Fuel"/>
+          <ToggleButton x:Name="ChipStops" Style="{StaticResource Chip}" Content="Stops"/>
+          <ToggleButton x:Name="ChipToilets" Style="{StaticResource Chip}" Content="Toilets"/>
+        </StackPanel>
+      </ScrollViewer>
+      <Grid x:Name="SearchBar" Grid.Row="1" Visibility="Collapsed" Margin="20,0,12,14">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBox x:Name="Query" PlaceholderText="Place, street or kind" FontSize="15" MinHeight="40" Padding="10,8" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
+        <Button x:Name="SearchClose" Grid.Column="1" Style="{StaticResource Flat}" Height="40" Padding="12,0"><TextBlock Text="Cancel" FontSize="14" Foreground="{ThemeResource Accent}"/></Button>
+      </Grid>
+      <ScrollViewer x:Name="SpotBar" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,14" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Horizontal" Padding="20,0,12,0">
+          <Button x:Name="SpotSave" Style="{StaticResource Action}" Content="Save"/>
+          <Button x:Name="SpotShare" Style="{StaticResource Action}" Content="Share"/>
+          <Button x:Name="SpotMeasure" Style="{StaticResource Action}" Content="Measure"/>
+          <Button x:Name="SpotClose" Style="{StaticResource Action}" Content="Close"/>
+        </StackPanel>
+      </ScrollViewer>
+      <StackPanel x:Name="MeasureBar" Grid.Row="1" Visibility="Collapsed" Orientation="Horizontal" Margin="20,0,12,14">
+        <Button x:Name="MeasureUndo" Style="{StaticResource Action}" Content="Undo"/>
+        <Button x:Name="MeasureDone" Style="{StaticResource Action}" Content="Done"/>
+      </StackPanel>
+      <ScrollViewer x:Name="Content" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto">
+        <Grid>
+        <StackPanel x:Name="Results" Visibility="Collapsed" Padding="20,0,20,12"/>
+        <StackPanel x:Name="Home" Padding="20,0,20,12">
           <Border Height="1" Background="{ThemeResource Line}"/>
           <Grid Margin="0,6,0,2">
             <TextBlock Style="{StaticResource Heading}" Text="Places"/>
@@ -159,6 +218,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
           <Button x:Name="StatsRow" Style="{StaticResource Flat}" Margin="-10,0" Padding="10,0" Height="48"><Grid><TextBlock Text="Frame times" FontSize="15"/><TextBlock x:Name="StatsState" FontSize="13" Foreground="{ThemeResource Soft}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Grid></Button>
           <Button x:Name="LogRow" Style="{StaticResource Flat}" Margin="-10,0" Padding="10,0" Height="48"><TextBlock Text="Log" FontSize="15"/></Button>
         </StackPanel>
+        </Grid>
       </ScrollViewer>
     </Grid>
   </Border>

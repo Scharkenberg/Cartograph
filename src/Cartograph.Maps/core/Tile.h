@@ -18,12 +18,20 @@ namespace carto
 
 	struct Name { Text kind; int rank; std::string text; std::vector<TilePoint> line; }; // one point, or the way of a road
 
+	// A shop, a stop or the like. There are thousands in the middle of a city, so they stay small.
+	struct Poi { int16_t x, y; uint32_t text; Category category; uint8_t rank, nameSize, kindSize; };
+
 	struct TileMesh
 	{
 		std::vector<Vertex> vertices;
 		std::vector<uint16_t> indices;
 		std::vector<Batch> batches; // fills first, then by line
 		std::vector<Name> names;
+		std::vector<Poi> pois;
+		std::string poiText;
+
+		std::string_view NameOf(Poi const& p) const { return std::string_view(poiText).substr(p.text, p.nameSize); } // may be empty
+		std::string_view KindOf(Poi const& p) const { return std::string_view(poiText).substr(p.text + p.nameSize, p.kindSize); } // as in OpenStreetMap: "bus_stop"
 	};
 
 	// Throws std::runtime_error when the data is damaged.
