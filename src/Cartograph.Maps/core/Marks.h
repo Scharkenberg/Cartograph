@@ -12,8 +12,8 @@ namespace carto
 	constexpr int AtlasSize = 1024, MarkCell = 64; // pixels
 
 	// The anchor lies on the map, in pixels from LabelSet::center at LabelSet::zoom. The offset is in screen pixels;
-	// with turns set it turns with the map.
-	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, unused[2]; };
+	// with turns set it turns with the map. Plain ones have no halo, so that the pieces of a line don't rub out each other's ends.
+	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, unused{}; };
 
 	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Count };
 	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, Food, Fuel, Stops, Toilets, Other, Count }; // the palette of the shader
@@ -23,7 +23,7 @@ namespace carto
 	void DrawMarkShapes(uint8_t* pixels);
 
 	// A square around a place on the map, turned on the screen by an angle.
-	void AddMark(std::vector<LabelVertex>& out, MarkShape shape, Point anchor, double size, MarkColor color, double down = 0, double angle = 0);
+	void AddMark(std::vector<LabelVertex>& out, MarkShape shape, Point anchor, double size, MarkColor color, double down = 0, double angle = 0, bool plain = false);
 
 	struct Marks
 	{

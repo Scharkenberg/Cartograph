@@ -371,13 +371,6 @@ namespace winrt::Cartograph::Maps::implementation
 		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
-	void MapView::ShowRoute(Cartograph::Maps::Route const& route)
-	{
-		std::vector<Cartograph::Maps::Route> routes;
-		if (route) routes.push_back(route);
-		ShowRoutes(single_threaded_vector(std::move(routes)).GetView(), 0);
-	}
-
 	void MapView::ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen)
 	{
 		m_marks.route.clear();

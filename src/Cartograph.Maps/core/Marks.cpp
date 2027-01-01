@@ -59,14 +59,14 @@ namespace carto
 		}
 	}
 
-	void AddMark(std::vector<LabelVertex>& out, MarkShape shape, Point anchor, double size, MarkColor color, double down, double angle)
+	void AddMark(std::vector<LabelVertex>& out, MarkShape shape, Point anchor, double size, MarkColor color, double down, double angle, bool plain)
 	{
 		auto const [u0, v0, u1, v1] = Cell(shape);
 		double const c = std::cos(angle), s = std::sin(angle);
 		for (int i = 0; i < 4; ++i)
 		{
 			double const x = (i & 1 ? 0.5 : -0.5) * size, y = (i & 2 ? 0.5 : -0.5) * size;
-			out.push_back({ float(anchor.x), float(anchor.y), float(x * c - y * s), float(x * s + y * c + down), i & 1 ? u1 : u0, i & 2 ? v1 : v0, 0, uint8_t(color), {} });
+			out.push_back({ float(anchor.x), float(anchor.y), float(x * c - y * s), float(x * s + y * c + down), i & 1 ? u1 : u0, i & 2 ? v1 : v0, 0, uint8_t(color), plain });
 		}
 	}
 
@@ -94,7 +94,7 @@ namespace carto
 		auto const plane = [&](Point p) { return Point{ (p.x - camera.center.x) * scale, (p.y - camera.center.y) * scale }; };
 		auto const [u0, v0, u1, v1] = Cell(MarkShape::Bar);
 		float const u = (u0 + u1) / 2;
-		auto const stroke = [&](Point a, Point b, double half, MarkColor color) {
+		auto const stroke = [&](Point a, Point b, double half, MarkColor color, bool plain = false) {
 			// Across the line as the screen shows it, leaving out what the perspective adds.
 			double const c = std::cos(camera.bearing), s = std::sin(camera.bearing), dx = b.x - a.x, dy = b.y - a.y;
 			double const x = dx * c + dy * s, y = (-dx * s + dy * c) * std::cos(camera.pitch), l = std::hypot(x, y);
@@ -102,8 +102,8 @@ namespace carto
 			for (int k = 0; k < 4; ++k)
 			{
 				Point const& at = k & 1 ? b : a;
-				double const side = k & 2 ? half : -half;
-				out.push_back({ float(at.x), float(at.y), float(-y / l * side), float(x / l * side), u, k & 2 ? v1 : v0, 0, uint8_t(color), {} });
+				double const side = k & 2 ? half : -half, on = plain ? (k & 1 ? 0.5 : -0.5) * dpi : 0; // a bit longer, so that a slight bend leaves no gap
+				out.push_back({ float(at.x), float(at.y), float(-y / l * side + x / l * on), float(x / l * side + y / l * on), u, k & 2 ? v1 : v0, 0, uint8_t(color), plain });
 			}
 		};
 		// A tilted map shows more than its own size ahead.
@@ -121,8 +121,8 @@ namespace carto
 				if (seen)
 				{
 					double const now = std::atan2(p.y - last.y, p.x - last.x);
-					if (std::abs(std::remainder(now - before, 2 * Pi)) > 0.25) AddMark(out, MarkShape::Disc, last, wide / DiscShare, color);
-					stroke(last, p, half, color);
+					if (std::abs(std::remainder(now - before, 2 * Pi)) > 0.15) AddMark(out, MarkShape::Disc, last, wide / DiscShare, color, 0, 0, true);
+					stroke(last, p, half, color, true);
 					before = now;
 					++count;
 				}

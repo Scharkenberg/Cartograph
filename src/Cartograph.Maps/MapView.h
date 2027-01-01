@@ -40,7 +40,6 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);
-		void ShowRoute(Cartograph::Maps::Route const& route);
 		void ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen);
 		event_token RouteTapped(Windows::Foundation::EventHandler<uint32_t> const& handler) { return m_routeTapped.add(handler); }
 		void RouteTapped(event_token const& token) noexcept { m_routeTapped.remove(token); }

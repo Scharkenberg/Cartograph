@@ -83,7 +83,7 @@ namespace carto
 			{ 12, 12, 20, false, false },// MajorRoad
 			{ 11.5f, 14.5, 20, false, false },// Road
 			{ 11.5f, 15.5, 20, false, false },// Poi
-			{ 10, 17, 20, false, false }  // Number
+			{ 10, 15.5, 20, false, false }  // Number
 		} };
 		return styles[size_t(kind)];
 	}

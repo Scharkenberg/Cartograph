@@ -253,14 +253,16 @@ namespace carto
 		auto const away = [&](House const& h) { return std::hypot(h.anchor.x, h.anchor.y); };
 		std::sort(houses.begin(), houses.end(), [&](House const& a, House const& b) { return std::pair{ away(a), a.text } < std::pair{ away(b), b.text }; });
 		double const size = PixelSize(style, dpi);
+		// From further out they stand closer together than one can read, so fewer are shown.
+		double const apart = std::clamp(17 - camera.zoom, 0., 1.) * 5 * dpi;
 		size_t count = 0;
 		for (auto const& h : houses)
 		{
-			if (count >= 300) break;
+			if (count >= 800) break;
 			auto& same = placed[h.text]; // a house and the shops in it all carry its number
 			if (std::any_of(same.begin(), same.end(), [&](Point o) { return std::hypot(o.x - h.at.x, o.y - h.at.y) < 40 * dpi; })) continue;
 			Shape const& shape = shaper.Get(std::string(h.text), style.strong, false);
-			double const hw = shape.width * size / 2 + 2 * dpi, hh = shape.height * size / 2;
+			double const hw = shape.width * size / 2 + 2 * dpi + apart, hh = shape.height * size / 2 + apart / 2;
 			Box const box{ h.at.x - hw, h.at.y - hh, h.at.x + hw, h.at.y + hh };
 			if (shape.glyphs.empty() || !taken.Free(box)) continue;
 			taken.Take(box);
