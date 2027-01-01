@@ -54,4 +54,5 @@ jobs:
       - name: Run it here
         if: matrix.platform == 'Win32'
         timeout-minutes: 6
+        shell: powershell # the Appx commands do not load in PowerShell 7 here
         run: ..\tests\run-app.ps1 -Package $env:APPX -Folder $env:OUT
