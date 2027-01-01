@@ -100,6 +100,49 @@ namespace
 		return kind;
 	}
 
+	// "Mo-Fr 08:00-18:00; PH off" as people would write it, a line for each part.
+	std::wstring Hours(std::wstring_view text)
+	{
+		if (text == L"24/7") return L"Always open";
+		static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{ { L"Mo", L"Mon" }, { L"Tu", L"Tue" }, { L"We", L"Wed" }, { L"Th", L"Thu" }, { L"Fr", L"Fri" }, { L"Sa", L"Sat" }, { L"Su", L"Sun" },
+			{ L"PH", L"Public holidays" }, { L"SH", L"School holidays" }, { L"off", L"closed" } };
+		std::wstring out;
+		for (size_t at = 0; at < text.size();)
+		{
+			size_t end = at;
+			while (end < text.size() && std::iswalpha(text[end])) ++end;
+			if (end > at)
+			{
+				std::wstring word(text.substr(at, end - at));
+				for (auto const& [from, to] : words) if (word == from) { word = to; break; }
+				out += word;
+				at = end;
+				continue;
+			}
+			if (text[at] == L';')
+			{
+				out += L'\n';
+				while (at + 1 < text.size() && text[at + 1] == L' ') ++at;
+			}
+			else out += text[at];
+			++at;
+		}
+		return out;
+	}
+
+	// The first of several, which are kept apart by semicolons.
+	std::wstring First(hstring const& text)
+	{
+		std::wstring const all(text);
+		return all.substr(0, all.find(L';'));
+	}
+
+	void Launch(std::wstring const& link)
+	{
+		try { Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(link)); }
+		catch (hresult_error const&) {} // not a link; already in the log
+	}
+
 	std::wstring NameOf(Spot const& s) { return !s.Name.empty() ? std::wstring(s.Name) : s.Kind.empty() ? Coordinates(s.Latitude, s.Longitude) : Kind(std::wstring(s.Kind)); }
 
 	// How close a place wants to be seen.
@@ -203,6 +246,16 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		}
 		SavePlaces();
 		Write();
+	});
+	Find<Button>(L"SpotPhone").Click([this](auto&&, auto&&) {
+		std::wstring number = L"tel:";
+		for (wchar_t const c : First(m_details.Phone)) if ((c >= L'0' && c <= L'9') || c == L'+') number += c;
+		Launch(number);
+	});
+	Find<Button>(L"SpotWeb").Click([this](auto&&, auto&&) {
+		// Anyone can write into OpenStreetMap, so nothing but a web page is opened.
+		auto const link = First(m_details.Website);
+		Launch(link.starts_with(L"http://") || link.starts_with(L"https://") ? link : L"https://" + link);
 	});
 	Find<Button>(L"SpotCopy").Click([this](auto&&, auto&&) {
 		if (!m_spot) return;
@@ -314,7 +367,8 @@ void Chrome::Arrange()
 	m_wide = width >= 600 || width > height;
 	// On a phone the search takes the whole screen, and the keyboard needs half of it.
 	bool const whole = !m_wide && m_bar == Bar::Search;
-	double const most = std::max(100.0, height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
+	// A place leaves the middle of the map free, where its pin is.
+	double const most = std::max(100.0, !m_wide && m_bar == Bar::Spot ? std::max(height * 0.46, 200.0) + bottom : height - top - (m_wide ? bottom + 20 : whole ? 0 : 56));
 	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
 	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
 	m_sheet.Width(m_wide ? std::min(340.0, width * 0.56) : std::nan(""));
@@ -404,6 +458,22 @@ void Chrome::WriteSpot()
 		if (part.empty() || part == name || (kind == L"road" && part == around.Street)) continue;
 		address += (address.empty() ? part == around.Street ? L"Near " : L"" : L", ") + std::wstring(part);
 	}
+	if (!m_details.Street.empty()) // a region knows it exactly
+	{
+		address = m_details.Street + (m_details.Number.empty() ? L"" : L" " + m_details.Number);
+		if (!m_details.Town.empty()) address += L", " + (m_details.Postcode.empty() ? L"" : m_details.Postcode + L" ") + m_details.Town;
+	}
+	auto const fill = [this](wchar_t const* text, wchar_t const* line, std::wstring const& value) {
+		SetText(Find<TextBlock>(text), value);
+		Find(line).Visibility(value.empty() ? Visibility::Collapsed : Visibility::Visible);
+	};
+	fill(L"SpotHours", L"SpotHours", Hours(m_details.Hours));
+	fill(L"SpotPhoneText", L"SpotPhone", First(m_details.Phone));
+	auto web = First(m_details.Website);
+	if (auto const at = web.find(L"://"); at != web.npos) web.erase(0, at + 3);
+	if (web.starts_with(L"www.")) web.erase(0, 4);
+	if (web.ends_with(L'/')) web.pop_back();
+	fill(L"SpotWebText", L"SpotWeb", web);
 	auto const where = Find<TextBlock>(L"SpotAddress");
 	SetText(where, address.empty() ? L" " : address); // its line is kept free until it is known
 	where.Visibility(large ? Visibility::Collapsed : Visibility::Visible);
@@ -540,6 +610,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 		name.FontSize(15);
 		name.TextTrimming(TextTrimming::CharacterEllipsis);
 		std::wstring line = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
+		if (!s.Town.empty() && s.Town != s.Name) line += (line.empty() ? L"" : L", ") + std::wstring(s.Town);
 		if (m_here) line += (line.empty() ? L"" : L", ") + Length(Meters(m_here->first, m_here->second, s.Latitude, s.Longitude)) + L" away";
 		about.Text(line);
 		about.FontSize(13);
@@ -576,6 +647,8 @@ void Chrome::Select(Spot const& spot, bool go)
 {
 	ShowSettings(false);
 	m_spot = spot;
+	m_details = {};
+	if (!spot.Name.empty()) FindDetails(spot);
 	EndSearch();
 	ShowBar(Bar::Spot);
 	Find<TextBlock>(L"SpotCopied").Text(L"\uE8C8");
@@ -588,6 +661,17 @@ void Chrome::Select(Spot const& spot, bool go)
 	}
 	Write();
 	if (!go) Uncover(spot);
+}
+
+fire_and_forget Chrome::FindDetails(Spot spot)
+{
+	Cartograph::Maps::PlaceDetails details;
+	try { details = co_await m_map.GetDetailsAsync(spot); }
+	catch (hresult_error const&) { co_return; } // already in the log
+	if (!m_spot || *m_spot != spot || details == Cartograph::Maps::PlaceDetails{}) co_return;
+	m_details = details;
+	Write();
+	Uncover(spot);
 }
 
 // Moves the map when the sheet lies over the place. The tilt is left out, as the place only has to come into sight.
@@ -815,6 +899,7 @@ void Chrome::ShowRegions()
 			list.Children().Append(line);
 			m_regions.emplace_back(r, about);
 		}
+		if (Find(L"Settings").Visibility() == Visibility::Visible) ShowOffers();
 		Find(L"NoRegions").Visibility(m_regions.empty() ? Visibility::Visible : Visibility::Collapsed);
 	}
 	for (uint32_t i = 0; i < regions.Size(); ++i)
@@ -827,6 +912,42 @@ void Chrome::ShowRegions()
 		else swprintf_s(text, L"%ls at %u %%, %.1f MB", r.State == RegionState::Loading ? L"Loading" : r.State == RegionState::Paused ? L"Paused" : L"Stopped by an error", part, size);
 		SetText(m_regions[i].second, text);
 	}
+}
+
+fire_and_forget Chrome::ShowOffers()
+{
+	std::vector<Cartograph::Maps::RegionOffer> offers;
+	bool reached = true;
+	try { for (auto const& o : co_await m_map.GetRegionOffersAsync()) if (!o.Installed || o.Newer) offers.push_back(o); }
+	catch (hresult_error const&) { reached = false; }
+	auto const about = Find<TextBlock>(L"OffersAbout");
+	about.Text(reached ? L"Ready-made regions, with every address and with the hours, phone and website of places:" : L"Ready-made regions are listed here when there is a connection.");
+	about.Visibility(reached && offers.empty() ? Visibility::Collapsed : Visibility::Visible);
+	auto const list = Find<StackPanel>(L"Offers");
+	list.Children().Clear();
+	for (auto const& o : offers)
+	{
+		wchar_t text[160];
+		swprintf_s(text, L"%ls %ls, %.0f MB%ls", o.Installed ? L"Update" : L"Download", o.Name.c_str(), std::max(1.0, o.Bytes / 1e6), o.Installed ? L"" : L" and the map");
+		Button b;
+		b.Content(box_value(text));
+		b.Margin({ 0, 8, 0, 0 });
+		b.Click([this, id = o.Id](auto&& sender, auto&&) {
+			sender.template as<Button>().IsEnabled(false);
+			Install(id);
+		});
+		list.Children().Append(b);
+	}
+}
+
+fire_and_forget Chrome::Install(hstring id)
+{
+	std::wstring problem;
+	try { co_await m_map.InstallRegionAsync(id); }
+	catch (hresult_error const& e) { problem = L"The download did not start: " + std::wstring(e.message()); }
+	if (problem.empty()) { ShowOffers(); co_return; }
+	for (auto const& b : Find<StackPanel>(L"Offers").Children()) b.as<Button>().IsEnabled(true);
+	Find<TextBlock>(L"OffersAbout").Text(problem);
 }
 
 // ---- my location ----
@@ -916,7 +1037,11 @@ void Chrome::SavePlaces()
 
 // ---- settings ----
 
-void Chrome::ShowSettings(bool show) { Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed); }
+void Chrome::ShowSettings(bool show)
+{
+	Find(L"Settings").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+	if (show) ShowOffers();
+}
 
 void Chrome::SetLook(Look look, bool remember)
 {

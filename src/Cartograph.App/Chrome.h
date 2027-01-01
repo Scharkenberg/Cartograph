@@ -56,6 +56,7 @@ private:
 	winrt::fire_and_forget FindNames(std::wstring text);
 	void Select(winrt::Cartograph::Maps::Spot const& spot, bool go);
 	void Deselect();
+	winrt::fire_and_forget FindDetails(winrt::Cartograph::Maps::Spot spot);
 	void Measure(double latitude, double longitude);
 	void ShowMeasured();
 
@@ -64,6 +65,8 @@ private:
 	void WriteArea();
 	winrt::fire_and_forget LoadArea();
 	void ShowRegions(); // after they changed
+	winrt::fire_and_forget ShowOffers(); // ready-made regions, from the network
+	winrt::fire_and_forget Install(winrt::hstring id);
 	void Share();
 	void Uncover(winrt::Cartograph::Maps::Spot const& spot);
 	void LocateClick();
@@ -96,6 +99,7 @@ private:
 	Location m_location;
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
+	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
 	std::vector<double> m_line; // latitude, longitude, latitude...
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;

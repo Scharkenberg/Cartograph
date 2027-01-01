@@ -168,7 +168,8 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel x:Name="Results" Padding="0,4"/></ScrollViewer>
       </Grid>
 
-      <StackPanel x:Name="SpotBar" Visibility="Collapsed">
+      <Grid x:Name="SpotBar" Visibility="Collapsed">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <StackPanel Margin="16,12,0,4">
@@ -178,16 +179,23 @@ constexpr wchar_t ChromeXaml[] = LR"(
           </StackPanel>
           <Button x:Name="SpotClose" Grid.Column="1" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
         </Grid>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
+        <TextBlock x:Name="SpotHours" FontSize="14" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" Margin="16,6,16,6" Visibility="Collapsed"/>
+        <Button x:Name="SpotPhone" Style="{StaticResource Flat}" Height="40" Padding="16,0" Visibility="Collapsed"><Grid>
+          <TextBlock x:Name="SpotPhoneText" FontSize="14" Margin="0,0,28,0" TextTrimming="CharacterEllipsis"/><TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Right" Foreground="{ThemeResource Soft}" Text="&#xE717;"/></Grid></Button>
+        <Button x:Name="SpotWeb" Style="{StaticResource Flat}" Height="40" Padding="16,0" Visibility="Collapsed"><Grid>
+          <TextBlock x:Name="SpotWebText" FontSize="14" Margin="0,0,28,0" TextTrimming="CharacterEllipsis"/><TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Right" Foreground="{ThemeResource Soft}" Text="&#xE774;"/></Grid></Button>
         <Button x:Name="SpotCopy" Style="{StaticResource Flat}" Height="40" Padding="16,0" ToolTipService.ToolTip="Copy"><Grid>
           <TextBlock x:Name="SpotAt" FontSize="14" Foreground="{ThemeResource Soft}"/>
           <TextBlock x:Name="SpotCopied" Style="{StaticResource Glyph}" HorizontalAlignment="Right" Foreground="{ThemeResource Soft}" Text="&#xE8C8;"/></Grid></Button>
-        <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
+        </StackPanel></ScrollViewer>
+        <Grid Grid.Row="2" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="SpotSave" Style="{StaticResource Action}" Content="Save"/>
           <Button x:Name="SpotShare" Grid.Column="1" Style="{StaticResource Action}" Content="Share"/>
           <Button x:Name="SpotMeasure" Grid.Column="2" Style="{StaticResource Action}" Content="Measure"/>
         </Grid>
-      </StackPanel>
+      </Grid>
 
       <StackPanel x:Name="MeasureBar" Visibility="Collapsed">
         <TextBlock x:Name="Measured" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" Margin="16,12,16,0"/>
@@ -222,7 +230,9 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <TextBlock Text="Offline maps" FontSize="18" Margin="0,8,0,4"/>
         <TextBlock x:Name="NoRegions" TextWrapping="Wrap" Foreground="{ThemeResource Soft}" Text="Areas that you download work without a connection."/>
         <StackPanel x:Name="Regions" Margin="-16,0,0,0"/>
-        <Button x:Name="AreaChoose" Content="Download an area" Margin="0,10,0,0"/>
+        <TextBlock x:Name="OffersAbout" TextWrapping="Wrap" Margin="0,14,0,0" Visibility="Collapsed"/>
+        <StackPanel x:Name="Offers"/>
+        <Button x:Name="AreaChoose" Content="Choose an area on the map" Margin="0,10,0,0"/>
         <TextBlock Text="Colors" FontSize="18" Margin="0,24,0,4"/>
         <RadioButton x:Name="LookSystem" GroupName="Look" Content="Same as Windows"/>
         <RadioButton x:Name="LookLight" GroupName="Look" Content="Light"/>
