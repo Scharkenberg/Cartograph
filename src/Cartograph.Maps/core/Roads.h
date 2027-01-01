@@ -14,6 +14,7 @@
 #include "Guide.h"
 #include <array>
 #include <compare>
+#include <limits>
 #include <memory>
 #include <unordered_map>
 
@@ -34,7 +35,7 @@ namespace carto
 		size_t point{}; // where, in the line
 	};
 
-	struct Route { std::vector<Point> line; std::vector<Instruction> steps; double meters{}, seconds{}; std::vector<Point> through; Travel by{}; };
+	struct Route { std::vector<Point> line; std::vector<Instruction> steps; double meters{}, seconds{}; std::vector<Point> through; Travel by{}; double heading{ std::numeric_limits<double>::quiet_NaN() }; }; // heading: at its start, if it was known
 
 	struct Roads
 	{
@@ -81,8 +82,9 @@ namespace carto
 		double from{}; // meters from the start of the route to the place
 	};
 
-	// The fastest way through these points, over all the regions. Nothing when there is none, or when `stop` says so.
-	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop = {});
+	// The fastest way through these points, over all the regions. Nothing when there is none, or when `stop` says so. The heading, in
+	// radians clockwise from north, is that of someone on the move: turning round at the start then takes time as well.
+	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop = {}, double heading = std::numeric_limits<double>::quiet_NaN());
 
 	// Up to three other ways between the ends of a route, the fastest first: little slower, and for a good part elsewhere. None for
 	// a route with stops.
