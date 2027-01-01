@@ -150,7 +150,7 @@ namespace carto
 			if (!all || m_words.empty()) continue;
 			if (m_words.size() > 1) worst = std::max(worst, 0.0);
 			Point const p{ (id.x + double(e.x) / TileExtent) * side, (id.y + double(e.y) / TileExtent) * side };
-			m_found.push_back({ p, std::string(name), std::string(kind), worst * 2 + std::log2(1 + Meters(p, m_center) / 1000) - e.weight, e.weight > 0 });
+			m_found.push_back({ p, std::string(name), std::string(kind), worst * 2 + std::log2(1 + Meters(p, m_center) / 1000) - e.weight, e.weight > 0 , {} });
 			if (m_found.size() > 2000) Tidy(500);
 		}
 	}

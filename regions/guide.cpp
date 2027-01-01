@@ -1,0 +1,471 @@
+// Makes the files that core/Guide.h describes, for every region in the list that lies in one OpenStreetMap file:
+//   guide map.osm.pbf regions.txt europe/germany/sachsen output-folder
+// Then it reads them back with the app's own code and searches them.
+#include "../src/Cartograph.Maps/core/Guide.h"
+#include <osmium/area/assembler.hpp>
+#include <osmium/area/multipolygon_manager.hpp>
+#include <osmium/handler/node_locations_for_ways.hpp>
+#include <osmium/index/map/sparse_mem_array.hpp>
+#include <osmium/io/any_input.hpp>
+#include <osmium/visitor.hpp>
+#include <zlib.h>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <unordered_map>
+
+using namespace carto;
+using Bytes = std::vector<uint8_t>;
+using std::string;
+
+static void Num(Bytes& b, uint64_t v) { while (v > 127) { b.push_back(uint8_t(v) | 128); v >>= 7; } b.push_back(uint8_t(v)); }
+static void Signed(Bytes& b, int64_t v) { Num(b, uint64_t(v) << 1 ^ uint64_t(v >> 63)); }
+static void Put(Bytes& b, std::string_view s) { Num(b, s.size()); b.insert(b.end(), s.begin(), s.end()); }
+
+static Bytes Zip(Bytes const& data)
+{
+	z_stream z{};
+	if (deflateInit2(&z, 9, Z_DEFLATED, 31, 9, Z_DEFAULT_STRATEGY) != Z_OK) throw std::runtime_error("zlib");
+	Bytes out(deflateBound(&z, uLong(data.size())) + 32);
+	z.next_in = const_cast<Bytef*>(data.data());
+	z.avail_in = uInt(data.size());
+	z.next_out = out.data();
+	z.avail_out = uInt(out.size());
+	if (deflate(&z, Z_FINISH) != Z_STREAM_END) throw std::runtime_error("zlib");
+	out.resize(z.total_out);
+	deflateEnd(&z);
+	return out;
+}
+
+struct Step { int64_t x{}, y{}; };
+static Point At(osmium::Location l) { return FromLatLon(l.lat(), l.lon()); }
+static Step ToStep(Point p) { return { std::llround(p.x * Guide::Steps), std::llround(p.y * Guide::Steps) }; }
+static uint64_t Spread(uint64_t v)
+{
+	v = (v | v << 16) & 0x0000ffff0000ffff; v = (v | v << 8) & 0x00ff00ff00ff00ff; v = (v | v << 4) & 0x0f0f0f0f0f0f0f0f;
+	v = (v | v << 2) & 0x3333333333333333; return (v | v << 1) & 0x5555555555555555;
+}
+static uint64_t Curve(Point p) { auto const s = ToStep(p); return Spread(uint64_t(s.x)) | Spread(uint64_t(s.y)) << 1; }
+
+// An administrative area; its edges lie in bands, so that a test looks at a few of them only.
+struct Border
+{
+	static constexpr int Bands = 512;
+	string name;
+	int level{};
+	std::vector<Ring> rings;
+	double left = 1, right = 0, top = 1, bottom = 0;
+	std::vector<std::vector<std::pair<Point, Point>>> bands;
+
+	int Band(double y) const { return std::clamp(int((y - top) / (bottom - top) * Bands), 0, Bands - 1); }
+	void Close()
+	{
+		for (auto const& r : rings) for (auto p : r) { left = std::min(left, p.x); right = std::max(right, p.x); top = std::min(top, p.y); bottom = std::max(bottom, p.y); }
+		bands.resize(Bands);
+		for (auto const& r : rings) for (size_t i = 0; i + 1 < r.size(); ++i)
+			for (int b = Band(std::min(r[i].y, r[i + 1].y)), e = Band(std::max(r[i].y, r[i + 1].y)); b <= e; ++b) bands[size_t(b)].push_back({ r[i], r[i + 1] });
+	}
+	bool Has(Point p) const
+	{
+		if (p.x < left || p.x > right || p.y < top || p.y > bottom) return false;
+		bool in = false;
+		for (auto const& [a, b] : bands[size_t(Band(p.y))]) if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)) in = !in;
+		return in;
+	}
+};
+
+struct Thing { Point at; string name, kind; Details details; };
+struct Number { Point at; string street, number, postcode; };
+struct Road { Point at; string name; };
+
+static string Tag(osmium::TagList const& t, std::initializer_list<char const*> keys)
+{
+	for (auto const k : keys) if (auto const v = t[k]) return v;
+	return {};
+}
+
+// What a named thing is, in OpenStreetMap's words; empty when it is nothing to look for.
+static string KindOf(osmium::TagList const& t)
+{
+	if (auto const p = t["place"])
+	{
+		for (char const* k : { "city", "town", "village", "suburb" }) if (!std::strcmp(p, k)) return p;
+		for (char const* k : { "hamlet", "quarter", "neighbourhood", "isolated_dwelling", "locality", "island", "square" }) if (!std::strcmp(p, k)) return !std::strcmp(p, "neighbourhood") ? "neighborhood" : p;
+	}
+	if (auto const h = t["highway"]) return std::strcmp(h, "bus_stop") ? "" : "bus_stop";
+	if (auto const r = t["railway"]) for (char const* k : { "station", "halt", "tram_stop" }) if (!std::strcmp(r, k)) return k;
+	for (char const* key : { "amenity", "shop", "tourism", "leisure", "historic", "office", "craft", "healthcare", "aeroway", "natural", "waterway", "man_made" })
+	{
+		auto const v = t[key];
+		if (!v || !std::strcmp(v, "no") || std::strchr(v, ';')) continue;
+		if (!std::strcmp(key, "waterway") && std::strcmp(v, "waterfall")) continue;
+		if (!std::strcmp(key, "natural") && !std::strcmp(v, "tree")) continue;
+		return std::strcmp(v, "yes") ? v : key;
+	}
+	return {};
+}
+
+struct Reader : osmium::handler::Handler
+{
+	std::vector<Border> borders;
+	std::vector<Thing> things;
+	std::vector<Number> numbers;
+	std::vector<Road> roads;
+
+	void Take(osmium::TagList const& t, Point at)
+	{
+		Details d;
+		d.street = Tag(t, { "addr:street", "addr:place" });
+		d.number = Tag(t, { "addr:housenumber" });
+		d.postcode = Tag(t, { "addr:postcode" });
+		if (!d.street.empty() && !d.number.empty()) numbers.push_back({ at, d.street, d.number, d.postcode });
+		auto const name = t["name"];
+		if (!name) return;
+		auto kind = KindOf(t);
+		if (kind.empty()) return;
+		d.hours = Tag(t, { "opening_hours" });
+		d.phone = Tag(t, { "phone", "contact:phone", "contact:mobile" });
+		d.website = Tag(t, { "website", "contact:website", "url" });
+		things.push_back({ at, name, std::move(kind), std::move(d) });
+	}
+	void node(osmium::Node const& n) { if (!n.tags().empty()) Take(n.tags(), At(n.location())); }
+	void way(osmium::Way const& w)
+	{
+		if (w.tags().empty()) return;
+		double x = 0, y = 0;
+		size_t n = 0;
+		for (auto const& r : w.nodes()) if (r.location().valid()) { auto const p = At(r.location()); x += p.x; y += p.y; ++n; }
+		if (!n) return;
+		auto const name = w.tags()["name"];
+		auto const highway = w.tags()["highway"];
+		if (highway && name && w.nodes().size() > 1)
+		{
+			if (auto const l = w.nodes()[w.nodes().size() / 2].location(); l.valid()) roads.push_back({ At(l), name });
+			return;
+		}
+		Take(w.tags(), { x / double(n), y / double(n) });
+	}
+	void area(osmium::Area const& a)
+	{
+		auto const& t = a.tags();
+		auto const boundary = t["boundary"];
+		auto const level = t["admin_level"];
+		bool const border = boundary && level && !std::strcmp(boundary, "administrative") && t["name"];
+		Border b;
+		Point sum{};
+		size_t n = 0;
+		auto const add = [&](auto const& ring) {
+			auto& r = b.rings.emplace_back();
+			for (auto const& node : ring) { r.push_back(At(node.location())); sum.x += r.back().x; sum.y += r.back().y; ++n; }
+		};
+		for (auto const& outer : a.outer_rings()) { add(outer); if (border) for (auto const& inner : a.inner_rings(outer)) add(inner); }
+		if (!n) return;
+		if (!border) { Take(t, { sum.x / double(n), sum.y / double(n) }); return; }
+		b.name = t["name"];
+		b.level = std::atoi(level);
+		b.Close();
+		borders.push_back(std::move(b));
+	}
+};
+
+struct Item { Point at; string kind, name, postcode; uint32_t town{}; Details details; std::vector<std::pair<string, Point>> numbers; int weight{}; };
+
+static int WeightOf(Item const& i)
+{
+	auto const is = [&](std::initializer_list<char const*> kinds) { return std::any_of(kinds.begin(), kinds.end(), [&](char const* k) { return i.kind == k; }); };
+	return is({ "city" }) ? 7 : is({ "town" }) ? 5 : is({ "village", "suburb", "station" }) ? 3 : is({ "road", "hamlet", "halt", "neighborhood", "quarter", "attraction", "museum", "hospital", "castle" }) ? 1 : 0;
+}
+
+// Leaves out points that are less than `tolerance` from the line.
+static void Simplify(Ring const& in, size_t a, size_t b, double tolerance, Ring& out)
+{
+	double most = 0;
+	size_t at = a;
+	double const dx = in[b].x - in[a].x, dy = in[b].y - in[a].y, l = std::hypot(dx, dy);
+	for (size_t i = a + 1; i < b; ++i)
+	{
+		double const d = l > 0 ? std::abs((in[i].x - in[a].x) * dy - (in[i].y - in[a].y) * dx) / l : std::hypot(in[i].x - in[a].x, in[i].y - in[a].y);
+		if (d > most) { most = d; at = i; }
+	}
+	if (most > tolerance) { Simplify(in, a, at, tolerance, out); Simplify(in, at, b, tolerance, out); }
+	else out.push_back(in[b]);
+}
+
+static std::vector<string> Split(string const& s, char by)
+{
+	std::vector<string> parts;
+	for (size_t i = 0; i <= s.size();)
+	{
+		size_t const e = std::min(s.find(by, i), s.size());
+		auto p = s.substr(i, e - i);
+		p.erase(0, std::min(p.find_first_not_of(" \t\r"), p.size()));
+		p.erase(p.find_last_not_of(" \t\r") + 1);
+		parts.push_back(p);
+		i = e + 1;
+	}
+	return parts;
+}
+
+static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> const& districts, Reader const& all, std::vector<Border const*> const& towns)
+{
+	auto const inside = [&](Point p) { return std::any_of(districts.begin(), districts.end(), [&](Border const* b) { return b->Has(p); }); };
+	std::vector<Border const*> used;
+	auto const townAt = [&](Point p) -> uint32_t {
+		static Border const* last = nullptr; // neighbors are mostly in the same town
+		if (!last || !last->Has(p)) { auto const it = std::find_if(towns.begin(), towns.end(), [&](Border const* b) { return b->Has(p); }); last = it == towns.end() ? nullptr : *it; }
+		if (!last) return 0;
+		auto const it = std::find(used.begin(), used.end(), last);
+		if (it == used.end()) { used.push_back(last); return uint32_t(used.size()); }
+		return uint32_t(it - used.begin() + 1);
+	};
+
+	std::vector<Item> items;
+	// Streets: one for each name and town, from its house numbers and its roads.
+	struct Street { std::vector<std::pair<string, Point>> numbers; std::map<string, int> postcodes; std::vector<Point> roads; };
+	std::map<std::pair<uint32_t, string>, Street> streets;
+	for (auto const& n : all.numbers) if (inside(n.at)) { auto& s = streets[{ townAt(n.at), n.street }]; s.numbers.push_back({ n.number, n.at }); if (!n.postcode.empty()) ++s.postcodes[n.postcode]; }
+	for (auto const& r : all.roads) if (inside(r.at)) streets[{ townAt(r.at), r.name }].roads.push_back(r.at);
+	size_t addresses = 0;
+	for (auto& [key, s] : streets)
+	{
+		Item i;
+		i.kind = "road";
+		i.name = key.second;
+		i.town = key.first;
+		for (auto const& p : s.postcodes) if (i.postcode.empty() || p.second > s.postcodes[i.postcode]) i.postcode = p.first;
+		// In the middle, but on the street.
+		std::vector<Point> const* on = &s.roads;
+		std::vector<Point> houses;
+		if (on->empty()) { for (auto const& n : s.numbers) houses.push_back(n.second); on = &houses; }
+		Point mean{};
+		for (auto p : *on) { mean.x += p.x / double(on->size()); mean.y += p.y / double(on->size()); }
+		i.at = *std::min_element(on->begin(), on->end(), [&](Point a, Point b) { return std::hypot(a.x - mean.x, a.y - mean.y) < std::hypot(b.x - mean.x, b.y - mean.y); });
+		std::sort(s.numbers.begin(), s.numbers.end(), [](auto const& a, auto const& b) { int const m = std::atoi(a.first.c_str()), n = std::atoi(b.first.c_str()); return m != n ? m < n : a.first < b.first; });
+		s.numbers.erase(std::unique(s.numbers.begin(), s.numbers.end(), [](auto const& a, auto const& b) { return a.first == b.first; }), s.numbers.end());
+		i.numbers = std::move(s.numbers);
+		addresses += i.numbers.size();
+		items.push_back(std::move(i));
+	}
+	size_t const roads = items.size();
+	// Places. A stop has a sign on each side of the road, and a place can be both a point and a building.
+	std::unordered_map<string, std::vector<size_t>> known;
+	size_t details = 0;
+	for (auto const& t : all.things)
+	{
+		if (!inside(t.at)) continue;
+		auto& same = known[t.kind + "|" + t.name];
+		double const apart = t.kind == "bus_stop" || t.kind == "tram_stop" ? 400 : 100;
+		if (auto const it = std::find_if(same.begin(), same.end(), [&](size_t i) { return Meters(items[i].at, t.at) < apart; }); it != same.end())
+		{
+			auto& d = items[*it].details;
+			if (d.street.empty()) { d.street = t.details.street; d.number = t.details.number; d.postcode = t.details.postcode; }
+			if (d.hours.empty()) d.hours = t.details.hours;
+			if (d.phone.empty()) d.phone = t.details.phone;
+			if (d.website.empty()) d.website = t.details.website;
+			continue;
+		}
+		same.push_back(items.size());
+		Item i;
+		i.at = t.at;
+		i.kind = t.kind;
+		i.name = t.name;
+		i.town = townAt(t.at);
+		i.details = t.details;
+		items.push_back(std::move(i));
+	}
+	for (auto& i : items) { i.weight = WeightOf(i); details += !i.details.hours.empty() || !i.details.phone.empty() || !i.details.website.empty(); }
+	std::sort(items.begin(), items.end(), [](Item const& a, Item const& b) { return std::pair(Curve(a.at), a.name) < std::pair(Curve(b.at), b.name); });
+
+	std::map<string, size_t> often;
+	for (auto const& i : items) ++often[i.kind];
+	std::vector<string> kinds{ "road" };
+	for (auto const& [k, n] : often) if (k != "road") kinds.push_back(k);
+	std::sort(kinds.begin() + 1, kinds.end(), [&](string const& a, string const& b) { return often[a] > often[b]; });
+	std::map<string, uint32_t> kindIndex;
+	for (size_t i = 0; i < kinds.size(); ++i) kindIndex[kinds[i]] = uint32_t(i);
+
+	Bytes file(sizeof(GuideHead)), blocks, wordBlocks;
+	std::map<string, std::vector<std::pair<uint32_t, uint32_t>>> words;
+	string folded;
+	size_t blockCount = 0;
+	for (size_t from = 0; from < items.size(); from += Guide::PerBlock, ++blockCount)
+	{
+		size_t const to = std::min(items.size(), from + Guide::PerBlock);
+		Step low{ INT64_MAX, INT64_MAX }, high{};
+		for (size_t i = from; i < to; ++i) { auto const s = ToStep(items[i].at); low = { std::min(low.x, s.x), std::min(low.y, s.y) }; high = { std::max(high.x, s.x), std::max(high.y, s.y) }; }
+		Bytes b;
+		for (size_t n = from; n < to; ++n)
+		{
+			auto const& i = items[n];
+			auto s = ToStep(i.at);
+			Num(b, uint64_t(s.x - low.x)); Num(b, uint64_t(s.y - low.y));
+			Num(b, kindIndex[i.kind]); Put(b, i.name); Num(b, i.town);
+			if (i.kind == "road")
+			{
+				Put(b, i.postcode);
+				Num(b, i.numbers.size());
+				for (auto const& [number, at] : i.numbers) { auto const p = ToStep(at); Put(b, number); Signed(b, p.x - s.x); Signed(b, p.y - s.y); s = p; }
+			}
+			else
+			{
+				auto const& d = i.details;
+				Num(b, unsigned(!d.street.empty()) | unsigned(!d.hours.empty()) << 1 | unsigned(!d.phone.empty()) << 2 | unsigned(!d.website.empty()) << 3);
+				if (!d.street.empty()) { Put(b, d.street); Put(b, d.number); Put(b, d.postcode); }
+				for (auto const v : { &d.hours, &d.phone, &d.website }) if (!v->empty()) Put(b, *v);
+			}
+			Fold(i.name, folded);
+			auto list = Words(folded);
+			for (size_t w = 0; w < list.size(); ++w)
+				if (std::find(list.begin(), list.begin() + std::ptrdiff_t(w), list[w]) == list.begin() + std::ptrdiff_t(w)) words[list[w]].push_back({ uint32_t(n), uint32_t(w == 0) << 3 | uint32_t(i.weight) });
+		}
+		auto const z = Zip(b);
+		file.insert(file.end(), z.begin(), z.end());
+		Num(blocks, z.size()); Num(blocks, uint64_t(low.x)); Num(blocks, uint64_t(low.y)); Num(blocks, uint64_t(high.x - low.x)); Num(blocks, uint64_t(high.y - low.y));
+	}
+	size_t const itemBytes = file.size();
+
+	size_t wordCount = 0;
+	for (auto it = words.begin(); it != words.end(); ++wordCount)
+	{
+		Bytes b;
+		string const first = it->first;
+		for (string last; it != words.end() && b.size() < 16384; ++it)
+		{
+			auto const& w = it->first;
+			size_t const shared = size_t(std::mismatch(w.begin(), w.begin() + std::ptrdiff_t(std::min(w.size(), last.size())), last.begin()).first - w.begin());
+			Num(b, shared); Put(b, std::string_view(w).substr(shared));
+			Bytes list;
+			uint32_t item = 0;
+			for (auto const& [i, flags] : it->second) { Num(list, uint64_t(i - item) << 4 | flags); item = i; }
+			Num(b, it->second.size()); Num(b, list.size());
+			b.insert(b.end(), list.begin(), list.end());
+			last = w;
+		}
+		auto const z = Zip(b);
+		file.insert(file.end(), z.begin(), z.end());
+		Num(wordBlocks, z.size()); Put(wordBlocks, first);
+	}
+
+	Bytes dir;
+	Put(dir, title);
+	Num(dir, districts.size());
+	size_t corners = 0;
+	for (auto const* d : districts)
+	{
+		std::vector<Ring> rings;
+		for (auto const& r : d->rings)
+		{
+			Ring s{ r[0] };
+			Simplify(r, 0, r.size() - 1, 100 / 40'075'017.0 * 1.6, s); // about 100 m
+			if (s.size() > 3) { corners += s.size(); rings.push_back(std::move(s)); }
+		}
+		Num(dir, rings.size());
+		for (auto const& r : rings) { Num(dir, r.size()); Step last; for (auto p : r) { auto const s = ToStep(p); Signed(dir, s.x - last.x); Signed(dir, s.y - last.y); last = s; } }
+	}
+	Num(dir, kinds.size());
+	for (auto const& k : kinds) Put(dir, k);
+	Num(dir, used.size());
+	for (auto const* t : used)
+	{
+		// Where its own place is, else the middle of its border.
+		Point at{ (t->left + t->right) / 2, (t->top + t->bottom) / 2 };
+		for (auto const& i : items) if (i.name == t->name && (i.kind == "city" || i.kind == "town" || i.kind == "village") && t->Has(i.at)) { at = i.at; break; }
+		auto const s = ToStep(at);
+		Put(dir, t->name); Num(dir, uint64_t(s.x)); Num(dir, uint64_t(s.y));
+	}
+	Num(dir, blockCount); dir.insert(dir.end(), blocks.begin(), blocks.end());
+	Num(dir, wordCount); dir.insert(dir.end(), wordBlocks.begin(), wordBlocks.end());
+	auto const z = Zip(dir);
+	GuideHead const head{ GuideHead::Mark, day, uint32_t(z.size()), 0, file.size() };
+	size_t const wordBytes = file.size() - itemBytes;
+	file.insert(file.end(), z.begin(), z.end());
+	std::memcpy(file.data(), &head, sizeof head);
+	printf("%s: %zu roads with %zu addresses, %zu places, %zu of them with hours, phone or website; %zu towns, %zu kinds, %zu words, outline of %zu corners\n"
+		"  %.2f MB: places and addresses %.2f, words %.2f, directory %.3f\n", title.c_str(), roads, addresses, items.size() - roads, details, used.size(), kinds.size(), words.size(), corners,
+		double(file.size()) / 1e6, double(itemBytes) / 1e6, double(wordBytes) / 1e6, double(z.size()) / 1e6);
+	return file;
+}
+
+int main(int argc, char** argv)
+try
+{
+	if (argc < 5) { std::cerr << "guide map.osm.pbf regions.txt europe/germany/sachsen output-folder\n"; return 2; }
+	osmium::io::File const input{ argv[1] };
+	string const folder = argv[4];
+
+	osmium::area::Assembler::config_type config;
+	config.create_way_polygons = false;
+	osmium::TagsFilter filter{ false };
+	filter.add_rule(true, "admin_level", "6");
+	filter.add_rule(true, "admin_level", "8");
+	for (char const* k : { "amenity", "shop", "tourism", "leisure", "historic", "healthcare", "addr:housenumber" }) filter.add_rule(true, k);
+	osmium::area::MultipolygonManager<osmium::area::Assembler> manager{ config, filter };
+	osmium::relations::read_relations(input, manager);
+
+	Reader all;
+	uint32_t day = 0;
+	{
+		using Index = osmium::index::map::SparseMemArray<osmium::unsigned_object_id_type, osmium::Location>;
+		Index index;
+		osmium::handler::NodeLocationsForWays<Index> where{ index };
+		where.ignore_errors();
+		osmium::io::Reader reader{ input };
+		if (auto const stamp = reader.header().get("osmosis_replication_timestamp"); !stamp.empty()) day = uint32_t(osmium::Timestamp(stamp.c_str()).seconds_since_epoch() / 86400);
+		osmium::apply(reader, where, all, manager.handler([&](osmium::memory::Buffer&& buffer) { osmium::apply(buffer, all); }));
+		reader.close();
+	}
+	printf("read: %zu borders, %zu named places, %zu addresses, %zu named roads\n", all.borders.size(), all.things.size(), all.numbers.size(), all.roads.size());
+	if (!day) day = uint32_t(std::time(nullptr) / 86400);
+
+	// A town is a municipality, or a city that is a district of its own.
+	std::vector<Border const*> towns;
+	for (auto const& b : all.borders) if (b.level == 8) towns.push_back(&b);
+	for (auto const& b : all.borders) if (b.level == 6) towns.push_back(&b);
+
+	string catalog;
+	std::ifstream list(argv[2]);
+	for (string line; std::getline(list, line);)
+	{
+		auto const part = Split(line, '|');
+		if (line.empty() || line[0] == '#' || part.size() != 5 || part[3] != argv[3]) continue;
+		std::vector<Border const*> districts;
+		for (auto const& name : Split(part[4], ';'))
+		{
+			auto const it = std::find_if(all.borders.begin(), all.borders.end(), [&](Border const& b) { return b.level == 6 && b.name == name; });
+			if (it == all.borders.end())
+			{
+				std::cerr << part[0] << ": there is no district \"" << name << "\" among";
+				for (auto const& b : all.borders) if (b.level == 6) std::cerr << " \"" << b.name << '"';
+				std::cerr << '\n';
+				return 1;
+			}
+			districts.push_back(&*it);
+		}
+		auto const file = Make(part[1], day, districts, all, towns);
+		std::ofstream(folder + "/" + part[0] + ".guide", std::ios::binary).write(reinterpret_cast<char const*>(file.data()), std::streamsize(file.size()));
+		catalog += string(catalog.empty() ? "" : ",\n") + "{\"id\":\"" + part[0] + "\",\"name\":\"" + part[1] + "\",\"group\":\"" + part[2] + "\",\"day\":" + std::to_string(day) + ",\"bytes\":" + std::to_string(file.size()) + "}";
+
+		size_t reads = 0, bytes = 0;
+		Guide const guide([&](uint64_t at, uint32_t size) { ++reads; bytes += size; if (at + size > file.size()) throw std::runtime_error("read past the end"); return Bytes(file.begin() + std::ptrdiff_t(at), file.begin() + std::ptrdiff_t(at + size)); });
+		Point center{};
+		for (auto const* d : districts) { center.x += (d->left + d->right) / 2 / double(districts.size()); center.y += (d->top + d->bottom) / 2 / double(districts.size()); }
+		for (int i = 5; i < argc; ++i)
+		{
+			reads = bytes = 0;
+			auto const start = std::chrono::steady_clock::now();
+			auto const found = guide.Find(argv[i], center, 5);
+			printf("  \"%s\": %.1f ms, %zu reads, %zu KB\n", argv[i], std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), reads, bytes >> 10);
+			for (auto const& f : found)
+			{
+				auto const d = f.kind == "road" ? std::nullopt : guide.Lookup(f.at, f.name);
+				printf("    %s (%s, %s)%s%s %s %s %s %s\n", f.name.c_str(), f.kind.c_str(), f.town.c_str(), d ? " " : "", d ? d->street.c_str() : "", d ? d->number.c_str() : "", d ? d->hours.c_str() : "", d ? d->phone.c_str() : "", d ? d->website.c_str() : "");
+			}
+		}
+	}
+	if (catalog.empty()) { std::cerr << "the list has no region of " << argv[3] << '\n'; return 1; }
+	std::ofstream(folder + "/regions.json", std::ios::binary) << "[" << catalog << "]\n";
+}
+catch (std::exception const& e) { std::cerr << "failed: " << e.what() << '\n'; return 1; }
