@@ -55,6 +55,12 @@ public static class Touch {
     for (int i = 1; i <= 40; i++) { Move(0, ax + (ax2 - ax) * i / 40, ay + (ay2 - ay) * i / 40); Move(1, bx + (bx2 - bx) * i / 40, by + (by2 - by) * i / 40); }
     Up(0); Up(1);
   }
+  // Three fingers swipe together. When the system takes them away, all go at once and are marked as canceled.
+  public static void Three(int y, int y2, bool taken) {
+    for (uint f = 0; f < 3; f++) Down(f, 450 + (int)f * 90, y);
+    for (int i = 1; i <= 20; i++) for (uint f = 0; f < 3; f++) Move(f, 450 + (int)f * 90, y + (y2 - y) * i / 20);
+    for (uint f = 0; f < 3; f++) { Send(f, taken ? 0x48000u : 0x40000u); fingers.Remove(f); }
+  }
   // Up to five fingers that come, go and run about without any sense.
   public static int Storm(int steps) {
     var r = new Random(1); int most = 0;
@@ -93,6 +99,10 @@ foreach ($case in @(
 		Start-Sleep 1
 		[Touch]::Two(470, 400, 670, 400, 570, 300, 570, 500) # a quarter turn
 		Start-Sleep 1
+		$manager = (Get-Process dwm).Id
+		foreach ($taken in $false, $true) { [Touch]::Three(560, 220, $taken); [Touch]::Three(220, 560, $taken) }
+		"window manager: $manager before three fingers, $((Get-Process dwm).Id) after"
+		if ("$manager" -ne "$((Get-Process dwm).Id)") { $failed = $true }
 		"fingers at once: $([Touch]::Storm(900))"
 		Start-Sleep 3
 		[Touch]::Down(0, 500, 300); foreach ($i in 1..20) { [Touch]::Move(0, 500 + $i * 5, 300 + $i * 5) }; Start-Sleep -Milliseconds 90; [Touch]::Up(0)

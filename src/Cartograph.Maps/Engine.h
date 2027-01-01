@@ -60,7 +60,7 @@ namespace carto
 
 		void Pressed(winrt::Windows::UI::Input::PointerPoint const& p);
 		void Moved(winrt::Windows::UI::Input::PointerPoint const& p);
-		void Released(uint32_t id);
+		void Released(uint32_t id, wchar_t const* how);
 		void Wheel(winrt::Windows::UI::Input::PointerPoint const& p);
 		void ZoomTo(double zoom, double bearing, Point screen);
 

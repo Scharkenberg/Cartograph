@@ -57,8 +57,8 @@ namespace carto
 			m_input = m_panel.CreateCoreIndependentInputSource(Types::Touch | Types::Mouse | Types::Pen);
 			m_input.PointerPressed([this](auto&&, PointerEventArgs const& e) { Pressed(e.CurrentPoint()); });
 			m_input.PointerMoved([this](auto&&, PointerEventArgs const& e) { Moved(e.CurrentPoint()); });
-			m_input.PointerReleased([this](auto&&, PointerEventArgs const& e) { Released(e.CurrentPoint().PointerId()); });
-			m_input.PointerCaptureLost([this](auto&&, PointerEventArgs const& e) { Released(e.CurrentPoint().PointerId()); });
+			m_input.PointerReleased([this](auto&&, PointerEventArgs const& e) { Released(e.CurrentPoint().PointerId(), L"up"); });
+			m_input.PointerCaptureLost([this](auto&&, PointerEventArgs const& e) { Released(e.CurrentPoint().PointerId(), L"taken away"); });
 			m_input.PointerWheelChanged([this](auto&&, PointerEventArgs const& e) { Wheel(e.CurrentPoint()); });
 			auto const dispatcher = m_input.Dispatcher();
 			{
@@ -422,8 +422,9 @@ namespace carto
 			Log(L"touch: %zu fingers were never reported up", m_fingers.size());
 			m_fingers.clear();
 		}
-		Log(L"touch: %zu down at %.0f %.0f", m_fingers.size() + 1, at.x, at.y);
-		m_input.SetPointerCapture();
+		Log(L"touch: %zu down at %.0f %.0f, id %u", m_fingers.size() + 1, at.x, at.y, p.PointerId());
+		// Windows keeps a finger with the window it came down on by itself; only a mouse or pen has to be held.
+		if (p.PointerDevice().PointerDeviceType() != Windows::Devices::Input::PointerDeviceType::Touch) m_input.SetPointerCapture();
 		m_motion.on = false;
 		m_speed = m_speedAt = {};
 		m_fingers[p.PointerId()] = { at };
@@ -489,19 +490,24 @@ namespace carto
 		else
 		{
 			it->second.at = at; // three or more do nothing, but the two that stay go on from where they are then
+			if (now - m_movedAt > 100ms)
+			{
+				Log(L"touch: %zu fingers, id %u at %.0f %.0f", m_fingers.size(), p.PointerId(), at.x, at.y);
+				m_movedAt = now;
+			}
 			return;
 		}
 		m_dirty = m_namesStale = true;
 	}
 
-	void Engine::Released(uint32_t id)
+	void Engine::Released(uint32_t id, wchar_t const* how)
 	{
 		auto const it = m_fingers.find(id);
 		if (it == m_fingers.end()) return;
 		Point const at = it->second.at;
 		m_fingers.erase(it);
 		auto const now = Clock::now();
-		Log(L"touch: up, gesture %d, %zu left", static_cast<int>(m_gesture), m_fingers.size());
+		Log(L"touch: %ls, gesture %d, %zu left, id %u at %.0f %.0f", how, static_cast<int>(m_gesture), m_fingers.size(), id, at.x, at.y);
 		m_dirty = true;
 		if (!m_fingers.empty())
 		{
