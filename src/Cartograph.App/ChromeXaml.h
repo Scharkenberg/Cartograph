@@ -107,7 +107,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
 
   <Border x:Name="Frame" Visibility="Collapsed" IsHitTestVisible="False" BorderBrush="{ThemeResource Ink}" BorderThickness="2"/>
 
-  <StackPanel x:Name="Scale" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+  <StackPanel x:Name="Scale" IsHitTestVisible="False" Background="{ThemeResource Surface}" Opacity="0.85" Padding="4,1,4,4" HorizontalAlignment="Left" VerticalAlignment="Bottom">
     <TextBlock x:Name="ScaleText" FontSize="11" Foreground="{ThemeResource Ink}"/>
     <Border x:Name="ScaleBar" Height="5" HorizontalAlignment="Left" BorderBrush="{ThemeResource Ink}" BorderThickness="1,0,1,1"/>
   </StackPanel>

@@ -473,6 +473,7 @@ void Chrome::ShowBar(Bar bar)
 	show(L"MeasureBar", bar == Bar::Measure);
 	show(L"AreaBar", bar == Bar::Area);
 	show(L"Frame", bar == Bar::Area);
+	show(L"Scale", bar != Bar::Area); // the frame lies there
 	Arrange();
 }
 
