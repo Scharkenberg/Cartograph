@@ -140,8 +140,15 @@ struct App : ApplicationT<App>
 			root.RowDefinitions().Append(row);
 		}
 		TextBlock heading;
-		heading.Text(std::wstring(title) + L"\nNewest line first");
-		heading.FontSize(18);
+		// The crash and its place go in the heading: the stack below would push them out of a screenshot.
+		std::wstring cause;
+		if (auto const at = log.find(L"CRASH"); at != log.npos)
+		{
+			auto const line = log.find(L'\n', at);
+			cause = log.substr(at, line == log.npos ? line : log.find(L'\n', line + 1) - at) + L"\n";
+		}
+		heading.Text(std::wstring(title) + L"\n" + cause + L"Newest line first");
+		heading.FontSize(15);
 		heading.TextWrapping(TextWrapping::Wrap);
 		root.Children().Append(heading);
 

@@ -33,7 +33,7 @@ namespace carto
 			Log(L"source: asking %ls for its description", carto ? L"CARTO" : L"OpenFreeMap");
 			auto const text = co_await m_client.GetStringAsync(Uri(about));
 			url = Windows::Data::Json::JsonObject::Parse(text).GetNamedArray(L"tiles").GetStringAt(0);
-			Log(L"source: tiles at %ls", url.c_str());
+			Log(L"source: tiles at %ls", url.substr(0, url.find(L'?')).c_str()); // what follows can hold the key
 			std::lock_guard const lock(m_lock);
 			m_template = url;
 			m_templateIsCarto = carto;
