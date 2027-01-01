@@ -376,6 +376,21 @@ namespace carto
 		return {};
 	}
 
+	std::vector<std::pair<std::string, Point>> Regions::NumbersOf(Point at, std::string const& street)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		for (auto const& g : guides)
+		{
+			try { if (auto found = g->NumbersOf(at, street); !found.empty()) return found; }
+			catch (std::exception const& e) { Log(L"house numbers: %hs", e.what()); }
+		}
+		return {};
+	}
+
 	std::vector<std::shared_ptr<Roads>> Regions::OpenRoads()
 	{
 		std::vector<std::wstring> paths;

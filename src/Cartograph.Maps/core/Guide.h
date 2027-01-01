@@ -47,6 +47,8 @@ namespace carto
 		// The place of this name right there.
 		std::optional<Details> Lookup(Point at, std::string_view name) const;
 
+		// Those of the street with this name right there, which Find found.
+		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string_view street) const;
 		// The house numbers in a part of the world. Some of a long road that begins more than 1.5 km away are left out.
 		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to) const;
 

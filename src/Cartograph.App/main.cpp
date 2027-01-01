@@ -225,6 +225,12 @@ struct App : ApplicationT<App>
 			chrome->Search(arguments.substr(at + 5, arguments.find(L' ', at) - at - 5));
 			co_await resume_after(std::chrono::seconds(1));
 			co_await resume_foreground(dispatcher);
+			if (auto const number = arguments.find(L"number="); number != arguments.npos)
+			{
+				chrome->PickNumber(arguments.substr(number + 7, arguments.find(L' ', number) - number - 7));
+				co_await resume_after(std::chrono::seconds(3));
+				co_await resume_foreground(dispatcher);
+			}
 			if (Has(L"pick")) chrome->PickFirst();
 			if (Has(L"measure")) chrome->StartMeasure();
 			if (Has(L"bike")) chrome->SetMode(Cartograph::Maps::RouteMode::Bike);

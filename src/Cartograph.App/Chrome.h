@@ -41,6 +41,7 @@ struct Chrome
 
 	void Search(std::wstring const& text); // opens the search
 	bool PickFirst(); // of what was found
+	winrt::fire_and_forget PickNumber(std::wstring number); // of the first street that was found
 	void ChooseArea(); // to download
 	void SearchAlong(winrt::Cartograph::Maps::Highlight kind); // along the route
 	void ShowLayers(); // the choice of what the map shows
@@ -66,6 +67,7 @@ private:
 	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive };
 	void ShowBar(Bar bar);
 	void EndSearch();
+	winrt::fire_and_forget AddNumber(winrt::Cartograph::Maps::Spot street); // goes on with its house numbers
 	winrt::fire_and_forget FindNames(std::wstring text);
 	void Select(winrt::Cartograph::Maps::Spot const& spot, bool go);
 	void Deselect();
@@ -147,6 +149,8 @@ private:
 	Pick m_pick{}; // what the search is for
 	std::vector<double> m_line; // latitude, longitude, latitude...
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
+	std::optional<winrt::Cartograph::Maps::Spot> m_street; // whose number is being typed
+	std::vector<winrt::Cartograph::Maps::Spot> m_addresses; // of that street
 	winrt::Windows::UI::Xaml::DispatcherTimer m_typing;
 	std::vector<std::pair<winrt::Cartograph::Maps::OfflineRegion, winrt::Windows::UI::Xaml::Controls::TextBlock>> m_regions; // as listed
 	std::vector<winrt::Cartograph::Maps::RegionOffer> m_offers; // ready-made regions, also those that are here

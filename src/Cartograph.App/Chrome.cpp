@@ -134,6 +134,14 @@ namespace
 
 	std::wstring NameOf(Spot const& s) { return !s.Name.empty() ? std::wstring(s.Name) : s.Kind.empty() ? Coordinates(s.Latitude, s.Longitude) : Kind(std::wstring(s.Kind)); }
 
+	// Which keyboard a phone shows.
+	InputScope ScopeOf(InputScopeNameValue value)
+	{
+		InputScope scope;
+		scope.Names().Append(InputScopeName(value));
+		return scope;
+	}
+
 	bool IsHere(std::optional<Spot> const& s) { return s && s->Kind == L"here"; }
 
 	// How close a place wants to be seen.
@@ -737,9 +745,11 @@ void Chrome::Search(std::wstring const& text)
 {
 	ShowSettings(false);
 	m_results.clear();
+	m_street.reset();
 	ShowBar(Bar::Search);
 	auto const box = Find<TextBox>(L"Query");
 	box.PlaceholderText(L"Search");
+	box.InputScope(ScopeOf(InputScopeNameValue::Default));
 	Find(L"QueryHere").Visibility(Visibility::Collapsed);
 	box.Text(text);
 	box.SelectionStart(static_cast<int32_t>(text.size()));
@@ -757,11 +767,56 @@ void Chrome::EndSearch()
 	Find<Button>(m_spot ? L"SpotClose" : L"SearchOpen").Focus(FocusState::Pointer); // sends the keyboard away
 }
 
+// The street is settled, so only its own numbers are offered from here on, until the street's name is changed.
+fire_and_forget Chrome::AddNumber(Spot street)
+{
+	std::vector<Spot> addresses;
+	try { for (auto const& a : co_await m_map.GetAddressesAsync(street)) addresses.push_back(a); }
+	catch (hresult_error const&) {} // already in the log
+	if (m_bar != Bar::Search || addresses.empty()) co_return;
+	m_street = street;
+	m_addresses = std::move(addresses);
+	auto const box = Find<TextBox>(L"Query");
+	std::wstring const text = std::wstring(street.Name) + L" ";
+	box.Text(text);
+	box.SelectionStart(static_cast<int32_t>(text.size()));
+	box.InputScope(ScopeOf(InputScopeNameValue::Number));
+	box.Focus(FocusState::Programmatic);
+	FindNames(text);
+}
+
+fire_and_forget Chrome::PickNumber(std::wstring number)
+{
+	auto const it = std::find_if(m_results.begin(), m_results.end(), [](Spot const& s) { return s.HasAddresses; });
+	if (it == m_results.end()) co_return;
+	AddNumber(*it);
+	co_await resume_after(std::chrono::seconds(1));
+	co_await resume_foreground(m_root.Dispatcher());
+	if (m_street) Find<TextBox>(L"Query").Text(m_street->Name + L" " + number);
+}
+
 fire_and_forget Chrome::FindNames(std::wstring text)
 {
 	std::vector<Spot> found;
+	if (m_street && !text.starts_with(m_street->Name)) m_street.reset();
+	if (m_street)
+	{
+		auto const plain = [](std::wstring_view some) {
+			std::wstring out;
+			for (wchar_t const c : some) if (c != L' ') out += static_cast<wchar_t>(std::towlower(c));
+			return out;
+		};
+		size_t const name = m_street->Name.size();
+		auto const number = plain(std::wstring_view(text).substr(name));
+		if (number.empty()) found.push_back(*m_street);
+		for (auto const& a : m_addresses)
+		{
+			if (found.size() >= 30) break;
+			if (plain(std::wstring_view(a.Name).substr(name)).starts_with(number)) found.push_back(a);
+		}
+	}
 	// Coordinates are a place too.
-	if (double latitude, longitude; swscanf_s(text.c_str(), L"%lf%*[, ]%lf", &latitude, &longitude) == 2 && std::abs(latitude) <= 85 && std::abs(longitude) <= 180)
+	else if (double latitude, longitude; swscanf_s(text.c_str(), L"%lf%*[, ]%lf", &latitude, &longitude) == 2 && std::abs(latitude) <= 85 && std::abs(longitude) <= 180)
 		found.push_back({ L"", L"", latitude, longitude });
 	else if (text.find_first_not_of(L' ') != text.npos)
 	{
@@ -787,7 +842,24 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 		if (!s.Town.empty() && s.Town != s.Name) line += (line.empty() ? L"" : L", ") + std::wstring(s.Town);
 		auto const row = PlaceRow(s, line, m_here ? Length(Meters(m_here->first, m_here->second, s.Latitude, s.Longitude)) : L"");
 		row.Click([action](auto&&, auto&&) { action(); });
-		list.Children().Append(row);
+		if (!s.HasAddresses || m_street) { list.Children().Append(row); return; }
+		ContentControl sign;
+		sign.Template(m_root.Resources().Lookup(box_value(L"KindNumber")).as<ControlTemplate>());
+		sign.IsTabStop(false);
+		Button number;
+		number.Style(StyleOf(m_root, L"Tool"));
+		number.VerticalAlignment(VerticalAlignment::Stretch);
+		number.HorizontalAlignment(HorizontalAlignment::Right);
+		number.Height(std::nan(""));
+		number.Content(sign);
+		Automation::AutomationProperties::SetName(number, L"Add house number");
+		ToolTipService::SetToolTip(number, box_value(L"Add house number"));
+		number.Click([this, s](auto&&, auto&&) { AddNumber(s); });
+		row.Margin({ 0, 0, 48, 0 });
+		Grid both;
+		both.Children().Append(row);
+		both.Children().Append(number);
+		list.Children().Append(both);
 	};
 	if (text.find_first_not_of(L' ') == text.npos)
 	{

@@ -237,6 +237,7 @@ namespace carto
 			if (c.way->town && item.town != c.way->town) continue;
 			Found f{ item.at, item.name, m_kinds[item.kind], c.score, true, {} };
 			if (item.town) f.town = m_towns[item.town - 1].name;
+			f.numbered = !item.numbers.empty();
 			Fold(item.name, folded);
 			if (folded == whole) f.score -= 2;
 			if (c.way->town) f.score -= 2;
@@ -251,6 +252,7 @@ namespace carto
 					if (plain != numbers[0] && !(numbers.size() > 1 && plain == numbers[0] + numbers[1])) continue;
 					f.name += " " + number;
 					f.at = at;
+					f.numbered = false;
 					f.score -= 9;
 					break;
 				}
@@ -320,6 +322,18 @@ namespace carto
 			}
 		}
 		return best;
+	}
+
+	std::vector<std::pair<std::string, Point>> Guide::NumbersOf(Point at, std::string_view street) const
+	{
+		double const x = at.x * Steps, y = at.y * Steps;
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			auto const& b = m_items[i];
+			if (x < b.x - 2. || y < b.y - 2. || x > double(b.x) + b.width + 2 || y > double(b.y) + b.height + 2) continue;
+			for (auto& item : Items(i)) if (!item.kind && item.name == street && !item.numbers.empty() && Meters(item.at, at) < 5) return std::move(item.numbers);
+		}
+		return {};
 	}
 
 	std::vector<std::pair<std::string, Point>> Guide::Numbers(Point from, Point to) const

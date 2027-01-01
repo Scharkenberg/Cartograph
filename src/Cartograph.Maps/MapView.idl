@@ -8,6 +8,7 @@ namespace Cartograph.Maps
 		Double Latitude;
 		Double Longitude;
 		String Town; // only what SearchAsync finds in a region has one
+		Boolean HasAddresses; // a street that GetAddressesAsync knows more about
 	};
 
 	// What a region knows about a place. Any of them may be empty; the hours are as in OpenStreetMap: "Mo-Fr 08:00-18:00".
@@ -260,6 +261,8 @@ namespace Cartograph.Maps
 		// Address, hours, phone and website of a place that was tapped or found, from the regions on the device. All empty when
 		// they do not know it.
 		Windows.Foundation.IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
+		// Each house number of a street that SearchAsync found, as a place, in the order of the numbers.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > GetAddressesAsync(Spot street);
 
 		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
 		// device and without the network. Null when there is none. A later search ends one that still runs, with null.

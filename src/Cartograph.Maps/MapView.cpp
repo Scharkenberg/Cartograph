@@ -1,7 +1,9 @@
 #include "MapView.h"
 #include "Guidance.h"
 #include "Log.h"
+#include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstdarg>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Networking.Connectivity.h>
@@ -315,6 +317,7 @@ namespace winrt::Cartograph::Maps::implementation
 		{
 			found.push_back(ToSpot(f.at, f.name, f.kind));
 			found.back().Town = to_hstring(f.town);
+			found.back().HasAddresses = f.numbered;
 		}
 		co_return single_threaded_vector(std::move(found)).GetView();
 	}
@@ -334,6 +337,26 @@ namespace winrt::Cartograph::Maps::implementation
 		co_await resume_background();
 		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name)).value_or(carto::Details{});
 		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website) };
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> MapView::GetAddressesAsync(Spot street)
+	{
+		auto const regions = m_regions;
+		co_await resume_background();
+		auto const name = to_string(street.Name);
+		auto numbers = regions->NumbersOf(carto::FromLatLon(street.Latitude, street.Longitude), name);
+		std::sort(numbers.begin(), numbers.end(), [](auto const& a, auto const& b) {
+			int const x = std::atoi(a.first.c_str()), y = std::atoi(b.first.c_str());
+			return x != y ? x < y : a.first < b.first;
+		});
+		numbers.erase(std::unique(numbers.begin(), numbers.end(), [](auto const& a, auto const& b) { return a.first == b.first; }), numbers.end());
+		std::vector<Spot> found;
+		for (auto const& [number, at] : numbers)
+		{
+			found.push_back(ToSpot(at, name + " " + number, "road"));
+			found.back().Town = street.Town;
+		}
+		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
 	Route::Route(carto::Route route) : m_route(std::move(route))

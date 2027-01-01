@@ -20,7 +20,7 @@ namespace carto
 	// Small letters without accents, so that "Strasse" finds "Straße" and "munchen" finds "München".
 	void Fold(std::string_view text, std::string& out);
 
-	struct Found { Point at; std::string name, kind; double score{}; bool wide{}; std::string town; }; // the town where it is known
+	struct Found { Point at; std::string name, kind; double score{}; bool wide{}; std::string town; bool numbered{}; }; // the town where it is known; numbered: a street with known house numbers
 
 	struct Finder
 	{
