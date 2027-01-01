@@ -58,7 +58,7 @@ namespace
 
 	auto Settings() { return Windows::Storage::ApplicationData::Current().LocalSettings().Values(); }
 
-	void SetText(TextBlock const& block, std::wstring const& text) { if (block.Text() != text) block.Text(text); }
+	void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_view(block.Text()) != text) block.Text(hstring(text)); }
 
 	std::wstring Coordinates(double latitude, double longitude)
 	{
