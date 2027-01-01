@@ -25,10 +25,12 @@ using System; using System.Collections.Generic; using System.ComponentModel; usi
 public static class Touch {
   [StructLayout(LayoutKind.Sequential)] struct P { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, R_, B; }
-  [StructLayout(LayoutKind.Sequential)] struct Info {
+  [StructLayout(LayoutKind.Sequential)] struct Pointer {
     public uint Type, Id, Frame, Flags; public IntPtr Device, Window; public P At, Himetric, Raw, RawHimetric;
     public uint Time, History; public int Data; public uint Keys; public ulong Counter; public int Button;
-    public uint TouchFlags, Mask; public R Contact, RawContact; public uint Orientation, Pressure;
+  }
+  [StructLayout(LayoutKind.Sequential)] struct Info {
+    public Pointer Pointer; public uint TouchFlags, Mask; public R Contact, RawContact; public uint Orientation, Pressure;
   }
   [DllImport("user32.dll", SetLastError = true)] static extern bool InitializeTouchInjection(uint count, uint feedback);
   [DllImport("user32.dll", SetLastError = true)] static extern bool InjectTouchInput(uint count, [In] Info[] contacts);
@@ -36,7 +38,7 @@ public static class Touch {
   static void Send(uint changed, uint flags) {
     var list = new List<Info>();
     foreach (var f in fingers) {
-      var i = new Info { Type = 2, Id = f.Key, Flags = f.Key == changed ? flags : 0x20006, At = f.Value, Mask = 1, Orientation = 90, Pressure = 32000 };
+      var i = new Info { Pointer = new Pointer { Type = 2, Id = f.Key, Flags = f.Key == changed ? flags : 0x20006, At = f.Value }, Mask = 1, Orientation = 90, Pressure = 32000 };
       i.Contact = new R { L = f.Value.X - 2, R_ = f.Value.X + 2, T = f.Value.Y - 2, B = f.Value.Y + 2 };
       list.Add(i);
     }

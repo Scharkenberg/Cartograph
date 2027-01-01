@@ -1,0 +1,20 @@
+# Temporary: runs the app test on a bundle that is already built.
+name: Trace
+on:
+  push:
+    paths: ['.github/workflows/trace.yml']
+permissions: { contents: read, actions: read }
+jobs:
+  trace:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: powershell
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir dist | Out-Null
+          foreach ($f in @{ 'Cartograph.appxbundle' = 18411260563; 'Cartograph.cer' = 18411315994 }.GetEnumerator()) {
+            curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o "dist\$($f.Key)" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($f.Value)/zip"
+          }
+          tests\run-app.ps1 -Folder dist
