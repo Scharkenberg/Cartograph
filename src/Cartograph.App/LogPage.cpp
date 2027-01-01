@@ -34,8 +34,8 @@ namespace
   </Grid>
   <Grid Grid.Row="1" Margin="16,4,0,8">
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <ComboBox x:Name="Runs" HorizontalAlignment="Stretch" MaxWidth="400" VerticalAlignment="Center" AutomationProperties.Name="Run"/>
-    <ToggleButton x:Name="Problems" Grid.Column="1" Style="{StaticResource Filter}" Width="48" AutomationProperties.Name="Only problems" ToolTipService.ToolTip="Only problems"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7BA;"/></ToggleButton>
+    <ComboBox x:Name="Runs" HorizontalAlignment="Stretch" MaxWidth="400" VerticalAlignment="Center" AutomationProperties.Name="Session"/>
+    <ToggleButton x:Name="Problems" Grid.Column="1" Style="{StaticResource Filter}" Width="48" AutomationProperties.Name="Errors only" ToolTipService.ToolTip="Errors only"><TextBlock Style="{StaticResource Glyph}" Text="&#xE7BA;"/></ToggleButton>
   </Grid>
   <Border x:Name="Bad" Grid.Row="2" Visibility="Collapsed" Background="{ThemeResource Surface}" BorderBrush="{ThemeResource Accent}" BorderThickness="4,0,0,0" Padding="12,8" Margin="16,0,16,8">
     <TextBlock x:Name="Cause" FontSize="13" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" IsTextSelectionEnabled="True"/>
@@ -87,7 +87,7 @@ LogPage::LogPage(size_t run, bool dark, std::function<void()> close) : m_dark(da
 	{
 		auto name = crashlog::Runs()[i].substr(0, 16); // "2027-01-01 21.23"
 		std::replace(name.begin(), name.end(), L'.', L':');
-		runs.Items().Append(box_value(i ? hstring(name) : hstring(L"Now")));
+		runs.Items().Append(box_value(i ? hstring(name) : hstring(L"Current")));
 	}
 	runs.SelectedIndex(static_cast<int32_t>(run));
 	runs.SelectionChanged([this](Windows::Foundation::IInspectable const& sender, auto&&) { Show(static_cast<size_t>(std::max(0, sender.as<ComboBox>().SelectedIndex()))); });
@@ -100,7 +100,7 @@ void LogPage::Show(size_t run)
 	Find<TextBlock>(L"CopySign").Text(L"\uE8C8");
 	Find<TextBlock>(L"SaveSign").Text(L"\uE74E");
 	// The crash and its place go on top, so that a screenshot has them.
-	std::wstring cause = run && crashlog::EndedBadly(m_log) ? L"Stopped unexpectedly" : L"";
+	std::wstring cause = run && crashlog::EndedBadly(m_log) ? L"Crashed" : L"";
 	if (auto const at = m_log.find(L"CRASH"); at != m_log.npos)
 	{
 		auto const line = m_log.find(L'\n', at);
