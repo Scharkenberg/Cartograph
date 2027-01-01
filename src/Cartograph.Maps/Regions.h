@@ -74,7 +74,7 @@ namespace carto
 
 		// All of these are called with the lock held.
 		bool CanUseCarto() const { return m_keyAllows && !m_key.empty(); }
-		std::shared_ptr<Region> Load(uint32_t id) const;
+		std::shared_ptr<Region> Load(uint32_t id, bool& useless) const; // useless: no app could ever read this file
 		uint32_t Create(std::shared_ptr<Region> region, std::string const& name, Area const& area, bool carto);
 		std::vector<std::shared_ptr<Guide>> Guides();
 		void Continue(); // what was interrupted goes on by itself, but not at the user's cost
@@ -93,6 +93,7 @@ namespace carto
 		std::vector<std::shared_ptr<Roads>> OpenRoads();
 		std::atomic<uint32_t> m_ways{}, m_alongs{}, m_guideChanges{};
 		std::map<uint32_t, std::shared_ptr<Region>> m_regions;
+		uint32_t m_lastId{}; // also of files that could not be read, so that none is written over
 
 		// The download that runs now. Answers to an earlier one are not for it.
 		uint32_t m_active{}, m_run{}, m_next{}, m_flying{}, m_errors{};

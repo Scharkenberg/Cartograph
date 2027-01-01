@@ -15,7 +15,9 @@ namespace carto
 
 	struct RegionHead
 	{
-		static constexpr uint32_t Mark = 0x314D4743; // "CGM1"
+		// "CGM1". The last letter is the version: an app that writes another one must go on reading this, because a map takes
+		// long to download.
+		static constexpr uint32_t Mark = 0x314D4743;
 		uint32_t mark{ Mark }, maxZoom{}, fromCarto{}, paused{};
 		Area area;
 		char name[96]{};   // UTF-8, ends with a zero
