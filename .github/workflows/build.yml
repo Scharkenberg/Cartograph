@@ -15,6 +15,7 @@ jobs:
       - name: Build one bundle for all processors
         shell: pwsh
         run: build\bundle.ps1 -Version 0.2.${{ github.run_number }}.0
+        env: { SIGNING_CERTIFICATE: '${{ secrets.SIGNING_CERTIFICATE }}' }
       - name: Run it here
         timeout-minutes: 3
         shell: powershell # the Appx commands do not load in PowerShell 7 here
