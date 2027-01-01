@@ -60,4 +60,5 @@ jobs:
           foreach ($f in @{ 'Cartograph.appxbundle' = $env:BUNDLE; 'Cartograph.cer' = $env:CER }.GetEnumerator()) {
             curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o "dist\$($f.Key)" "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($f.Value)/zip"
           }
-          tests\run-app.ps1 -Folder dist
+          # Windows' first-run screen covers the app on this machine, so the mouse cannot reach it.
+          tests\run-app.ps1 -Folder dist -NoMouse

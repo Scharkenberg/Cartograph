@@ -1,6 +1,6 @@
 # Installs the bundle on this computer, opens the map a few times, and prints its log and a small picture. The last run
 # crashes on purpose, and the one after it must show the log of that.
-param([string] $Folder)
+param([string] $Folder, [switch] $NoMouse)
 $ErrorActionPreference = 'Stop'
 Import-Certificate -FilePath "$Folder\Cartograph.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 Add-AppxPackage -Path (Resolve-Path "$Folder\Cartograph.appxbundle")
@@ -21,6 +21,7 @@ public static class Launcher {
 Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public static class Mouse { [DllImport("user32.dll")] public static extern void mouse_event(int flags, int dx, int dy, int data, int extra); }'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
+if ($NoMouse) { 'The mouse is not tested here.' }
 foreach ($case in @(
 	@{ name = 'flat'; args = 'map log view=51.0504,13.7373,14.3,0,0' },
 	@{ name = 'basic'; args = 'map log basic view=51.0504,13.7373,15.6,35,50' },
@@ -31,7 +32,7 @@ foreach ($case in @(
 	# An app that ends during its launch gives an error here.
 	try { $id = [Launcher]::Start("$($app.PackageFamilyName)!App", $case.args) } catch { if (-not $case.crashes) { throw } }
 	Start-Sleep $(if ($case.crashes -or $case.reports) { 5 } else { 8 })
-	if ($case.moves) {
+	if ($case.moves -and -not $NoMouse) {
 		# Drags the map with a flick, then zooms in with the wheel: 4 notches are two zoom levels.
 		[Windows.Forms.Cursor]::Position = '500,420'
 		[Mouse]::mouse_event(2, 0, 0, 0, 0)
@@ -45,7 +46,7 @@ foreach ($case in @(
 	"== $($case.name), running: $([bool]$alive)"
 	$text = if (Test-Path $log) { Get-Content $log -Raw -Encoding UTF8 } else { '' }
 	$text
-	if ($case.moves -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
+	if ($case.moves -and -not $NoMouse -and $text -notmatch 'zoom 15\.20') { 'The wheel did not zoom the map.'; $failed = $true }
 	$bad = if ($case.crashes) { $alive -or $text -notmatch 'CRASH: exception 0xC0000005, writing' -or $text -notmatch 'in \S+ Cartograph.exe\+' }
 		elseif ($case.reports) { -not $alive -or $text -match 'making the map' }
 		else { -not $alive -or $text -match 'STOPPED|CRASH|0x8000000C' -or ($text -split 'for its description').Count -ne 2 -or $text -notmatch 'stats: .*[1-9]\d* tiles' }
