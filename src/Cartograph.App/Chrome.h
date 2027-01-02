@@ -80,7 +80,7 @@ private:
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); m_goal = v; m_went = GetTickCount64(); }
-	View Soon() const { return GetTickCount64() - m_went < 2000 ? m_goal : Now(); } // where the map is, or is on its way to
+	View Soon() const { return GetTickCount64() - m_went < 700 ? m_goal : Now(); } // where the map is, or is on its way to
 
 	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive, Aim };
 	void ShowBar(Bar bar);
