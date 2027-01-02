@@ -2,6 +2,7 @@
 #include "Chrome.h"
 #include "Signs.h"
 #include <algorithm>
+#include <tuple>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Globalization.h>
 #include <winrt/Windows.Storage.h>
@@ -459,22 +460,6 @@ void Chrome::ListTrips()
 	Find(L"RouteTools").Visibility(Visibility::Collapsed);
 	Find(L"RouteState").Visibility(Shown(m_trips.empty()));
 	if (m_trips.empty()) return;
-	auto const turnPage = [&](wchar_t const* sign, wchar_t const* name, int more) {
-		Button row;
-		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(36);
-		StackPanel line;
-		line.Orientation(Orientation::Horizontal);
-		line.HorizontalAlignment(HorizontalAlignment::Center);
-		line.Children().Append(Icon(sign, 12));
-		auto const word = Words(name, 13);
-		word.Margin({ 8, 0, 0, 0 });
-		line.Children().Append(word);
-		row.Content(line);
-		row.Click([this, more](Windows::Foundation::IInspectable const& sender, auto&&) { sender.as<Button>().IsEnabled(false); sender.as<Button>().Opacity(0.4); FindTrips(more); });
-		list.Children().Append(row);
-	};
-	if (!m_legsOpen) turnPage(L"\uE70E", L"Earlier", -1);
 	for (size_t i = 0; i < m_trips.size(); ++i)
 	{
 		auto const trip = m_trips[i];
@@ -555,7 +540,25 @@ void Chrome::ListTrips()
 		list.Children().Append(row);
 		if (chosen && m_legsOpen) ListLegs(list, trip);
 	}
-	if (!m_legsOpen) turnPage(L"\uE70D", L"Later", 1);
+	if (m_legsOpen) return;
+	Grid pages;
+	AddColumns(pages, { 0, 0 });
+	for (auto const& [name, sign, more] : { std::tuple{ L"Earlier", L"\uE70E", -1 }, { L"Later", L"\uE70D", 1 } })
+	{
+		StackPanel line;
+		line.Orientation(Orientation::Horizontal);
+		line.Children().Append(Icon(sign, 12));
+		auto const word = Words(name, 13);
+		word.Margin({ 8, 0, 0, 0 });
+		line.Children().Append(word);
+		Button page;
+		page.Style(StyleOf(m_root, L"Action"));
+		page.Height(44);
+		page.Content(line);
+		page.Click([this, more = more](Windows::Foundation::IInspectable const& sender, auto&&) { sender.as<Button>().IsEnabled(false); sender.as<Button>().Opacity(0.4); FindTrips(more); });
+		Put(pages, page, more < 0 ? 0 : 1);
+	}
+	list.Children().Append(pages);
 }
 
 void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
