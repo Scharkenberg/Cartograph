@@ -339,6 +339,7 @@ namespace carto
 			all.erase(std::remove_if(all.begin() + ptrdiff_t(i) + 1, all.end(), [&, goal = StopKey(all[i].toward)](Departure const& d) {
 				return d.planned == all[i].planned && d.line == all[i].line && d.by == all[i].by && (d.platform == all[i].platform || d.platform.empty() || all[i].platform.empty()) && MatchStop(StopKey(d.toward), goal, goal); }), all.end());
 		if (all.size() > most) all.resize(most);
+		for (auto& d : all) if (VehicleOnRails(d.by)) d.toward = TrainStop(d.toward);
 		return all;
 	}
 
@@ -384,7 +385,12 @@ namespace carto
 			if (leg.by != Vehicle::Walk && call.platform.empty()) call.platform = CodeAt(call);
 			call.shortName = call.stop;
 			for (auto const& t : all) if (auto name = t->WithoutCity(call.stop); name.size() < call.shortName.size()) call.shortName = std::move(name);
+			if (leg.by == Vehicle::Walk || !VehicleOnRails(leg.by)) continue;
+			auto const city = call.stop.substr(0, call.stop.size() - call.shortName.size());
+			call.stop = TrainStop(call.stop);
+			call.shortName = !city.empty() && call.stop.starts_with(city) ? call.stop.substr(city.size()) : call.stop;
 		}
+		for (auto& leg : c.legs) if (leg.by != Vehicle::Walk && VehicleOnRails(leg.by)) leg.toward = TrainStop(leg.toward);
 	}
 
 	std::optional<Connection> Transport::FindRide(Departure const& d)
@@ -402,7 +408,7 @@ namespace carto
 						Connection c;
 						c.legs.push_back(t->Ride(d));
 						c = OnClock(std::move(c));
-						if (c.Leaves() == d.planned && c.legs[0].line == d.line && c.legs[0].toward == d.toward) return c;
+						if (c.Leaves() == d.planned && c.legs[0].line == d.line && TrainStop(c.legs[0].toward) == TrainStop(d.toward)) return c;
 					}
 					catch (std::exception const&) {}
 				}

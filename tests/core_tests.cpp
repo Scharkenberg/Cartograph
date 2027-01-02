@@ -260,6 +260,12 @@ void TestTracks()
 }
 
 // ---- coordinates ----
+void TestTrainStops()
+{
+	CHECK(TrainStop("Prösen, Ost Bhf") == "Prösen Ost" && TrainStop("Weißwasser Bahnhof") == "Weißwasser" && TrainStop("Bahnhof") == "Bahnhof");
+	CHECK(TrainStop("Großenhain, Cottbuser Bahnhof") == "Großenhain Cottbuser Bahnhof" && TrainStop("Dresden Hauptbahnhof") == "Dresden Hauptbahnhof");
+}
+
 void TestCoordinates()
 {
 	for (auto const* text : { L"51.05, 13.74", L"51.05 13.74", L"51.05\u00B0 N, 13.74\u00B0 E", L"51\u00B0 3' 0\" N 13\u00B0 44' 24\" O", L"E 13.74 N 51.05", L"geo:51.05,13.74?z=17",
@@ -276,6 +282,7 @@ void TestCoordinates()
 int main(int argc, char** argv)
 {
 	TestTracks();
+	TestTrainStops();
 	TestCoordinates();
 	std::string const out = argc > 1 ? argv[1] : "";
 

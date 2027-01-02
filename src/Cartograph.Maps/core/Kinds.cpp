@@ -132,6 +132,19 @@ namespace carto
 
 	std::string WholeName(std::string name) { return name.starts_with("DD ") ? "Dresden" + name.substr(2) : name; }
 
+	std::string TrainStop(std::string name)
+	{
+		std::erase(name, ',');
+		for (std::string_view const word : { " Bahnhof", " S-Bahnhof", " Bhf" })
+		{
+			if (!name.ends_with(word)) continue;
+			auto const rest = name.substr(0, name.size() - word.size());
+			// "Cottbuser" or "oberer" need their noun, unlike "Weißwasser".
+			if (!rest.empty() && !(rest.ends_with("er") && rest.find(' ') != rest.npos)) return rest;
+		}
+		return name;
+	}
+
 	bool IsStop(std::string_view kind)
 	{
 		for (std::string_view const k : { "bus_stop", "tram_stop", "station", "halt", "bus_station", "bus", "railway", "ferry_terminal" }) if (kind == k) return true;
