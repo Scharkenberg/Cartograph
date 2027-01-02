@@ -34,6 +34,8 @@ namespace carto
 	private:
 		std::vector<std::shared_ptr<Transit const>> Timetables();
 		winrt::Windows::Data::Json::JsonObject Ask(std::wstring const& what, std::chrono::seconds patience);
+		std::optional<Connection> FindRide(Departure const& departure);
+		void NameStops(Connection& c);
 		std::vector<Connection> Offline(Point from, Point to, int64_t when, bool arrive, uint32_t mine);
 
 		std::wstring m_folder;

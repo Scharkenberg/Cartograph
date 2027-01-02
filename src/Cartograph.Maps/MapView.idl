@@ -166,6 +166,7 @@ namespace Cartograph.Maps
 	struct ConnectionStop
 	{
 		String Name; // empty for the start and the destination
+		String ShortName; // without the city, where that is known: "Altmarkt" for "Dresden Altmarkt"
 		String Platform;
 		Double Latitude;
 		Double Longitude;
