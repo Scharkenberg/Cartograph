@@ -869,7 +869,7 @@ namespace carto
 	}
 
 	std::vector<Detour> FindAlong(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<std::shared_ptr<Guide>> const& guides, std::vector<Point> const& through, Travel by,
-		Category category, std::string_view query, double most, std::function<bool()> const& stop, Avoid avoid)
+		Wanted wanted, std::string_view query, double most, std::function<bool()> const& stop, Avoid avoid)
 	{
 		Pathfinder finder{ regions, by, stop, {}, avoid };
 		std::vector<std::vector<End>> ends;
@@ -885,7 +885,7 @@ namespace carto
 		struct Candidate { Found place; double part; size_t rank; };
 		std::vector<Candidate> places;
 		for (auto const& g : guides)
-			for (auto& f : g->Along(corridor, category, query))
+			for (auto& f : g->Along(corridor, wanted, query))
 			{
 				double const part = corridor.Find(f.at)->part;
 				places.push_back({ std::move(f), part, 0 });

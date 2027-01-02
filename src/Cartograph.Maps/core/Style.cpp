@@ -14,7 +14,7 @@ namespace carto
 			Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x343B45), Rgb(0x464E5A), Rgb(0x0B0D10),
 			Rgb(0x2E343C), Rgb(0x3A424D), Rgb(0x46505C), Rgb(0x566170), Rgb(0x6D7888),
 			Rgb(0xFF5C9E), Rgb(0x4DA3FF),
-			{ Rgb(0xF29B4B), Rgb(0xE0C04A), Rgb(0x4FBF95), Rgb(0xB79AE8) }
+			{ Rgb(0xF29B4B), Rgb(0xE0C04A), Rgb(0x4FBF95), Rgb(0xB79AE8), Rgb(0x6FB1E3), Rgb(0xD9A27A), Rgb(0x9BD14A), Rgb(0x45C7DB), Rgb(0x8FA8F0), Rgb(0xF0808E), Rgb(0xC2B59B), Rgb(0x8C9BEF), Rgb(0x7CC46A), Rgb(0xE08FC0), Rgb(0xA3A9B1) }
 		};
 		constexpr Theme Light{
 			Rgb(0xF6F5F2), Rgb(0x23272C), Rgb(0x5F666E), Rgb(0x3F6F92), Rgb(0xFFFFFF),
@@ -22,7 +22,7 @@ namespace carto
 			Rgb(0xB5D3E7), Rgb(0xD5D0C7), Rgb(0x9A9FA6), Rgb(0xDAD6CE), Rgb(0xB9BCC0), Rgb(0xD3CFC7),
 			Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFF3CF), Rgb(0xFFDF9E),
 			Rgb(0xC8186A), Rgb(0x1A73E8),
-			{ Rgb(0xC75B12), Rgb(0x8A6D00), Rgb(0x14795A), Rgb(0x6F4BB8) }
+			{ Rgb(0xC75B12), Rgb(0x8A6D00), Rgb(0x14795A), Rgb(0x6F4BB8), Rgb(0x266EAA), Rgb(0x8A5A3C), Rgb(0x4B7F00), Rgb(0x007A90), Rgb(0x3B55B8), Rgb(0xC0283B), Rgb(0x6B5D40), Rgb(0x4A4FA8), Rgb(0x3E7D32), Rgb(0xA03A78), Rgb(0x5F666E) }
 		};
 
 		// A width that grows by the same factor with every zoom step between two zooms.
@@ -202,28 +202,6 @@ namespace carto
 		if (a.cls == "village") return Text::Village;
 		if (a.cls == "suburb") return Text::Suburb;
 		return Any(a.cls, { "quarter", "neighbourhood", "hamlet" }) ? Text::Quarter : Text::None;
-	}
-
-	Category CategoryFor(Attributes const& a)
-	{
-		if (Any(a.cls, { "restaurant", "fast_food", "cafe", "bar", "beer", "ice_cream", "bakery" }) || Any(a.subclass, { "food_court", "biergarten", "bakery" })) return Category::Food;
-		if (a.cls == "fuel" || Any("charging_station", { a.cls, a.subclass })) return Category::Fuel;
-		if (Any(a.cls, { "bus", "railway" }) || a.subclass == "ferry_terminal") return Category::Stops;
-		if (Any("toilets", { a.cls, a.subclass })) return Category::Toilets;
-		// OpenMapTiles has classes of shops; the Protomaps schema has OpenStreetMap's own words.
-		if (Any(a.cls, { "shop", "grocery", "clothing_store", "alcohol_shop", "laundry", "music", "car", "supermarket", "convenience", "clothes", "fashion", "shoes", "books", "butcher", "florist", "hairdresser",
-			"beauty", "optician", "mobile_phone", "jewelry", "greengrocer", "newsagent", "stationery", "tobacco", "perfumery", "gift", "computer", "hifi", "garden_centre", "car_parts", "car_repair",
-			"motorcycle", "travel_agency", "bookmaker", "lottery", "chemist", "department_store", "mall", "furniture", "electronics", "hardware", "doityourself", "kiosk", "sports", "toys", "bicycle" })) return Category::Shops;
-		if (Any(a.cls, { "attraction", "castle", "art_gallery", "museum", "monument", "memorial", "artwork", "viewpoint", "gallery", "zoo", "theme_park", "aquarium", "place_of_worship", "theatre", "ruins", "fort", "landmark", "archaeological_site" })) return Category::Sights;
-		return Category::Other;
-	}
-
-	Category CategoryOf(std::string_view kind)
-	{
-		if (Any(kind, { "restaurant", "fast_food", "cafe", "bar", "pub", "biergarten", "ice_cream", "bakery", "food_court" })) return Category::Food;
-		if (Any(kind, { "fuel", "charging_station" })) return Category::Fuel;
-		if (Any(kind, { "bus_stop", "tram_stop", "station", "railway_station", "halt", "bus_station", "ferry_terminal" })) return Category::Stops;
-		return kind == "toilets" ? Category::Toilets : Category::Other;
 	}
 
 	std::string_view KindName(Text kind)

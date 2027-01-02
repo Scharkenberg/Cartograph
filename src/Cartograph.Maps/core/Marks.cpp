@@ -21,6 +21,12 @@ namespace carto
 			return inside ? -nearest : nearest;
 		}
 
+		double Box(Point p, double left, double top, double right, double bottom)
+		{
+			double const x = std::max(left - p.x, p.x - right), y = std::max(top - p.y, p.y - bottom);
+			return x > 0 && y > 0 ? std::hypot(x, y) : std::max(x, y);
+		}
+
 		constexpr double PinHead = 20, PinRadius = 13, PinTip = 56;
 
 		double Distance(MarkShape shape, Point p)
@@ -38,6 +44,15 @@ namespace carto
 			}
 			case MarkShape::Arrow: return Outside<3>({ { { 32, 5 }, { 43, 19 }, { 21, 19 } } }, p);
 			case MarkShape::Traveler: return Outside<4>({ { { 32, 8 }, { 53, 54 }, { 32, 44 }, { 11, 54 } } }, p);
+			// For stations; they lie on a disc, so they stay within its middle.
+			case MarkShape::Bolt: return Outside<6>({ { { 36, 4 }, { 13, 36 }, { 29, 36 }, { 26, 60 }, { 51, 26 }, { 34, 26 } } }, p);
+			case MarkShape::Pump:
+			{
+				double const body = Box(p, 10, 8, 38, 56), window = Box(p, 17, 15, 31, 28);
+				double const hose = std::min({ Box(p, 36, 34, 48, 39), Box(p, 44, 34, 49, 50), Box(p, 44, 46, 56, 51), Box(p, 51, 18, 56, 51) });
+				return std::min(std::max(body, -window), hose);
+			}
+			case MarkShape::Molecule: return std::min({ Box(p, 8, 10, 16, 48), Box(p, 28, 10, 36, 48), Box(p, 8, 25, 36, 33), Box(p, 41, 36, 56, 41), Box(p, 51, 36, 56, 49), Box(p, 41, 45, 56, 50), Box(p, 41, 45, 46, 58), Box(p, 41, 54, 57, 59) }); // H2
 			default: return std::abs(p.y - 32) - 10;
 			}
 		}

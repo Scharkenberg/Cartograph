@@ -90,6 +90,31 @@ namespace carto
 			uint64_t const from = head.at + head.size + c.Number();
 			m_sections.push_back({ std::move(name), { from, c.Small() } });
 		}
+		OpenPlaces();
+	}
+
+	void Guide::OpenPlaces()
+	{
+		auto const section = SectionOf("places");
+		if (!section) return;
+		auto const size = m_read(section->at, 4);
+		uint32_t head = 0;
+		if (size.size() != sizeof head) throw std::runtime_error("damaged region data");
+		std::memcpy(&head, size.data(), sizeof head);
+		auto const data = Block(section->at + sizeof head, head);
+		Cursor c{ data };
+		for (uint32_t n = c.Count(); n; --n) m_keys.emplace_back(c.Text());
+		uint32_t item = 0;
+		for (uint32_t n = c.Count(); n; --n) { item += c.Small(); m_sells.push_back({ item, uint8_t(c.Small()) }); }
+		uint64_t at = section->at + sizeof head + head;
+		for (uint32_t n = c.Count(); n; --n) { m_more.push_back({ at, c.Small() }); at += m_more.back().second; }
+	}
+
+	uint8_t Guide::Sells(size_t item, Category own) const
+	{
+		if (!IsStation(own)) return 0;
+		auto const it = std::lower_bound(m_sells.begin(), m_sells.end(), uint32_t(item), [](auto const& a, uint32_t b) { return a.first < b; });
+		return it != m_sells.end() && it->first == item ? it->second : EnergiesOf(own);
 	}
 
 	std::optional<Guide::Section> Guide::SectionOf(std::string_view name) const
@@ -284,49 +309,57 @@ namespace carto
 
 	void Guide::AddPlaces(TileId tile, TileMesh& to) const
 	{
+		to.fromRegion = true;
 		double const side = std::exp2(-tile.z), x = tile.x * side, y = tile.y * side;
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			auto const& b = m_items[i];
 			if ((x + side) * Steps < b.x || (y + side) * Steps < b.y || x * Steps > double(b.x) + b.width || y * Steps > double(b.y) + b.height) continue;
+			size_t index = i * PerBlock;
 			for (auto const& item : Items(i))
 			{
+				size_t const own = index++;
 				if (!item.kind) continue;
 				auto const& kind = m_kinds[item.kind];
-				if (kind == "suburb" || kind == "quarter" || kind == "neighborhood" || kind == "locality" || kind == "village" || kind == "hamlet") continue; // the map names them itself
-				auto category = CategoryOf(kind);
-				if (category == Category::Other) { Attributes a; a.cls = kind; category = CategoryFor(a); }
+				auto const category = CategoryOf(kind);
+				if (category == Category::Other) continue; // the map names towns and their parts itself
 				double const px = (item.at.x - x) / side * TileExtent, py = (item.at.y - y) / side * TileExtent;
-				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent || (item.name.empty() && !CanHighlight(category))) continue;
+				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) continue;
 				size_t name = std::min<size_t>(item.name.size(), 120);
 				while (name < item.name.size() && name && (item.name[name] & 0xC0) == 0x80) --name; // not through the middle of a letter
 				size_t const word = std::min<size_t>(kind.size(), 60);
-				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), category, 20, uint8_t(name), uint8_t(word) });
+				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), category, 20, uint8_t(name), uint8_t(word), Sells(own, category) });
 				to.poiText.append(item.name, 0, name).append(kind, 0, word);
 			}
 		}
 	}
 
-	std::vector<Found> Guide::Along(Corridor const& corridor, Category category, std::string_view query) const
+	std::vector<Found> Guide::Along(Corridor const& corridor, Wanted wanted, std::string_view query) const
 	{
 		std::string folded;
 		Fold(query, folded);
-		auto const wanted = Words(folded);
+		auto const asked = Words(folded);
+		auto const named = KindsNamed(folded);
 		std::vector<Found> found;
-		if (category == Category::Other && wanted.empty()) return found;
+		bool const any = wanted.category == Category::Other;
+		if (any && asked.empty()) return found;
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			auto const& b = m_items[i];
 			if (!corridor.Touches(b.x / Steps, b.y / Steps, (double(b.x) + b.width) / Steps, (double(b.y) + b.height) / Steps)) continue;
+			size_t index = i * PerBlock;
 			for (auto& item : Items(i))
 			{
+				size_t const place = index++;
+				if (!item.kind) continue;
 				auto const& kind = m_kinds[item.kind];
-				if (!item.kind || (category != Category::Other && CategoryOf(kind) != category)) continue;
-				if (!wanted.empty())
+				auto const own = CategoryOf(kind);
+				if (!any && !wanted.Has(own, Sells(place, own))) continue;
+				if (!asked.empty() && std::find(named.begin(), named.end(), kind) == named.end())
 				{
 					Fold(item.name + " " + kind, folded);
 					auto const words = Words(folded);
-					if (!std::all_of(wanted.begin(), wanted.end(), [&](std::string const& w) { return std::any_of(words.begin(), words.end(), [&](std::string const& x) { return Starts(x, w); }); })) continue;
+					if (!std::all_of(asked.begin(), asked.end(), [&](std::string const& w) { return std::any_of(words.begin(), words.end(), [&](std::string const& x) { return Starts(x, w); }); })) continue;
 				}
 				if (auto const near = corridor.Find(item.at)) found.push_back({ item.at, std::move(item.name), kind, near->meters, true, item.town ? m_towns[item.town - 1].name : std::string() });
 			}
@@ -334,29 +367,71 @@ namespace carto
 		return found;
 	}
 
-	std::optional<Details> Guide::Lookup(Point at, std::string_view name) const
+	std::vector<Found> Guide::Near(Point center, double meters, std::vector<std::string_view> const& kinds, size_t most) const
 	{
+		std::vector<char> wanted(m_kinds.size());
+		bool any = false;
+		for (size_t i = 1; i < m_kinds.size(); ++i) if (std::find(kinds.begin(), kinds.end(), m_kinds[i]) != kinds.end()) wanted[i] = any = true;
+		std::vector<Found> found;
+		if (!any) return found;
+		double const margin = meters / 40'075'017 / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * center.y))) * Steps;
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			auto const& b = m_items[i];
+			double const x = center.x * Steps - b.x, y = center.y * Steps - b.y;
+			if (x < -margin || y < -margin || x > b.width + margin || y > b.height + margin) continue;
+			for (auto& item : Items(i))
+				if (wanted[item.kind])
+					if (double const away = Meters(item.at, center); away <= meters) found.push_back({ item.at, std::move(item.name), m_kinds[item.kind], away, true, item.town ? m_towns[item.town - 1].name : std::string() });
+		}
+		std::sort(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.score < b.score; });
+		if (found.size() > most) found.resize(most);
+		return found;
+	}
+
+	std::optional<Details> Guide::Lookup(Point at, std::string_view name, std::string_view kind) const
+	{
+		if (name.empty() && kind.empty()) return {};
 		constexpr double Near = 200; // meters: the map may put a large place elsewhere
 		double const margin = Near / 40'075'017 / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * at.y))) * Steps;
 		std::string wanted, folded;
 		Fold(name, wanted);
 		std::optional<Details> best;
 		double nearest = Near;
+		size_t which = 0;
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			auto const& b = m_items[i];
 			double const x = at.x * Steps - b.x, y = at.y * Steps - b.y;
 			if (x < -margin || y < -margin || x > b.width + margin || y > b.height + margin) continue;
+			size_t index = i * PerBlock;
 			for (auto& item : Items(i))
 			{
+				size_t const own = index++;
 				if (!item.kind) continue;
 				double const away = Meters(item.at, at);
 				if (away >= nearest) continue;
 				Fold(item.name, folded);
-				if (folded != wanted) continue;
+				if (folded != wanted || (wanted.empty() && m_kinds[item.kind] != kind)) continue;
 				nearest = away;
 				best = std::move(item.details);
 				if (item.town) best->town = m_towns[item.town - 1].name;
+				best->energies = Sells(own, CategoryOf(m_kinds[item.kind]));
+				which = own;
+			}
+		}
+		if (!best || which / PerBlock >= m_more.size() || !m_more[which / PerBlock].second) return best;
+		auto const& [from, size] = m_more[which / PerBlock];
+		auto const data = Block(from, size);
+		size_t item = 0;
+		for (Cursor c{ data }; !c.Ends();)
+		{
+			item += c.Small();
+			for (uint32_t n = c.Count(); n; --n)
+			{
+				uint32_t const key = c.Small();
+				auto const value = c.Text();
+				if (item == which % PerBlock) best->more.push_back({ m_keys.at(key), std::string(value) });
 			}
 		}
 		return best;

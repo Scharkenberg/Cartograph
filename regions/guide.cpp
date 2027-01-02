@@ -79,7 +79,7 @@ struct Border
 	}
 };
 
-struct Thing { Point at; string name, kind; Details details; };
+struct Thing { Point at; string name, kind; Details details; bool sells{}; }; // sells: a station's tags say what
 struct Number { Point at; string street, number, postcode; };
 struct Road { Point at; string name; };
 
@@ -114,17 +114,74 @@ static string KindOf(osmium::TagList const& t)
 		for (char const* k : { "city", "town", "village", "suburb" }) if (!std::strcmp(p, k)) return p;
 		for (char const* k : { "hamlet", "quarter", "neighbourhood", "isolated_dwelling", "locality", "island", "square" }) if (!std::strcmp(p, k)) return !std::strcmp(p, "neighbourhood") ? "neighborhood" : p;
 	}
-	if (auto const h = t["highway"]) return std::strcmp(h, "bus_stop") ? "" : "bus_stop";
+	if (auto const h = t["highway"])
+	{
+		for (char const* k : { "bus_stop", "services", "rest_area" }) if (!std::strcmp(h, k)) return k;
+		return {};
+	}
 	if (auto const r = t["railway"]) for (char const* k : { "station", "halt", "tram_stop" }) if (!std::strcmp(r, k)) return k;
-	for (char const* key : { "amenity", "shop", "tourism", "leisure", "historic", "office", "craft", "healthcare", "aeroway", "natural", "waterway", "man_made" })
+	for (char const* key : { "amenity", "shop", "tourism", "leisure", "historic", "office", "craft", "healthcare", "aeroway", "natural", "waterway", "man_made", "emergency", "club" })
 	{
 		auto const v = t[key];
 		if (!v || !std::strcmp(v, "no") || std::strchr(v, ';')) continue;
 		if (!std::strcmp(key, "waterway") && std::strcmp(v, "waterfall")) continue;
 		if (!std::strcmp(key, "natural") && !std::strcmp(v, "tree")) continue;
+		if (!std::strcmp(key, "emergency") && std::strcmp(v, "defibrillator")) continue;
+		if (!std::strcmp(key, "shop") && !KnownCategory(v)) return "shop";
 		return std::strcmp(v, "yes") ? v : key;
 	}
+	if (auto const l = t["landuse"]; l && !std::strcmp(l, "cemetery")) return l;
 	return {};
+}
+
+// What people look for even where it has no name.
+static bool CountsUnnamed(string const& kind, osmium::TagList const& t)
+{
+	if (kind == "parking") return !Network::Is(t["parking"], { "street_side", "lane", "on_kerb", "half_on_kerb", "shoulder", "garage", "garages", "carports", "sheds", "layby" });
+	static std::unordered_set<string> const kinds{ "fuel", "charging_station", "hydrogen_station", "toilets", "parking_entrance", "atm", "bank", "drinking_water", "water_point", "post_box", "parcel_locker", "recycling", "playground", "defibrillator",
+		"viewpoint", "picnic_site", "bicycle_repair_station", "car_wash", "pharmacy", "doctors", "dentist", "clinic", "hospital", "veterinary", "police", "supermarket", "convenience", "bakery", "kiosk", "fast_food", "cafe", "restaurant", "pub",
+		"hotel", "camp_site", "caravan_site", "swimming_pool", "fitness_station", "bicycle_rental", "sanitary_dump_station", "taxi", "rest_area", "services", "public_bookcase", "bbq" };
+	return kinds.contains(kind) && !(kind == "swimming_pool" && !Network::Is(t["access"], { "yes", "customers", "permissive" }));
+}
+
+static uint8_t SoldAt(string const& kind, osmium::TagList const& t, bool& said)
+{
+	auto const yes = [&](std::initializer_list<char const*> keys) { for (auto const k : keys) if (auto const v = t[k]; v && std::strcmp(v, "no")) return true; return false; };
+	if (kind == "charging_station") { said = true; return Energy::Electric | (yes({ "fuel:h2", "fuel:hydrogen" }) ? uint8_t(Energy::Hydrogen) : uint8_t(0)); }
+	if (kind != "fuel") return 0;
+	uint8_t e = 0;
+	if (yes({ "fuel:octane_91", "fuel:octane_92", "fuel:octane_95", "fuel:octane_98", "fuel:octane_100", "fuel:octane_102", "fuel:e10", "fuel:e5", "fuel:e85", "fuel:gasoline", "fuel:petrol" })) e |= Energy::Petrol;
+	if (yes({ "fuel:diesel", "fuel:diesel_B7", "fuel:GTL_diesel", "fuel:HGV_diesel", "fuel:biodiesel", "fuel:HVO100", "fuel:diesel:class2" })) e |= Energy::Diesel;
+	if (yes({ "fuel:lpg" })) e |= Energy::Lpg;
+	if (yes({ "fuel:cng", "fuel:biogas" })) e |= Energy::Cng;
+	if (yes({ "fuel:h2", "fuel:hydrogen", "fuel:H2", "fuel:H35", "fuel:H70", "fuel:h35", "fuel:h70" })) e |= Energy::Hydrogen;
+	said = e;
+	// One that only names its gas still sells the rest, unless it says that it doesn't.
+	if (!(e & (Energy::Petrol | Energy::Diesel | Energy::Hydrogen)) && !Network::Is(t["fuel:diesel"], { "no" }) && !Network::Is(t["fuel:octane_95"], { "no" })) e |= Energy::Petrol | Energy::Diesel;
+	if (yes({ "fuel:electricity" })) e |= Energy::Electric;
+	return e;
+}
+
+// What the card of a place can tell beside its address, hours, phone and website.
+static std::vector<std::pair<string, string>> MoreOf(osmium::TagList const& t)
+{
+	static std::unordered_set<string> const keys{ "brand", "operator", "cuisine", "description", "description:en", "wheelchair", "toilets:wheelchair", "internet_access", "internet_access:fee", "fee", "charge", "outdoor_seating", "takeaway", "delivery",
+		"drive_through", "smoking", "stars", "rooms", "beds", "capacity", "capacity:disabled", "capacity:charging", "capacity:women", "parking", "surface", "covered", "maxstay", "maxheight", "supervised", "access", "email", "contact:email", "wikipedia",
+		"wikidata", "artist_name", "architect", "start_date", "height", "ele", "heritage", "religion", "denomination", "sport", "healthcare:speciality", "dispensing", "changing_table", "unisex", "organic", "second_hand", "self_service", "car_wash",
+		"compressed_air", "toilets", "shower", "drinking_water", "reservation", "microbrewery", "breakfast", "lunch", "air_conditioning", "dog", "swimming_pool", "tents", "caravans", "power_supply", "atm", "network", "ref", "level", "alt_name",
+		"official_name", "old_name", "name:en", "inscription", "min_age", "bar", "kids_area", "service_times", "collection_times", "website:menu", "authentication:none", "motorcar", "truck", "hgv", "bicycle", "historic", "memorial", "artwork_type",
+		"castle_type", "information", "indoor", "lit", "opening_hours:kitchen", "opening_hours:url", "check_date", "max_age", "check_in", "check_out", "screen", "toilets:access", "payment:cash" };
+	static char const* const starts[]{ "fuel:", "socket:", "payment:", "diet:", "recycling:", "service:", "charge:" };
+	std::vector<std::pair<string, string>> more;
+	for (auto const& tag : t)
+	{
+		if (!keys.contains(tag.key()) && std::none_of(std::begin(starts), std::end(starts), [&](char const* s) { return !std::strncmp(tag.key(), s, std::strlen(s)); })) continue;
+		string value = tag.value();
+		if (value == "no" && std::strncmp(tag.key(), "wheelchair", 10) && std::strcmp(tag.key(), "fee") && std::strcmp(tag.key(), "smoking") && std::strcmp(tag.key(), "payment:cash")) continue;
+		if (value.size() > 400) { size_t end = 400; while (end && (value[end] & 0xC0) == 0x80) --end; value = value.substr(0, end) + "\u2026"; }
+		more.push_back({ tag.key(), std::move(value) });
+	}
+	return more;
 }
 
 struct Reader : osmium::handler::Handler
@@ -143,16 +200,22 @@ struct Reader : osmium::handler::Handler
 		d.postcode = Tag(t, { "addr:postcode" });
 		if (!d.street.empty() && !d.number.empty()) numbers.push_back({ at, d.street, d.number, d.postcode });
 		auto kind = KindOf(t);
-		auto const category = CategoryOf(kind);
-		// Filling and charging stations often have only a brand, and toilets mostly have nothing: they count without a name too.
-		bool const useful = category == Category::Fuel || category == Category::Toilets;
+		if (kind.empty()) return;
+		bool said = false;
+		auto const sells = SoldAt(kind, t, said);
+		if (sells == Energy::Hydrogen) kind = "hydrogen_station";
 		auto name = Tag(t, { "name" });
-		if (name.empty() && category == Category::Fuel) name = Tag(t, { "brand", "operator" });
-		if (kind.empty() || (name.empty() && !useful) || (useful && (!std::strcmp(t.get_value_by_key("access", ""), "private") || !std::strcmp(t.get_value_by_key("access", ""), "no")))) return;
+		if (name.empty()) name = Tag(t, { "brand", "operator" }); // better than nothing, and often what the sign says
+		bool const counts = CountsUnnamed(kind, t);
+		if (t["name"] == nullptr && !counts) return;
+		if (Network::Is(t["access"], { "private", "no" }) && (counts || t["name"] == nullptr)) return;
+		if (kind == "recycling" || kind == "post_box" || kind == "parking" || kind == "playground" || kind == "drinking_water") if (t["name"] == nullptr) name.clear(); // who runs it is no name
+		d.energies = sells;
+		d.more = MoreOf(t);
 		d.hours = Tag(t, { "opening_hours" });
 		d.phone = Tag(t, { "phone", "contact:phone", "contact:mobile" });
 		d.website = Tag(t, { "website", "contact:website", "url" });
-		things.push_back({ at, name, std::move(kind), std::move(d) });
+		things.push_back({ at, name, std::move(kind), std::move(d), said });
 	}
 	void node(osmium::Node const& n) { if (n.tags().empty()) return; network.node(n); Take(n.tags(), At(n.location())); }
 	void relation(osmium::Relation const& r) { network.relation(r); }
@@ -166,7 +229,7 @@ struct Reader : osmium::handler::Handler
 		if (!n) return;
 		auto const name = w.tags()["name"];
 		auto const highway = w.tags()["highway"];
-		if (highway && name && w.nodes().size() > 1)
+		if (highway && name && w.nodes().size() > 1 && std::strcmp(highway, "services") && std::strcmp(highway, "rest_area"))
 		{
 			if (auto const l = w.nodes()[w.nodes().size() / 2].location(); l.valid()) roads.push_back({ At(l), name });
 			return;
@@ -202,6 +265,53 @@ static int WeightOf(Item const& i)
 {
 	auto const is = [&](std::initializer_list<char const*> kinds) { return std::any_of(kinds.begin(), kinds.end(), [&](char const* k) { return i.kind == k; }); };
 	return is({ "city" }) ? 7 : is({ "town" }) ? 5 : is({ "village", "suburb", "station" }) ? 3 : is({ "road", "hamlet", "halt", "neighborhood", "quarter", "attraction", "museum", "hospital", "castle" }) ? 1 : 0;
+}
+
+// The section "places" of core/Guide.h.
+static Bytes PlacesOf(std::vector<Item> const& items)
+{
+	std::map<string, size_t> often;
+	for (auto const& i : items) for (auto const& m : i.details.more) ++often[m.first];
+	std::vector<string> keys;
+	for (auto const& k : often) keys.push_back(k.first);
+	std::stable_sort(keys.begin(), keys.end(), [&](auto const& a, auto const& b) { return often[a] > often[b]; });
+	std::map<string, uint32_t> index;
+	for (size_t i = 0; i < keys.size(); ++i) index[keys[i]] = uint32_t(i);
+
+	Bytes head, stations, sizes, blocks;
+	Num(head, keys.size());
+	for (auto const& k : keys) Put(head, k);
+	size_t count = 0, last = 0, more = 0;
+	for (size_t i = 0; i < items.size(); ++i) if (items[i].details.energies) { Num(stations, i - last); Num(stations, items[i].details.energies); last = i; ++count; }
+	Num(head, count);
+	head.insert(head.end(), stations.begin(), stations.end());
+	Num(head, (items.size() + Guide::PerBlock - 1) / Guide::PerBlock);
+	for (size_t from = 0; from < items.size(); from += Guide::PerBlock)
+	{
+		Bytes b;
+		size_t before = from;
+		for (size_t i = from; i < std::min(items.size(), from + Guide::PerBlock); ++i)
+		{
+			auto const& list = items[i].details.more;
+			if (list.empty()) continue;
+			++more;
+			Num(b, i - before); Num(b, list.size());
+			for (auto const& [key, value] : list) { Num(b, index[key]); Put(b, value); }
+			before = i;
+		}
+		if (b.empty()) { Num(head, 0); continue; }
+		auto const z = Zip(b);
+		Num(head, z.size());
+		blocks.insert(blocks.end(), z.begin(), z.end());
+	}
+	auto const z = Zip(head);
+	uint32_t const size = uint32_t(z.size());
+	Bytes out(sizeof size);
+	std::memcpy(out.data(), &size, sizeof size);
+	out.insert(out.end(), z.begin(), z.end());
+	out.insert(out.end(), blocks.begin(), blocks.end());
+	printf("  places: %zu stations, %zu places with more to tell, %zu keys; %.2f MB\n", count, more, keys.size(), double(out.size()) / 1e6);
+	return out;
 }
 
 static std::vector<string> Split(string const& s, char by)
@@ -267,7 +377,8 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 	{
 		if (!inside(t.at)) continue;
 		auto& same = known[t.kind + "|" + t.name];
-		double const apart = t.kind == "bus_stop" || t.kind == "tram_stop" ? 400 : 100;
+		// Two chargers of one name are often two sites; a post box next to another is one.
+		double const apart = t.kind == "charging_station" ? 30 : t.kind == "bus_stop" || t.kind == "tram_stop" ? 400 : 100;
 		if (auto const it = std::find_if(same.begin(), same.end(), [&](size_t i) { return Meters(items[i].at, t.at) < apart; }); it != same.end())
 		{
 			auto& d = items[*it].details;
@@ -275,6 +386,8 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 			if (d.hours.empty()) d.hours = t.details.hours;
 			if (d.phone.empty()) d.phone = t.details.phone;
 			if (d.website.empty()) d.website = t.details.website;
+			for (auto const& m : t.details.more) if (std::none_of(d.more.begin(), d.more.end(), [&](auto const& own) { return own.first == m.first; })) d.more.push_back(m);
+			d.energies |= t.details.energies;
 			continue;
 		}
 		same.push_back(items.size());
@@ -391,7 +504,7 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 	uint32_t roadsSize = 0;
 	auto const network = all.network.Make(inside, roadsSize);
 	// What came after the first version of the format; each is packed already.
-	std::vector<std::pair<string, Bytes>> const sections{};
+	std::vector<std::pair<string, Bytes>> const sections{ { "places", PlacesOf(items) } };
 	Num(dir, sections.size());
 	uint64_t after = network.size();
 	for (auto const& [name, data] : sections) { Put(dir, name); Num(dir, after); Num(dir, data.size()); after += data.size(); }
@@ -453,6 +566,8 @@ try
 	filter.add_rule(true, "admin_level", "6");
 	filter.add_rule(true, "admin_level", "8");
 	for (char const* k : { "amenity", "shop", "tourism", "leisure", "historic", "healthcare", "addr:housenumber" }) filter.add_rule(true, k);
+	filter.add_rule(true, "highway", "services");
+	filter.add_rule(true, "landuse", "cemetery");
 	osmium::area::MultipolygonManager<osmium::area::Assembler> manager{ config, filter };
 	osmium::relations::read_relations(input, manager);
 
@@ -517,6 +632,14 @@ try
 		Guide const guide([&](uint64_t at, uint32_t size) { ++reads; bytes += size; if (at + size > file.size()) throw std::runtime_error("read past the end"); return Bytes(file.begin() + std::ptrdiff_t(at), file.begin() + std::ptrdiff_t(at + size)); });
 		Point center{};
 		for (auto const* d : districts) { center.x += (d->left + d->right) / 2 / double(districts.size()); center.y += (d->top + d->bottom) / 2 / double(districts.size()); }
+		for (char const* const kind : { "fuel", "charging_station", "hydrogen_station", "restaurant", "parking", "post_box" })
+			for (auto const& f : guide.Near(center, 30'000, { kind }, 2))
+			{
+				auto const d = guide.Lookup(f.at, f.name, f.kind);
+				printf("  %s: %s, %.0f m", kind, f.name.c_str(), f.score);
+				if (d) { printf(", sells %d", d->energies); for (auto const& [key, value] : d->more) printf("; %s=%.60s", key.c_str(), value.c_str()); }
+				printf("\n");
+			}
 		for (int i = 5; i < argc; ++i)
 		{
 			if (std::strchr(argv[i], ':')) continue;

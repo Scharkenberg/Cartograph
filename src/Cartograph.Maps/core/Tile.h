@@ -19,7 +19,7 @@ namespace carto
 	struct Name { Text kind; int rank; std::string text; std::vector<TilePoint> line; }; // one point, or the way of a road
 
 	// A shop, a stop or the like. There are thousands in the middle of a city, so they stay small.
-	struct Poi { int16_t x, y; uint32_t text; Category category; uint8_t rank, nameSize, kindSize; };
+	struct Poi { int16_t x, y; uint32_t text; Category category; uint8_t rank, nameSize, kindSize, energies; }; // energies: of a station
 
 	struct HouseNumber { int16_t x, y; uint32_t text; uint8_t size; };
 
@@ -32,6 +32,7 @@ namespace carto
 		std::vector<Poi> pois;
 		std::vector<HouseNumber> numbers;
 		std::string poiText; // of the places and the numbers
+		bool fromRegion{}; // nothing but the places that a region knows here; they replace those of the tile
 
 		std::string_view NameOf(Poi const& p) const { return std::string_view(poiText).substr(p.text, p.nameSize); } // may be empty
 		std::string_view TextOf(HouseNumber const& n) const { return std::string_view(poiText).substr(n.text, n.size); }
