@@ -77,7 +77,7 @@ namespace
 		Grid Row(wchar_t const* icon, UIElement const& content) const
 		{
 			Grid row;
-			row.Padding({ 16, 4, 16, 8 });
+			row.Padding({ 14, 4, 14, 8 });
 			if (icon[0] < 0xE000)
 			{
 				ContentControl sign;
@@ -94,7 +94,7 @@ namespace
 				TextBlock sign;
 				sign.Style(resource(L"Glyph"));
 				sign.Text(icon);
-				sign.Width(36);
+				sign.Width(32);
 				sign.TextAlignment(TextAlignment::Center);
 				sign.HorizontalAlignment(HorizontalAlignment::Left);
 				sign.VerticalAlignment(VerticalAlignment::Top);
@@ -102,7 +102,7 @@ namespace
 				sign.Opacity(0.7);
 				row.Children().Append(sign);
 			}
-			if (auto const e = content.try_as<FrameworkElement>()) e.Margin({ 48, 0, 0, 0 });
+			if (auto const e = content.try_as<FrameworkElement>()) e.Margin({ 44, 0, 0, 0 });
 			row.Children().Append(content);
 			return row;
 		}
@@ -116,7 +116,7 @@ namespace
 			label.TextTrimming(TextTrimming::CharacterEllipsis);
 			label.TextWrapping(TextWrapping::NoWrap);
 			auto const row = Row(icon, label);
-			row.Padding({ 16, 8, 16, 8 });
+			row.Padding({ 14, 8, 14, 8 });
 			button.Content(row);
 			Automation::AutomationProperties::SetName(button, text);
 			button.Click([link](auto&&, auto&&) {

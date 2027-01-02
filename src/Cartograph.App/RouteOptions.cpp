@@ -85,7 +85,7 @@ void ShowOptions(StackPanel const& panel, ResourceDictionary const& look, RouteM
 	{
 		Grid row;
 		row.Height(38);
-		row.Margin({ 16, 0, 16, 0 });
+		row.Margin({ 14, 0, 14, 0 });
 		ColumnDefinition sign, text, rest;
 		sign.Width(GridLengthHelper::FromPixels(32));
 		text.Width(GridLengthHelper::FromPixels(64));

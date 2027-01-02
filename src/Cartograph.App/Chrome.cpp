@@ -192,7 +192,7 @@ namespace
 		block.TextWrapping(TextWrapping::Wrap);
 		block.FontSize(13);
 		block.Opacity(0.7);
-		block.Margin({ 16, 8, 16, 8 });
+		block.Margin({ 14, 8, 14, 8 });
 		return block;
 	}
 }
@@ -526,14 +526,32 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 
 	auto const settings = Settings();
 	SetLook(static_cast<Look>(std::clamp(unbox_value_or<int32_t>(settings.TryLookup(L"look"), 0), 0, 2)), false);
-	ShowStats(unbox_value_or<bool>(settings.TryLookup(L"stats"), false));
-	auto const black = Find<ToggleSwitch>(L"BlackRow");
-	black.IsOn(unbox_value_or<bool>(settings.TryLookup(L"black"), false));
-	SetBlack(black.IsOn());
-	black.Toggled([this](Windows::Foundation::IInspectable const& sender, auto&&) {
-		bool const on = sender.as<ToggleSwitch>().IsOn();
-		Settings().Insert(L"black", box_value(on));
-		SetBlack(on);
+	auto const keep = [&](wchar_t const* name, wchar_t const* key, bool usual, std::function<void(bool)> use) {
+		auto const box = Find<ToggleSwitch>(name);
+		box.IsOn(unbox_value_or<bool>(settings.TryLookup(key), usual));
+		if (use) use(box.IsOn());
+		box.Toggled([key, use](Windows::Foundation::IInspectable const& sender, auto&&) {
+			bool const on = sender.as<ToggleSwitch>().IsOn();
+			Settings().Insert(key, box_value(on));
+			if (use) use(on);
+		});
+	};
+	keep(L"BlackRow", L"black", false, [this](bool on) { SetBlack(on); });
+	keep(L"ClearRow", L"clear", true, [this](bool on) { m_clear = on; PaintGlass(); });
+	keep(L"StartHere", L"startHere", false, {});
+	static constexpr std::pair<wchar_t const*, double> sizes[]{ { L"TextSmall", 0.85 }, { L"TextNormal", 1 }, { L"TextLarge", 1.2 } };
+	auto const size = [this](int32_t chosen) {
+		for (int32_t i = 0; i < 3; ++i) Find<Primitives::ToggleButton>(sizes[i].first).IsChecked(i == chosen);
+		m_map.TextSize(sizes[chosen].second);
+	};
+	size(std::clamp(unbox_value_or<int32_t>(settings.TryLookup(L"mapText"), 1), 0, 2));
+	for (int32_t i = 0; i < 3; ++i) Find<Primitives::ToggleButton>(sizes[i].first).Click([size, i](auto&&, auto&&) { Settings().Insert(L"mapText", box_value(i)); size(i); });
+	// A mouse's wheel or two fingers do the same, so a phone has them only when asked.
+	keep(L"ZoomRow", L"zoomButtons", Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() == L"Windows.Desktop", [this](bool on) { m_zooms = on; Arrange(); });
+	keep(L"AwakeRow", L"awake", true, {});
+	Find<ToggleSwitch>(L"VoiceRow").Toggled([this](Windows::Foundation::IInspectable const& sender, auto&&) { m_drive.Mute(!sender.as<ToggleSwitch>().IsOn()); });
+	Windows::System::Power::PowerManager::EnergySaverStatusChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
+		dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [this] { PaintGlass(); });
 	});
 	Find<Button>(L"LayersOpen").Click([this](auto&&, auto&&) { ShowLayers(); });
 	Find<Button>(L"LayersClose").Click([this](auto&&, auto&&) { Back(); });
@@ -550,23 +568,9 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"AreaLoad").Click([this](auto&&, auto&&) { LoadArea(); });
 	m_map.RegionsChanged([this](auto&&, auto&&) { ShowRegions(); });
 	ShowRegions();
-	auto const allows = Find<ToggleSwitch>(L"KeyAllows");
-	allows.IsOn(unbox_value_or<bool>(settings.TryLookup(L"keyOffline"), false));
-	m_map.KeyAllowsOffline(allows.IsOn());
-	allows.Toggled([this, allows = make_weak(allows)](auto&&, auto&&) {
-		bool const on = allows.get().IsOn();
-		m_map.KeyAllowsOffline(on);
-		Settings().Insert(L"keyOffline", box_value(on));
-	});
-	auto const guides = Find<ToggleSwitch>(L"KeyGuides");
-	guides.IsOn(unbox_value_or<bool>(settings.TryLookup(L"keyGuides"), false));
-	guides.Toggled([guides = make_weak(guides)](auto&&, auto&&) { Settings().Insert(L"keyGuides", box_value(guides.get().IsOn())); });
-	auto const stats = Find<ToggleSwitch>(L"StatsRow");
-	stats.IsOn(m_showStats);
-	stats.Toggled([this, stats = make_weak(stats)](auto&&, auto&&) {
-		ShowStats(stats.get().IsOn());
-		Settings().Insert(L"stats", box_value(m_showStats));
-	});
+	keep(L"KeyAllows", L"keyOffline", false, [this](bool on) { m_map.KeyAllowsOffline(on); });
+	keep(L"KeyGuides", L"keyGuides", false, {});
+	keep(L"StatsRow", L"stats", false, [this](bool on) { ShowStats(on); });
 	auto const own = Windows::ApplicationModel::Package::Current().Id().Version();
 	wchar_t about[60];
 	swprintf_s(about, L"Cartograph %u.%u.%u", own.Major, own.Minor, own.Build);
@@ -576,6 +580,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	WriteTiles();
 	TurnCompass();
 	Write();
+	if (Find<ToggleSwitch>(L"StartHere").IsOn()) LocateClick();
 }
 
 // ---- the sheet ----
@@ -634,17 +639,17 @@ void Chrome::Arrange()
 	auto const tools = Find(L"Tools");
 	tools.Margin({ 0, (drive && !m_wide ? sign.ActualHeight() : top) + 8, right + 12, 0 });
 	tools.Visibility(whole ? Visibility::Collapsed : Visibility::Visible);
-	Find(L"Zoom").Visibility(m_wide && !drive && height >= 420 ? Visibility::Visible : Visibility::Collapsed);
 	auto const stats = Find(L"Stats");
 	stats.VerticalAlignment(m_wide ? VerticalAlignment::Bottom : VerticalAlignment::Top);
 	stats.HorizontalAlignment(m_wide ? HorizontalAlignment::Right : HorizontalAlignment::Left);
 	stats.Margin({ left + 12, top + 8, right + 12, bottom + 40 });
-	// A chip needs 56 at least, and the last one leads to all.
+	// A chip needs 50 at least, and the last one leads to all.
 	double const row = (m_wide ? m_sheet.Width() - 2 : width - left - right) - 8;
-	if (auto const chips = static_cast<size_t>(std::clamp(row / 56, 4.0, 10.0)); chips != m_chips) { m_chips = chips; MakeChips(); }
-	Find(L"NearScroll").MaxHeight(56 * (std::max(1.0, std::floor(height * (m_wide ? 0.5 : 0.3) / 56)) + 0.5)); // half a row tells that there are more
+	if (auto const chips = static_cast<size_t>(std::clamp(row / 50, 4.0, 10.0)); chips != m_chips) { m_chips = chips; MakeChips(); }
+	Find(L"NearScroll").MaxHeight(50 * (std::max(1.0, std::floor(height * (m_wide ? 0.5 : 0.3) / 50)) + 0.5)); // half a row tells that there are more
 	TurnCompass();
 	Clear();
+	PaintGlass();
 }
 
 void Chrome::Clear()
@@ -653,11 +658,13 @@ void Chrome::Clear()
 	if (!m_wide && m_bar == Bar::Search) return; // all is covered
 	// A low screen with a high sheet has no room for all buttons.
 	bool const layers = m_bar == Bar::Home || m_bar == Bar::Search || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Aim || m_bar == Bar::Tracks;
-	double const tools = 174 + (Find(L"Compass").Visibility() == Visibility::Visible ? 58 : 0); // all of them, one below the other
-	Find(L"LayersTool").Visibility(layers && m_root.ActualHeight() - sheet - m_top >= tools ? Visibility::Visible : Visibility::Collapsed);
+	double const tools = 162 + (Find(L"Compass").Visibility() == Visibility::Visible ? 54 : 0); // all of them, one below the other
+	double const room = m_root.ActualHeight() - sheet - m_top;
+	Find(L"LayersTool").Visibility(layers && room >= tools ? Visibility::Visible : Visibility::Collapsed);
+	Find(L"Zoom").Visibility(m_zooms && m_bar != Bar::Drive && room >= tools + 98 ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"Credit").Margin({ 0, 0, m_right, m_wide ? m_bottom : sheet });
 	// The frame keeps clear of the sheet, the clock, the buttons and the makers' names.
-	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, m_right + 72, sheet + (m_wide ? m_bottom + 28 : 28) });
+	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, m_right + 68, sheet + (m_wide ? m_bottom + 28 : 28) });
 	if (m_bar == Bar::Area) WriteArea();
 	Find(L"Scale").Margin({ m_left + 12, 0, 0, (m_wide ? m_bottom : sheet) + 10 });
 	Find(L"DriveLimit").Margin({ m_left + 12, 0, 0, m_sheet.ActualHeight() + (m_wide ? m_bottom + 22 : 10) }); // above the bar, which lies in the corner of a wide window
@@ -834,8 +841,8 @@ namespace
 		sign.HorizontalAlignment(HorizontalAlignment::Center);
 		sign.VerticalAlignment(VerticalAlignment::Center);
 		Border tile;
-		tile.Width(36);
-		tile.Height(36);
+		tile.Width(32);
+		tile.Height(32);
 		tile.Background(SolidColorBrush(color));
 		tile.Child(sign);
 		return tile;
@@ -942,7 +949,7 @@ void Chrome::MakeChips()
 		Button button;
 		button.Style(StyleOf(m_root, L"Tool"));
 		button.Width(std::nan(""));
-		button.Height(56);
+		button.Height(50);
 		button.Content(KindTile(m_root, c.icon, c.color));
 		Automation::AutomationProperties::SetName(button, c.word);
 		ToolTipService::SetToolTip(button, box_value(c.word));
@@ -1127,7 +1134,7 @@ void Chrome::ListKinds(StackPanel const& list, std::function<void(Cartograph::Ma
 		if (at % columns == 0)
 		{
 			RowDefinition row;
-			row.Height(GridLengthHelper::FromPixels(68));
+			row.Height(GridLengthHelper::FromPixels(62));
 			grid.RowDefinitions().Append(row);
 		}
 		TextBlock word;
@@ -1424,7 +1431,7 @@ void Chrome::ListNames(bool online)
 		Automation::AutomationProperties::SetName(number, L"Add house number");
 		ToolTipService::SetToolTip(number, box_value(L"Add house number"));
 		number.Click([this, s](auto&&, auto&&) { AddNumber(s); });
-		row.Margin({ 0, 0, 48, 0 });
+		row.Margin({ 0, 0, 44, 0 });
 		Grid both;
 		both.Children().Append(row);
 		both.Children().Append(number);
@@ -1454,7 +1461,7 @@ void Chrome::ListNames(bool online)
 		// What follows, and what can be done with all of it.
 		auto const head = [&](wchar_t const* glyph, wchar_t const* name, wchar_t const* tool, wchar_t const* does, auto act) {
 			auto const what = sign(glyph, HorizontalAlignment::Left);
-			what.Margin({ 25, 0, 0, 0 });
+			what.Margin({ 21, 0, 0, 0 });
 			Automation::AutomationProperties::SetName(what, name);
 			Button button;
 			button.Style(StyleOf(m_root, L"Tool"));
@@ -1491,13 +1498,13 @@ void Chrome::ListNames(bool online)
 	TextBlock globe, words;
 	globe.Style(StyleOf(m_root, L"Glyph"));
 	globe.Text(L"\uE774");
-	globe.Width(36);
+	globe.Width(32);
 	globe.TextAlignment(TextAlignment::Center);
 	globe.HorizontalAlignment(HorizontalAlignment::Left);
 	words.Text(L"Search online");
 	words.FontSize(14);
 	words.VerticalAlignment(VerticalAlignment::Center);
-	words.Margin({ 48, 0, 0, 0 });
+	words.Margin({ 44, 0, 0, 0 });
 	Grid both;
 	both.Children().Append(globe);
 	both.Children().Append(words);
@@ -1520,8 +1527,8 @@ Button Chrome::PlaceRow(Spot const& spot, std::wstring const& line, std::wstring
 	icon.HorizontalAlignment(HorizontalAlignment::Center);
 	icon.VerticalAlignment(VerticalAlignment::Center);
 	Border tile;
-	tile.Width(36);
-	tile.Height(36);
+	tile.Width(32);
+	tile.Height(32);
 	tile.Background(SolidColorBrush(look.color));
 	tile.HorizontalAlignment(HorizontalAlignment::Left);
 	tile.Child(icon);
@@ -1535,7 +1542,7 @@ Button Chrome::PlaceRow(Spot const& spot, std::wstring const& line, std::wstring
 	about.TextTrimming(TextTrimming::CharacterEllipsis);
 	StackPanel both;
 	both.VerticalAlignment(VerticalAlignment::Center);
-	both.Margin({ 48, 0, aside.empty() ? 0.0 : 72.0, 0 });
+	both.Margin({ 44, 0, aside.empty() ? 0.0 : 72.0, 0 });
 	both.Children().Append(name);
 	if (!line.empty()) both.Children().Append(about);
 	side.Text(aside);
@@ -2089,18 +2096,18 @@ void Chrome::ListVias()
 		via.Template(m_root.Resources().Lookup(box_value(L"TurnStop")).as<ControlTemplate>());
 		via.VerticalAlignment(VerticalAlignment::Center);
 		via.HorizontalAlignment(HorizontalAlignment::Left);
-		via.Margin({ 12, 0, 0, 0 });
+		via.Margin({ 10, 0, 0, 0 });
 		via.IsTabStop(false);
 		name.Text(NameOf(m_vias[i]));
 		name.FontSize(14);
 		name.TextTrimming(TextTrimming::CharacterEllipsis);
 		name.VerticalAlignment(VerticalAlignment::Center);
-		name.Margin({ 48, 0, 52, 0 });
+		name.Margin({ 44, 0, 48, 0 });
 		cross.Style(StyleOf(m_root, L"Glyph"));
 		cross.Text(L"\uE738"); // a minus, as the cross above closes the route
 		Button away;
 		away.Style(StyleOf(m_root, L"Tool"));
-		away.Height(44);
+		away.Height(40);
 		away.HorizontalAlignment(HorizontalAlignment::Right);
 		away.Content(cross);
 		Automation::AutomationProperties::SetName(away, L"Remove stop");
@@ -2411,7 +2418,7 @@ void Chrome::ListRoutes()
 		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height((hills ? 88 : chosen ? 72 : 48) + (chosen && !streets[i].empty() ? 16 : 0));
+		row.Height((hills ? 82 : chosen ? 66 : 44) + (chosen && !streets[i].empty() ? 16 : 0));
 		row.Opacity(chosen ? 1 : 0.85);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", via " + streets[i]));
@@ -2475,7 +2482,7 @@ void Chrome::ListSteps()
 		road.Children().Append(name);
 		StackPanel text;
 		text.VerticalAlignment(VerticalAlignment::Center);
-		text.Margin({ 32, 0, 0, 0 });
+		text.Margin({ 30, 0, 0, 0 });
 		text.Children().Append(road);
 		if (s.Turn != RouteTurn::Arrive)
 		{
@@ -2490,7 +2497,7 @@ void Chrome::ListSteps()
 		line.Children().Append(text);
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(52);
+		row.Height(46);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, sign.words + L", " + words + L", " + Length(s.Meters));
 		row.Click([this, s](auto&&, auto&&) { Show(s.Latitude, s.Longitude, s.Latitude, s.Longitude); });
@@ -2886,7 +2893,7 @@ void Chrome::ShowRegions(bool again)
 			tools.Children().Append(see);
 			tools.Children().Append(bin);
 			Grid detail;
-			detail.Padding({ 16, 0, 0, 8 });
+			detail.Padding({ 14, 0, 0, 8 });
 			detail.Children().Append(parts);
 			detail.Children().Append(tools);
 			list.Children().Append(detail);
@@ -3085,7 +3092,7 @@ void Chrome::ShowSettings(bool show)
 	page.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
 	Find<Button>(L"AreaChoose").IsEnabled(m_bar != Bar::Drive);
 	Find<Button>(L"SimulateRow").IsEnabled(m_route && (m_bar == Bar::Route || m_bar == Bar::Along));
-	if (show) { ShowOffers(); ShowKept(m_mode); }
+	if (show) { ShowOffers(); ShowKept(m_mode); Find<ToggleSwitch>(L"VoiceRow").IsOn(!m_drive.IsMute()); }
 	ColorBars();
 }
 
@@ -3117,8 +3124,12 @@ void Chrome::CastShadows()
 		auto const host = Find(L"Shadows");
 		auto const compositor = ElementCompositionPreview::GetElementVisual(host).Compositor();
 		auto const all = compositor.CreateContainerVisual();
+		m_blurs = compositor.CreateContainerVisual();
+		all.Children().InsertAtBottom(m_blurs);
 		for (auto const name : names)
 		{
+			auto const blur = compositor.CreateSpriteVisual();
+			m_blurs.Children().InsertAtTop(blur);
 			auto const sprite = compositor.CreateSpriteVisual();
 			auto const shadow = compositor.CreateDropShadow();
 			shadow.BlurRadius(14);
@@ -3126,9 +3137,10 @@ void Chrome::CastShadows()
 			shadow.Color(Windows::UI::Colors::Black());
 			sprite.Shadow(shadow);
 			all.Children().InsertAtTop(sprite);
-			m_shadows.push_back({ Find(name), sprite, {}, -1 });
+			m_shadows.push_back({ Find(name), sprite, blur, {}, -1 });
 		}
 		ElementCompositionPreview::SetElementChildVisual(host, all);
+		PaintGlass();
 	}
 	float const strength = m_root.RequestedTheme() == ElementTheme::Dark ? 0.7f : 0.35f;
 	for (auto& s : m_shadows)
@@ -3145,12 +3157,37 @@ void Chrome::CastShadows()
 		if (box != s.box)
 		{
 			s.box = box;
-			s.sprite.IsVisible(box.Width > 0 && box.Height > 0);
-			s.sprite.Offset({ box.X, box.Y, 0 });
-			s.sprite.Size({ box.Width, box.Height });
+			for (auto const& v : { s.sprite, s.blur })
+			{
+				v.IsVisible(box.Width > 0 && box.Height > 0);
+				v.Offset({ box.X, box.Y, 0 });
+				v.Size({ box.Width, box.Height });
+			}
 		}
 		if (s.strength != strength) s.sprite.Shadow().as<DropShadow>().Opacity(s.strength = strength);
 	}
+}
+
+// Panels let the map through, but not where all eyes belong on the words: on the way, and in the search that fills a phone's
+// screen. Pure black stays black, or its pixels would not be off.
+void Chrome::PaintGlass()
+{
+	bool const dark = m_root.RequestedTheme() == ElementTheme::Dark;
+	auto const glass = !m_clear || (m_black && dark) || m_bar == Bar::Drive || (!m_wide && m_bar == Bar::Search) || m_contrast.HighContrast() ? Glass::Solid : m_blursAlways ? Glass::Blurred : GlassNow();
+	if (glass == Glass::Blurred && m_blurs && !m_blur)
+	{
+		m_blur = BlurBrush(m_blurs.Compositor());
+		for (auto const& s : m_shadows) s.blur.Brush(m_blur);
+	}
+	if (m_blurs) m_blurs.IsVisible(glass == Glass::Blurred);
+	auto const looks = m_root.Resources().ThemeDictionaries();
+	auto const paint = [&](wchar_t const* look, Color color) { looks.Lookup(box_value(look)).as<ResourceDictionary>().Lookup(box_value(L"Glass")).as<SolidColorBrush>().Color(color); };
+	uint8_t const alpha = glass == Glass::Solid ? 255 : glass == Glass::Clear ? 228 : 196;
+	paint(L"Light", { alpha, 255, 255, 255 });
+	paint(L"Dark", m_black ? Color{ 255, 0, 0, 0 } : Color{ alpha, 32, 38, 45 });
+	if (glass == m_glass) return;
+	m_glass = glass;
+	crashlog::Write(glass == Glass::Solid ? L"panels: solid" : glass == Glass::Clear ? L"panels: clear" : L"panels: blurred");
 }
 
 // Dark panels in black, for screens whose black pixels are off. The edges are what tells them apart then.
@@ -3161,9 +3198,11 @@ void Chrome::SetBlack(bool black)
 	Color const none{ 255, 0, 0, 0 };
 	paint(L"Ground", black ? none : Color{ 255, 11, 13, 16 });
 	paint(L"Surface", black ? none : Color{ 255, 32, 38, 45 });
-	paint(L"Raised", black ? none : Color{ 255, 42, 50, 59 });
+	paint(L"Raised", black ? none : Color{ 14, 192, 216, 240 });
 	paint(L"Edge", black ? Color{ 255, 92, 103, 115 } : Color{ 255, 74, 85, 98 });
 	m_drive.Black(black);
+	m_black = black;
+	PaintGlass();
 }
 
 void Chrome::ApplyLook()
@@ -3172,6 +3211,7 @@ void Chrome::ApplyLook()
 	m_map.IsDark(dark);
 	m_root.RequestedTheme(dark ? ElementTheme::Dark : ElementTheme::Light);
 	m_drive.Look(dark);
+	PaintGlass();
 	if (m_bar == Bar::Spot) OrderActions(); // in the colors of this look
 	ColorBars();
 }

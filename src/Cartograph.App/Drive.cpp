@@ -47,9 +47,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 	Find<Button>(L"DriveOverview").Click([this](auto&&, auto&&) { overview(m_route); });
 	Find<Button>(L"DriveRepeat").Click([this](auto&&, auto&&) { if (m_kind == Kind::Preview) StepBy(1); else Tell(m_state.IsInside ? GuidanceCall::Leave : GuidanceCall::Early); });
 	Find<Button>(L"DriveSound").Click([this](auto&&, auto&&) {
-		m_mute = !m_mute;
-		Settings().Insert(L"mute", box_value(m_mute));
-		if (m_mute) m_voice.Stop();
+		Mute(!m_mute);
 		Write();
 	});
 	Find<Button>(L"DrivePace").Click([this](auto&&, auto&&) {
@@ -97,8 +95,11 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, RouteOpt
 	m_map.IsFollowing(true);
 	if (preview) { StepBy(1); return; }
 	m_map.AvoidsCarto(!unbox_value_or<bool>(Settings().TryLookup(L"keyGuides"), false));
-	m_awake = Windows::System::Display::DisplayRequest();
-	m_awake.RequestActive();
+	if (unbox_value_or<bool>(Settings().TryLookup(L"awake"), true))
+	{
+		m_awake = Windows::System::Display::DisplayRequest();
+		m_awake.RequestActive();
+	}
 	if (kind == Kind::Live)
 	{
 		m_location.Precise(true);
@@ -437,6 +438,13 @@ void Drive::Look(bool dark)
 	m_dark = dark;
 	m_shown = UINT32_MAX;
 	if (m_on && !m_steps.empty()) Write();
+}
+
+void Drive::Mute(bool mute)
+{
+	m_mute = mute;
+	Settings().Insert(L"mute", box_value(mute));
+	if (mute) m_voice.Stop();
 }
 
 void Drive::Black(bool black)

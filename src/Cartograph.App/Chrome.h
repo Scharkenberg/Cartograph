@@ -6,6 +6,7 @@
 #include <unknwn.h>
 #include <inspectable.h>
 #include "Drive.h"
+#include "Glass.h"
 #include "Location.h"
 #include "PlaceCard.h"
 #include "Recent.h"
@@ -41,6 +42,7 @@ struct Chrome
 	enum class Look { System, Light, Dark };
 	void SetLook(Look look, bool remember);
 	void SetBlack(bool black); // the panels in dark mode
+	void BlurAlways() { m_blursAlways = true; PaintGlass(); } // also where Windows calls it slow, for tests
 	void OpenRegion(uint32_t id); // tells what its size is made of
 	void StartMeasure(); // from the chosen place
 	static bool WantsDark(); // as the user chose, for a page without a map
@@ -198,6 +200,7 @@ private:
 	void Tick();
 	void ApplyLook();
 	void CastShadows();
+	void PaintGlass();
 	void ColorBars(); // the clock and the window's buttons
 	void EndDrive();
 
@@ -285,9 +288,13 @@ private:
 	std::optional<bool> m_night; // while navigating: the look follows the sun
 	bool m_settingDetour{}, m_searched{}; // the slider is moved by the app; there is something to find along the way
 	size_t m_listed{}; // of m_found
-	struct Shadow { Element of; winrt::Windows::UI::Composition::SpriteVisual sprite; winrt::Windows::Foundation::Rect box; float strength; };
+	struct Shadow { Element of; winrt::Windows::UI::Composition::SpriteVisual sprite, blur; winrt::Windows::Foundation::Rect box; float strength; };
 	std::vector<Shadow> m_shadows;
-	bool m_wide{}, m_logStats{}, m_showStats{};
+	winrt::Windows::UI::Composition::ContainerVisual m_blurs{ nullptr }; // one below each panel
+	winrt::Windows::UI::Composition::CompositionBrush m_blur{ nullptr };
+	winrt::Windows::UI::ViewManagement::AccessibilitySettings m_contrast;
+	std::optional<Glass> m_glass;
+	bool m_wide{}, m_logStats{}, m_showStats{}, m_clear{ true }, m_black{}, m_zooms{}, m_blursAlways{};
 	double m_left{}, m_top{}, m_right{}, m_bottom{}; // what the system covers there
 	View m_goal{}; // of the last Go
 	uint64_t m_went{};

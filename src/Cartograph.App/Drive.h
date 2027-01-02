@@ -36,6 +36,8 @@ struct Drive
 	void Turned(double heading); // of the device
 	void Look(bool dark); // the app's
 	void Black(bool black); // in its dark one
+	void Mute(bool mute);
+	bool IsMute() const { return m_mute; }
 	void SetVisible(bool visible);
 	bool HasArrived() const { return m_kind == Kind::Live && m_state.HasArrived; }
 	size_t StopsLeft() const { return m_stops.size() - (m_kind == Kind::Live ? std::min<size_t>(m_state.Stops, m_stops.size()) : 0); } // with the destination

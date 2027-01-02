@@ -376,15 +376,15 @@ void Chrome::ListLines(StackPanel const& list)
 {
 	if (m_lines.empty()) return;
 	auto const caption = Words(L"Lines", 13, false, 0.7);
-	caption.Margin({ 16, 12, 16, 4 });
+	caption.Margin({ 14, 10, 14, 4 });
 	list.Children().Append(caption);
 	for (auto const& l : m_lines)
 	{
 		Grid row;
-		AddColumns(row, { 64, 0 });
-		row.Padding({ 0, 4, 16, 4 });
+		AddColumns(row, { 58, 0 });
+		row.Padding({ 0, 4, 14, 4 });
 		auto const badge = Badge(l.By, l.Name);
-		badge.Margin({ 16, 0, 0, 0 });
+		badge.Margin({ 14, 0, 0, 0 });
 		badge.VerticalAlignment(VerticalAlignment::Top);
 		auto const goals = Words(std::wstring(l.Goals), 13);
 		goals.TextWrapping(TextWrapping::WrapWholeWords);
@@ -464,12 +464,12 @@ void Chrome::ListPlatforms(StackPanel const& list)
 			word = kind;
 			auto const caption = Words(word, 13, false, 0.7);
 			caption.VerticalAlignment(VerticalAlignment::Top);
-			caption.Margin({ 16, 11, 0, 0 });
+			caption.Margin({ 14, 11, 0, 0 });
 			numbers = VariableSizedWrapGrid();
 			numbers.Orientation(Orientation::Horizontal);
 			numbers.ItemWidth(42);
 			numbers.ItemHeight(40);
-			numbers.Margin({ 0, 0, 16, 0 });
+			numbers.Margin({ 0, 0, 14, 0 });
 			Grid line;
 			AddColumns(line, { 78, 0 });
 			Put(line, caption, 0);
@@ -511,7 +511,7 @@ void Chrome::ListDepartures()
 	{
 		if (!m_departuresKnown) return;
 		auto const none = Words(L"No departures", 14, false, 0.7);
-		none.Margin({ 16, 8, 16, 12 });
+		none.Margin({ 14, 8, 14, 12 });
 		list.Children().Append(none);
 		ListLines(list);
 		return;
@@ -583,7 +583,7 @@ void Chrome::ListDepartures()
 		Put(line, when, 2);
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(46);
+		row.Height(42);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, std::wstring(Word(d.By)) + L" " + std::wstring(d.Line) + L", " + std::wstring(d.Toward) + L", " + Clock(d.Time) + (d.Platform.empty() ? L"" : L", " + PlatformText(d.By, d.Platform)) + (d.IsCancelled ? L", cancelled" : d.IsLive ? L", live" : L""));
 		row.Click([this, d](auto&&, auto&&) { ShowRide(d); });
@@ -835,7 +835,7 @@ void Chrome::ListTrips()
 		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(chosen && m_legsOpen ? 64 : 86);
+		row.Height(chosen && m_legsOpen ? 58 : 80);
 		row.Opacity(chosen ? 1 : 0.85);
 		row.Content(both);
 		Automation::AutomationProperties::SetName(row, Clock(trip.Leaves()) + L" to " + Clock(trip.Arrives()));
@@ -862,7 +862,7 @@ void Chrome::ListTrips()
 		line.Children().Append(word);
 		Button page;
 		page.Style(StyleOf(m_root, L"Action"));
-		page.Height(44);
+		page.Height(40);
 		page.Content(line);
 		page.Click([this, more = more](Windows::Foundation::IInspectable const& sender, auto&&) { sender.as<Button>().IsEnabled(false); sender.as<Button>().Opacity(0.4); FindTrips(more); });
 		Put(pages, page, more < 0 ? 0 : 1);

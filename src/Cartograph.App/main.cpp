@@ -214,6 +214,7 @@ struct App : ApplicationT<App>
 		if (Has(L"dark")) chrome->SetLook(Chrome::Look::Dark, false);
 		if (Has(L"black")) chrome->SetBlack(true);
 		if (Has(L"everything")) map.Layers(static_cast<Cartograph::Maps::MapLayers>(0xFFFF));
+		if (Has(L"blur")) chrome->BlurAlways();
 		Window::Current().Content(chrome->Root());
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
