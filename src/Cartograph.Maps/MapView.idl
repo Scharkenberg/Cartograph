@@ -38,6 +38,8 @@ namespace Cartograph.Maps
 	enum RouteMode { Car, Bike, Foot };
 	enum RouteTurn { Start, Straight, SlightLeft, Left, SharpLeft, SlightRight, Right, SharpRight, Back, Roundabout, Ferry, Arrive, Stop, RampLeft, RampRight, Merge };
 
+	enum WayKind { Road, Service, Track, Path, Steps, Ferry };
+
 	struct RouteStep
 	{
 		RouteTurn Turn;
@@ -49,6 +51,7 @@ namespace Cartograph.Maps
 		Double Seconds;
 		Double Latitude;
 		Double Longitude;
+		WayKind Way; // what most of it is, for one without a name
 	};
 
 	runtimeclass Route
@@ -263,6 +266,8 @@ namespace Cartograph.Maps
 		Windows.Foundation.IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		// Each house number of a street that SearchAsync found, as a place, in the order of the numbers.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > GetAddressesAsync(Spot street);
+		// The address or else the named place closest to a point, as a region knows it: null when there is none within 80 m.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.IReference<Spot> > GetClosestAsync(Double latitude, Double longitude);
 
 		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
 		// device and without the network. Null when there is none. A later search ends one that still runs, with null.

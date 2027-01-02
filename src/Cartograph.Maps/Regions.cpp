@@ -427,6 +427,22 @@ namespace carto
 		return all;
 	}
 
+	std::optional<Guide::Close> Regions::Closest(Point at)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		std::optional<Guide::Close> best;
+		for (auto const& g : guides)
+		{
+			try { if (auto c = g->Closest(at); c && (!best || (c->address != best->address ? c->address : c->meters < best->meters))) best = std::move(c); }
+			catch (std::exception const& e) { Log(L"closest address: %hs", e.what()); }
+		}
+		return best;
+	}
+
 	std::vector<std::shared_ptr<Roads>> Regions::OpenRoads()
 	{
 		std::vector<std::wstring> paths;

@@ -13,6 +13,10 @@ namespace carto
 
 	struct Shape { std::vector<Glyph> glyphs; float width{}, height{}; };
 
+	// A long name with its line breaks: at spaces and after hyphens, never within a word nor right after a short one, and into
+	// lines of similar length.
+	std::string InLines(std::string const& name);
+
 	struct Shaper
 	{
 		virtual ~Shaper() = default;

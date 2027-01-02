@@ -39,6 +39,7 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncAction InstallRegionAsync(hstring id) { return m_regions->Install(id); }
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> GetAddressesAsync(Spot street);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::IReference<Spot>> GetClosestAsync(double latitude, double longitude);
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan("")); }
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode, double heading);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);

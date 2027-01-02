@@ -46,6 +46,7 @@ namespace carto
 		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to); // of houses
 		std::shared_ptr<TileMesh const> Places(TileId tile); // nothing but these
 		uint32_t GuideChanges() const { return m_guideChanges; } // another number once there is something new to read
+		std::optional<Guide::Close> Closest(Point at);
 		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string const& street, std::string const& town);
 		std::optional<Details> Lookup(Point at, std::string const& name);
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.

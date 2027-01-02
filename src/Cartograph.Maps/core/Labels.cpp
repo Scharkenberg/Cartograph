@@ -41,6 +41,40 @@ namespace carto
 		struct Candidate { Name const* name; TileId tile; double importance; };
 	}
 
+	std::string InLines(std::string const& name)
+	{
+		constexpr int Most = 18; // letters in a line
+		auto const Letters = [&](size_t from, size_t to) { return int(std::count_if(name.begin() + std::ptrdiff_t(from), name.begin() + std::ptrdiff_t(to), [](char c) { return (c & 0xC0) != 0x80; })); };
+		int const all = Letters(0, name.size());
+		if (all <= Most) return name;
+		struct Cut { size_t end, next; double cost; size_t before; }; // the best way to end a line here
+		std::vector<Cut> cuts{ { 0, 0, 0, 0 } };
+		for (size_t i = 1, word = 0; i <= name.size(); ++i)
+		{
+			bool const last = i == name.size(), space = !last && name[i] == ' ', hyphen = !last && name[i - 1] == '-' && name[i] != ' ' && i - word > 3;
+			if (!last && !space && !hyphen) continue;
+			// "am", "St." and "An der" belong to what follows, and a hyphen holds more than a space.
+			double const loose = last ? 0 : hyphen ? 30 : name[i - 1] == '-' || name[i - 1] == '(' ? 400 : name[i - 1] == '.' || Letters(word, i) <= 3 ? 150 : 0;
+			double const wanted = double(all) / ((all + Most - 1) / Most);
+			Cut best{ i, space ? i + 1 : i, 1e18, 0 };
+			for (size_t c = 0; c < cuts.size(); ++c)
+			{
+				double const length = Letters(cuts[c].next, i), off = length - wanted, over = std::max(0.0, length - Most);
+				double const cost = cuts[c].cost + off * off + over * over * 8 + loose;
+				if (cost < best.cost) { best.cost = cost; best.before = c; }
+			}
+			cuts.push_back(best);
+			word = best.next;
+		}
+		std::string lines;
+		for (size_t c = cuts.size() - 1; c; c = cuts[c].before)
+		{
+			auto const from = cuts[cuts[c].before].next;
+			lines = name.substr(from, cuts[c].end - from) + (lines.empty() ? "" : "\n") + lines;
+		}
+		return lines;
+	}
+
 	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight, uint32_t layers, Numbers const& numbers)
 	{
 		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {} };

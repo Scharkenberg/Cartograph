@@ -15,6 +15,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.System.Display.h>
+#include <winrt/Windows.UI.Composition.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
@@ -32,6 +33,7 @@ struct Chrome
 
 	enum class Look { System, Light, Dark };
 	void SetLook(Look look, bool remember);
+	void SetBlack(bool black); // the panels in dark mode
 	void OpenRegion(uint32_t id); // tells what its size is made of
 	void StartMeasure(); // from the chosen place
 	static bool WantsDark(); // as the user chose, for a page without a map
@@ -80,10 +82,14 @@ private:
 	winrt::fire_and_forget FindRoute(bool live = false); // and then begins to navigate
 	void BeginDrive(Drive::Kind kind);
 	void FindWhere(Pick what); // searches for an end of the route or a stop
+	void WriteEnds();
 	void UseHere(Pick what); // the user's place, for that end or stop
 	winrt::Cartograph::Maps::Spot Placed(winrt::Cartograph::Maps::Spot const& end) const; // with where the user is now, if it is that
 	void ListVias();
 	winrt::fire_and_forget FindAlong();
+	void ListFound();
+	void SetDetour(); // that suits the route and the way of travel
+	winrt::fire_and_forget NameEnds(); // those that are only a point on the map
 	void AddVia(winrt::Cartograph::Maps::AlongSpot const& found);
 	void ListRoutes(); // the chosen one and the others
 	void Choose(size_t route);
@@ -118,6 +124,7 @@ private:
 	void ShowStats(bool show);
 	void Tick();
 	void ApplyLook();
+	void CastShadows();
 	void ColorBars(); // the clock and the window's buttons
 	void EndDrive();
 
@@ -165,6 +172,10 @@ private:
 	double m_keyboard{}; // height of the part that the keyboard covers
 	Look m_look{ Look::System };
 	std::optional<bool> m_night; // while navigating: the look follows the sun
+	bool m_settingDetour{}, m_searched{}; // the slider is moved by the app; there is something to find along the way
+	size_t m_listed{}; // of m_found
+	struct Shadow { Element of; winrt::Windows::UI::Composition::SpriteVisual sprite; winrt::Windows::Foundation::Rect box; float strength; };
+	std::vector<Shadow> m_shadows;
 	bool m_wide{}, m_logStats{}, m_showStats{};
 	double m_left{}, m_top{}, m_right{}, m_bottom{}; // what the system covers there
 	double m_zoomGoal{};   // of the last press, so that quick presses add up

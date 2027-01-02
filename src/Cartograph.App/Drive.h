@@ -36,6 +36,7 @@ struct Drive
 	void Moved(double latitude, double longitude, double accuracy);
 	void Turned(double heading); // of the device
 	void Look(bool dark); // the app's
+	void Black(bool black); // in its dark one
 	void SetVisible(bool visible);
 	bool HasArrived() const { return m_kind == Kind::Live && m_state.HasArrived; }
 	size_t StopsLeft() const { return m_stops.size() - (m_kind == Kind::Live ? std::min<size_t>(m_state.Stops, m_stops.size()) : 0); } // with the destination
@@ -80,7 +81,7 @@ private:
 	uint32_t m_drive{}, m_extension{}; // count them, for what ends later
 	uint64_t m_lastAt{}, m_nextSearch{}; // milliseconds since Windows started
 	bool m_extending{};
-	bool m_on{}, m_visible{ true }, m_north{}, m_mute{}, m_german{}, m_searching{}, m_wide{}, m_darkInk{}, m_dark{}, m_day{}, m_lit{};
+	bool m_on{}, m_visible{ true }, m_north{}, m_mute{}, m_german{}, m_searching{}, m_wide{}, m_darkInk{}, m_dark{}, m_black{}, m_day{}, m_lit{};
 	double m_lastLatitude{}, m_lastLongitude{}; // where the last position was that counted
 	size_t m_turn{}; // in the preview
 	double m_along{}, m_speed{}, m_heading{}, m_zoom{}, m_compass{};

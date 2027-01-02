@@ -345,6 +345,18 @@ namespace winrt::Cartograph::Maps::implementation
 		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website) };
 	}
 
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::IReference<Spot>> MapView::GetClosestAsync(double latitude, double longitude)
+	{
+		auto const regions = m_regions;
+		co_await resume_background();
+		auto const at = carto::FromLatLon(latitude, longitude);
+		auto const closest = regions->Closest(at);
+		if (!closest) co_return nullptr;
+		auto spot = ToSpot(at, closest->name, "");
+		spot.Town = to_hstring(closest->town);
+		co_return spot;
+	}
+
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> MapView::GetAddressesAsync(Spot street)
 	{
 		auto const regions = m_regions;
@@ -373,10 +385,21 @@ namespace winrt::Cartograph::Maps::implementation
 		m_south = Latitude(bottom); m_north = Latitude(top);
 		m_west = (left - 0.5) * 360; m_east = (right - 0.5) * 360;
 		std::vector<RouteStep> steps;
+		auto const WayOf = [](carto::RoadKind kind) {
+			switch (kind)
+			{
+			case carto::RoadKind::Service: return WayKind::Service;
+			case carto::RoadKind::Track: return WayKind::Track;
+			case carto::RoadKind::Path: return WayKind::Path;
+			case carto::RoadKind::Steps: return WayKind::Steps;
+			case carto::RoadKind::Ferry: return WayKind::Ferry;
+			default: return WayKind::Road;
+			}
+		};
 		for (auto const& s : m_route.steps)
 		{
 			auto const at = m_route.line.at(s.point);
-			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360 });
+			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360, WayOf(s.kind) });
 		}
 		m_steps = single_threaded_vector(std::move(steps)).GetView();
 	}

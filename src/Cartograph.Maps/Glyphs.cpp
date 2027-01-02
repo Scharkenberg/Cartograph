@@ -101,9 +101,9 @@ namespace carto
 		Shape& shape = it->second;
 		if (!isNew) return shape;
 
-		auto const wide = winrt::to_hstring(text);
+		auto const wide = winrt::to_hstring(wrap ? InLines(text) : text);
 		winrt::com_ptr<IDWriteTextLayout> layout;
-		winrt::check_hresult(m_factory->CreateTextLayout(wide.c_str(), wide.size(), m_formats[strong].get(), wrap ? Em * 9 : Em * 200, Em * 20, layout.put()));
+		winrt::check_hresult(m_factory->CreateTextLayout(wide.c_str(), wide.size(), m_formats[strong].get(), Em * 200, Em * 20, layout.put()));
 		DWRITE_TEXT_METRICS m{};
 		winrt::check_hresult(layout->GetMetrics(&m));
 		shape.width = m.width / Em;

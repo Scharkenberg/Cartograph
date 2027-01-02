@@ -33,6 +33,7 @@ namespace carto
 		std::string name, ref, toward;
 		double meters{}, seconds{}; // until the next step
 		size_t point{}; // where, in the line
+		RoadKind kind{ RoadKind::Minor }; // what most of it is, to have a word for a way without a name
 	};
 
 	struct Route { std::vector<Point> line; std::vector<Instruction> steps; double meters{}, seconds{}; std::vector<Point> through; Travel by{}; double heading{ std::numeric_limits<double>::quiet_NaN() }; }; // heading: at its start, if it was known

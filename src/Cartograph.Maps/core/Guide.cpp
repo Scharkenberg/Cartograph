@@ -377,4 +377,26 @@ namespace carto
 		}
 		return found;
 	}
+
+	std::optional<Guide::Close> Guide::Closest(Point at) const
+	{
+		double const margin = 1500 / 40'075'017. / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * at.y))) * Steps, x = at.x * Steps, y = at.y * Steps;
+		std::optional<Close> best;
+		auto const Try = [&](Point p, bool address, auto const& name, Item const& item) {
+			double const meters = Meters(p, at);
+			if (meters > 80 || (best && (best->address != address ? best->address : best->meters <= meters))) return;
+			best = { name(), item.town ? m_towns[item.town - 1].name : std::string(), meters, address };
+		};
+		for (size_t i = 0; i < m_items.size(); ++i)
+		{
+			auto const& b = m_items[i];
+			if (x < b.x - margin || y < b.y - margin || x > double(b.x) + b.width + margin || y > double(b.y) + b.height + margin) continue;
+			for (auto const& item : Items(i))
+			{
+				if (item.kind) { if (!item.name.empty()) Try(item.at, false, [&] { return item.name; }, item); }
+				else for (auto const& [number, p] : item.numbers) Try(p, true, [&] { return item.name + " " + number; }, item);
+			}
+		}
+		return best;
+	}
 }

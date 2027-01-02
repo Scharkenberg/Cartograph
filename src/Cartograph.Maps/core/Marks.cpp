@@ -133,7 +133,15 @@ namespace carto
 		for (auto const& o : others) way(o.line, MarkColor::Other, 6, 220);
 		way(route, MarkColor::Here, 3, 1200, guided ? passed : 0, guided && onRoute && here ? &*here : nullptr);
 		for (auto const& p : stops) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Text);
-		for (auto const& p : dots) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Accent);
+		// The first ones matter most; what would lie upon them waits until the map is closer.
+		std::vector<Point> shown;
+		for (auto const& p : dots)
+		{
+			auto const at = plane(p);
+			if (std::any_of(shown.begin(), shown.end(), [&](auto const& s) { return std::hypot(s.x - at.x, s.y - at.y) < 11 * dpi; })) continue;
+			shown.push_back({ at.x, at.y });
+			AddMark(out, MarkShape::Disc, at, 9 * dpi / DiscShare, MarkColor::Accent);
+		}
 		if (here && guided)
 		{
 			double const angle = std::isnan(heading) ? 0 : heading - camera.bearing;

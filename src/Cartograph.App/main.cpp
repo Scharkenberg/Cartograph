@@ -61,8 +61,7 @@ hstring ReadKey()
 void SaveKey(hstring const& key)
 {
 	PasswordVault const vault;
-	try { vault.Remove(vault.Retrieve(VaultName, L"key")); }
-	catch (hresult_error const&) {}
+	for (auto const& saved : vault.RetrieveAll()) if (saved.Resource() == VaultName) vault.Remove(saved); // Retrieve fails when there is none
 	if (!key.empty()) vault.Add(PasswordCredential(VaultName, L"key", key));
 }
 
@@ -184,6 +183,7 @@ struct App : ApplicationT<App>
 		chrome->askForKey = [this] { AskForKey(); };
 		if (Has(L"light")) chrome->SetLook(Chrome::Look::Light, false);
 		if (Has(L"dark")) chrome->SetLook(Chrome::Look::Dark, false);
+		if (Has(L"black")) chrome->SetBlack(true);
 		Window::Current().Content(chrome->Root());
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
@@ -191,7 +191,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// by "bike" or on "foot", "along" the food along that way, and "drive=meters" simulates it from there on, "preview" shows its turns.
+	// by "bike" or on "foot", "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -257,6 +257,12 @@ struct App : ApplicationT<App>
 				co_await resume_after(std::chrono::milliseconds(1500));
 				co_await resume_foreground(dispatcher);
 				chrome->SearchAlong(Highlight::Food);
+				if (Has(L"wider")) // as with the finger on the slider
+				{
+					co_await resume_after(std::chrono::seconds(2));
+					co_await resume_foreground(dispatcher);
+					chrome->Root().FindName(L"Detour").as<Controls::Slider>().Value(4);
+				}
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 #include "Roads.h"
 #include "Cursor.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <queue>
@@ -564,6 +565,8 @@ namespace carto
 				bool const goesOn = !route.steps.empty();
 				if (goesOn) route.steps.back().turn = Turn::Stop;
 				double heading = 0;
+				std::array<double, size_t(RoadKind::Link) + 1> of{}; // meters of each kind in the last step
+				size_t told = 0; // the steps when it began
 				int exits = 0;
 				bool round = false, slip = false; // slip: on a short link whose end has been told with its beginning
 				auto const Set = [&](Sign sign) { auto& s = route.steps.back(); s.name = std::move(sign.name); s.ref = std::move(sign.ref); s.toward = std::move(sign.toward); };
@@ -645,6 +648,9 @@ namespace carto
 					if (!i && route.line.size() == 1 && route.steps.size() == 1) route.line[0] = line[0];
 					route.line.insert(route.line.end(), line.begin() + 1, line.end());
 					double const meters = arc.decimeters / 10. * (to - from), seconds = Seconds(w, arc) * (to - from) + (i && seen.node.lights ? by == Travel::Car ? 10 : 5 : 0);
+					if (told != route.steps.size()) { told = route.steps.size(); of = {}; }
+					of[size_t(kind)] += meters;
+					route.steps.back().kind = RoadKind(std::max_element(of.begin(), of.end()) - of.begin());
 					route.steps.back().meters += meters;
 					route.steps.back().seconds += seconds;
 					route.meters += meters;
@@ -662,11 +668,18 @@ namespace carto
 					Ring const back(route.line.rend() - std::ptrdiff_t(s.point) - 1, route.line.rend()), on(route.line.begin() + std::ptrdiff_t(next.point), route.line.end());
 					if (back.size() < 2 || on.size() < 2) continue;
 					auto const turn = TurnOf(Bend(Out(back) + 180, Out(on)));
-					if (turn == Turn::Straight) continue; // across and on: both are needed
+					// Across and on: a driver needs both. On foot that is only the other side of the street.
+					if (turn == Turn::Straight && (by == Travel::Car || s.meters > 20)) continue;
 					next.turn = turn;
 					next.point = s.point;
 					next.meters += s.meters;
 					next.seconds += s.seconds;
+					route.steps.erase(route.steps.begin() + std::ptrdiff_t(i));
+					auto& before = route.steps[i - 1];
+					auto const& now = route.steps[i];
+					if (turn != Turn::Straight || before.name != now.name || before.ref != now.ref) continue;
+					before.meters += now.meters;
+					before.seconds += now.seconds;
 					route.steps.erase(route.steps.begin() + std::ptrdiff_t(i));
 				}
 			}

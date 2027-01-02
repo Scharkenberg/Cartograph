@@ -91,7 +91,9 @@ namespace carto
 					if (unreported && m_fingers.empty())
 					{
 						unreported = false;
-						Log(L"rest: frame %llu, %d frames at %.0f per second, work %.1f ms, worst %.1f ms, zoom %.2f, turned %.0f, tilted %.0f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, m_busy > 0 ? (m_counted - 1) / m_busy : 0, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_camera.bearing * 180 / Pi, m_camera.pitch * 180 / Pi, m_tiles.size(), m_bytes >> 10);
+						wchar_t rate[32]{}; // of a few frames it says nothing
+						if (m_counted >= 10 && m_busy > 0) swprintf_s(rate, L" at %.0f per second", (m_counted - 1) / m_busy);
+						Log(L"rest: frame %llu, %d frames%ls, work %.1f ms, worst %.1f ms, zoom %.2f, turned %.0f, tilted %.0f, %zu tiles, %zu KB", static_cast<unsigned long long>(m_frame), m_counted, rate, m_work / std::max(1, m_counted), m_worst, m_camera.zoom, m_camera.bearing * 180 / Pi, m_camera.pitch * 180 / Pi, m_tiles.size(), m_bytes >> 10);
 					}
 					resting = true;
 					TellView(true);
