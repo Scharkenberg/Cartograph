@@ -1078,7 +1078,6 @@ std::wstring Chrome::OpenOf(Spot const& spot, bool& open, double ahead) const
 	return at == m_hours.end() || at->second.hours.empty() ? L"" : OpenText(at->second.hours, open, ahead);
 }
 
-
 // All kinds: above the saved places while nothing is typed, and to search along a route.
 void Chrome::ListKinds(StackPanel const& list, std::function<void(Cartograph::Maps::Highlight)> choose)
 {
