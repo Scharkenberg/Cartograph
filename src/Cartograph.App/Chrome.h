@@ -15,6 +15,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <winrt/Cartograph.Maps.h>
 #include <winrt/Windows.Foundation.h>
@@ -173,6 +174,8 @@ private:
 	void WriteFilters(); // the chosen kind, in place of the choice
 	winrt::fire_and_forget FindNear(); // places of the chosen kind, around the middle of the map
 	void ListNear(bool again = true);
+	winrt::fire_and_forget FindHours(std::vector<winrt::Cartograph::Maps::Spot> places);
+	std::wstring OpenOf(winrt::Cartograph::Maps::Spot const& spot) const; // now, as far as its hours are known
 	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot, View const& v) const; // leaves out the tilt
 	double Across() const; // the map from corner to corner, in meters
 	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map
@@ -213,6 +216,7 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
 	std::wstring m_nearRows; // what their list shows
 	int m_nears{}; // searches for them so far
+	std::unordered_map<std::wstring, winrt::hstring> m_hours; // by point and name; empty for most
 	bool m_folded{}; // without their list
 	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings
 	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place

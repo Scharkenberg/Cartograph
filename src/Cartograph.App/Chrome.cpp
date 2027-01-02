@@ -1011,7 +1011,8 @@ void Chrome::ListNear(bool again)
 	shown.resize(m_folded ? 0 : std::min<size_t>(shown.size(), 50)); // a longer list is a matter for the map
 	// Rows are slow to make, and a small move of the map often leaves them as they are.
 	std::wstring rows;
-	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
+	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + OpenOf(s) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
+	FindHours(shown);
 	if (rows == m_nearRows) return;
 	m_nearRows = std::move(rows);
 	auto const list = Find<StackPanel>(L"NearList");
@@ -1020,6 +1021,7 @@ void Chrome::ListNear(bool again)
 	{
 		std::wstring about = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
 		if (auto const price = s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring(); !price.empty()) about = price;
+		else if (auto const open = OpenOf(s); !open.empty()) about += (about.empty() ? L"" : L" \u00B7 ") + open;
 		else if (about.empty()) about = s.Town;
 		auto const row = PlaceRow(s, about, tell ? Length(away(s)) : L"");
 		row.Click([this, s](auto&&, auto&&) {
@@ -1032,10 +1034,36 @@ void Chrome::ListNear(bool again)
 		});
 		list.Children().Append(row);
 	}
-	Find<ScrollViewer>(L"NearScroll").ChangeView(nullptr, 0.0, nullptr, true);
+	if (again) Find<ScrollViewer>(L"NearScroll").ChangeView(nullptr, 0.0, nullptr, true);
 	// A longer list covers more of the map, so what is in view is looked at once more. Only once: a place at the edge could go on and off forever.
 	m_sheet.UpdateLayout();
 	if (again && m_sheet.ActualHeight() != height) ListNear(false);
+}
+
+// The hours of the listed places, each looked up once; the list is written again when there are some.
+fire_and_forget Chrome::FindHours(std::vector<Spot> places)
+{
+	int const mine = m_nears;
+	bool any = false;
+	for (auto const& s : places)
+	{
+		auto const key = Coordinates(s.Latitude, s.Longitude) + std::wstring(s.Name);
+		if (m_hours.contains(key)) continue;
+		hstring hours;
+		try { hours = (co_await m_map.GetDetailsAsync(s)).Hours; }
+		catch (hresult_error const&) {} // already in the log
+		if (mine != m_nears || m_bar != Bar::Home) co_return;
+		any |= !hours.empty();
+		m_hours.emplace(key, hours);
+	}
+	if (any) ListNear(false);
+}
+
+std::wstring Chrome::OpenOf(Spot const& spot) const
+{
+	auto const at = m_hours.find(Coordinates(spot.Latitude, spot.Longitude) + std::wstring(spot.Name));
+	bool open;
+	return at == m_hours.end() || at->second.empty() ? L"" : OpenText(at->second, open);
 }
 
 // All kinds: above the saved places while nothing is typed, and to search along a route.
