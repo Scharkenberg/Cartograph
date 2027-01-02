@@ -2,6 +2,7 @@
 #include "CrashLog.h"
 #include <algorithm>
 #include <cmath>
+#include <cwchar>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
@@ -16,7 +17,7 @@ using std::chrono::steady_clock;
 namespace
 {
 	constexpr double Radius = 10000, Inner = 6000; // meters: what is loaded, and how far the middle may move in it
-	constexpr auto Fresh = std::chrono::minutes(5), Pause = std::chrono::seconds(61); // Tankerkönig asks for one request a minute at most
+	constexpr std::chrono::seconds Fresh{ 300 }, Pause{ 61 }; // Tankerkönig asks for one request a minute at most
 
 	struct Source { PriceSource is; double south, west, north, east; };
 	constexpr Source Sources[]{
