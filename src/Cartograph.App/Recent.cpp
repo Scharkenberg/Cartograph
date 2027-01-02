@@ -43,6 +43,12 @@ void Recent::Add(Spot const& spot)
 	Save();
 }
 
+void Recent::Park(double latitude, double longitude)
+{
+	std::erase_if(m_places, [](Spot const& s) { return s.Name == L"My car"; });
+	Add({ L"My car", L"parking", latitude, longitude });
+}
+
 void Recent::Clear()
 {
 	m_places.clear();

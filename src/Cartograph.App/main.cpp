@@ -93,18 +93,26 @@ struct App : ApplicationT<App>
 
 	void OnLaunched(Windows::ApplicationModel::Activation::LaunchActivatedEventArgs const& e)
 	{
-		if (Window::Current().Content()) { Window::Current().Activate(); return; }
-		Begin(e.Arguments());
+		// A place's tile on Start carries a link, which stays out of the log as well.
+		bool const link = e.Arguments().starts_with(L"geo:");
+		if (Window::Current().Content()) Window::Current().Activate();
+		else Begin(link ? L"" : e.Arguments());
+		if (link) Open(e.Arguments());
 	}
 
-	// A geo: link from another app. What it says stays out of the log.
+	// A link from another app. What it says stays out of the log.
 	void OnActivated(Windows::ApplicationModel::Activation::IActivatedEventArgs const& e)
 	{
 		if (!Window::Current().Content()) Begin(L"");
 		else Window::Current().Activate();
-		if (e.Kind() != Windows::ApplicationModel::Activation::ActivationKind::Protocol || !chrome) return;
+		if (e.Kind() == Windows::ApplicationModel::Activation::ActivationKind::Protocol) Open(e.as<Windows::ApplicationModel::Activation::IProtocolActivatedEventArgs>().Uri().RawUri());
+	}
+
+	void Open(hstring const& link)
+	{
+		if (!chrome) return;
 		Window::Current().Content(chrome->Root());
-		chrome->OpenGeo(std::wstring(e.as<Windows::ApplicationModel::Activation::IProtocolActivatedEventArgs>().Uri().RawUri()));
+		chrome->OpenLink(std::wstring(link));
 	}
 
 	void OnFileActivated(Windows::ApplicationModel::Activation::FileActivatedEventArgs const& e)
@@ -127,7 +135,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=") || Has(L"track")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=") || Has(L"track") || Has(L"link=")) PrepareTest();
 	}
 
 	static void Describe()
@@ -226,6 +234,7 @@ struct App : ApplicationT<App>
 		if (!chrome) co_return;
 		if (Has(L"settings")) chrome->ShowSettings(true);
 		if (Has(L"timetable")) map.UsesLiveTransport(false);
+		if (auto const at = arguments.find(L"link="); at != arguments.npos) Open(hstring(arguments.substr(at + 5, arguments.find(L' ', at) - at - 5))); // as from another app
 		if (Has(L"opened")) chrome->OpenRegion(1);
 		if (Has(L"showlog")) ShowLog(0);
 		if (Has(L"layers")) chrome->ShowLayers();

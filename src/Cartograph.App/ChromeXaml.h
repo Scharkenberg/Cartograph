@@ -335,12 +335,13 @@ LR"(
         <Border Height="8"/>
         </StackPanel></ScrollViewer>
         <Grid x:Name="SpotActions" Grid.Row="2" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
-          <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="SpotStop" Grid.Column="0" Visibility="Collapsed" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Add stop" ToolTipService.ToolTip="Add stop"><TextBlock x:Name="SpotStopSign" Style="{StaticResource Glyph}" FontSize="20" Foreground="White" Text="&#xE710;"/></Button>
           <Button x:Name="SpotRoute" Grid.Column="0" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Route to here" ToolTipService.ToolTip="Route to here"><ContentControl x:Name="SpotRouteSign" Template="{StaticResource WayTo}" Foreground="White" IsTabStop="False"/></Button>
           <Button x:Name="SpotFrom" Grid.Column="1" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Route from here" ToolTipService.ToolTip="Route from here"><ContentControl x:Name="SpotFromSign" Template="{StaticResource WayFrom}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
           <Button x:Name="SpotSave" Grid.Column="2" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Save" ToolTipService.ToolTip="Save"><TextBlock x:Name="SpotSaveSign" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE734;"/></Button>
           <Button x:Name="SpotShare" Grid.Column="3" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Share" ToolTipService.ToolTip="Share"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE72D;"/></Button>
+          <Button x:Name="SpotPin" Grid.Column="4" Visibility="Collapsed" Style="{StaticResource Action}" Height="52"><TextBlock x:Name="SpotPinSign" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE718;"/></Button>
           <Button x:Name="SpotMeasure" Grid.Column="4" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Measure" ToolTipService.ToolTip="Measure"><ContentControl Template="{StaticResource Ruler}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
           <Button x:Name="SpotWhere" Grid.Column="5" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Coordinates" ToolTipService.ToolTip="Coordinates"><ContentControl Template="{StaticResource Axes}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
         </Grid>

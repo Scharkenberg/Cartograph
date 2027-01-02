@@ -12,6 +12,8 @@
         <uap:SplashScreen Image="Assets\Splash.png" BackgroundColor="#0B0D10" />
       </uap:VisualElements>
       <Extensions><uap:Extension Category="windows.protocol"><uap:Protocol Name="geo"><uap:DisplayName>Place on a map</uap:DisplayName></uap:Protocol></uap:Extension>
+        <uap:Extension Category="windows.protocol"><uap:Protocol Name="ms-drive-to"><uap:DisplayName>Route by car</uap:DisplayName></uap:Protocol></uap:Extension>
+        <uap:Extension Category="windows.protocol"><uap:Protocol Name="ms-walk-to"><uap:DisplayName>Route on foot</uap:DisplayName></uap:Protocol></uap:Extension>
         <uap:Extension Category="windows.fileTypeAssociation"><uap:FileTypeAssociation Name="gpx"><uap:DisplayName>Track</uap:DisplayName><uap:SupportedFileTypes><uap:FileType ContentType="application/gpx+xml">.gpx</uap:FileType></uap:SupportedFileTypes></uap:FileTypeAssociation></uap:Extension></Extensions>
     </Application>
   </Applications>

@@ -71,7 +71,7 @@ struct Chrome
 	void SetTransit(bool on); // public transport instead
 	void OpenTrip();
 	::Tracks& MyTracks() { return m_tracks; }
-	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
+	void OpenLink(std::wstring const& link); // "geo:51.05,13.74?q=..." or "ms-drive-to:?destination.latitude=51.05&..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
 	static bool LastView(View& view); // where the map was when the app was left
@@ -150,6 +150,7 @@ private:
 	winrt::fire_and_forget ShowOffers(); // ready-made regions, from the network
 	winrt::fire_and_forget Install(winrt::hstring id);
 	void Share();
+	winrt::fire_and_forget PinToStart();
 	void Uncover(winrt::Cartograph::Maps::Spot const& spot);
 	void LocateClick();
 	void ShowLocating();

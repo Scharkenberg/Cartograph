@@ -7,6 +7,7 @@ struct Recent
 {
 	Recent(); // as the last run left them
 	void Add(winrt::Cartograph::Maps::Spot const& spot);
+	void Park(double latitude, double longitude); // the user's car; the one before is forgotten
 	void Clear();
 	std::vector<winrt::Cartograph::Maps::Spot> const& Places() const { return m_places; }
 

@@ -19,6 +19,7 @@
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.Composition.h>
+#include <winrt/Windows.UI.StartScreen.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Hosting.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
@@ -72,6 +73,14 @@ namespace
 	{
 		wchar_t text[80];
 		swprintf_s(text, L"%.5f\u00B0 %lc, %.5f\u00B0 %lc", std::abs(latitude), latitude < 0 ? L'S' : L'N', std::abs(longitude), longitude < 0 ? L'W' : L'E');
+		return text;
+	}
+
+	// Of its tile on Start; a dot and digits are all that is allowed in it.
+	std::wstring TileId(Spot const& spot)
+	{
+		wchar_t text[40];
+		swprintf_s(text, L"%.4f.%.4f", spot.Latitude + 90, spot.Longitude + 180);
 		return text;
 	}
 
@@ -356,6 +365,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		catch (hresult_error const&) {} // already in the log
 	});
 	Find<Button>(L"SpotShare").Click([this](auto&&, auto&&) { Share(); });
+	Find<Button>(L"SpotPin").Click([this](auto&&, auto&&) { PinToStart(); });
 	Find<Button>(L"SpotMeasure").Click([this](auto&&, auto&&) { StartMeasure(); });
 	Find<Button>(L"SpotWhere").Click([this](auto&&, auto&&) {
 		auto const at = Find(L"SpotCopy");
@@ -750,6 +760,11 @@ void Chrome::WriteSpot()
 	bool const saved = Saved(*m_spot) != m_places.end();
 	SetText(Find<TextBlock>(L"SpotSaveSign"), saved ? L"\uE735" : L"\uE734"); // a star, filled or not
 	Automation::AutomationProperties::SetName(Find(L"SpotSave"), saved ? L"Remove" : L"Save");
+	OrderActions();
+	bool const pinned = saved && Windows::UI::StartScreen::SecondaryTile::Exists(TileId(*m_spot));
+	SetText(Find<TextBlock>(L"SpotPinSign"), pinned ? L"\uE77A" : L"\uE718");
+	Automation::AutomationProperties::SetName(Find(L"SpotPin"), pinned ? L"Unpin from Start" : L"Pin to Start");
+	ToolTipService::SetToolTip(Find(L"SpotPin"), box_value(pinned ? L"Unpin from Start" : L"Pin to Start"));
 }
 
 void Chrome::ZoomBy(double step)
@@ -1690,9 +1705,12 @@ void Chrome::OrderActions()
 	std::vector<wchar_t const*> order;
 	if (stop) order.push_back(L"SpotStop");
 	order.insert(order.end(), { from ? L"SpotFrom" : L"SpotRoute", from ? L"SpotRoute" : L"SpotFrom", L"SpotSave", L"SpotShare" });
+	bool const pin = !m_below && m_spot && Saved(*m_spot) != m_places.end();
+	if (pin) order.push_back(L"SpotPin");
 	if (!m_below) order.push_back(L"SpotMeasure"); // its line would lie among the routes
 	order.push_back(L"SpotWhere");
 	Find(L"SpotStop").Visibility(stop ? Visibility::Visible : Visibility::Collapsed);
+	Find(L"SpotPin").Visibility(pin ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"SpotMeasure").Visibility(m_below ? Visibility::Collapsed : Visibility::Visible);
 	auto const columns = Find<Grid>(L"SpotActions").ColumnDefinitions();
 	for (uint32_t i = 0; i < columns.Size(); ++i)
@@ -1727,23 +1745,62 @@ void Chrome::ShowMeasured()
 
 void Chrome::Share() { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); }
 
-void Chrome::OpenGeo(std::wstring const& link)
+// The tile opens the place again.
+fire_and_forget Chrome::PinToStart()
 {
+	using namespace Windows::UI::StartScreen;
+	if (!m_spot) co_return;
+	auto const id = TileId(*m_spot);
+	try
+	{
+		if (SecondaryTile::Exists(id)) co_await SecondaryTile(id).RequestDeleteAsync();
+		else
+		{
+			auto const name = NameOf(*m_spot);
+			wchar_t at[60];
+			swprintf_s(at, L"geo:0,0?q=%.6f,%.6f", m_spot->Latitude, m_spot->Longitude);
+			SecondaryTile const tile(id, name, at + (L"(" + Windows::Foundation::Uri::EscapeComponent(name)) + L")&kind=" + m_spot->Kind, Windows::Foundation::Uri(L"ms-appx:///Assets/Logo150.png"), TileSize::Square150x150);
+			tile.VisualElements().ShowNameOnSquare150x150Logo(true);
+			co_await tile.RequestCreateAsync();
+		}
+		if (m_spot) Write();
+	}
+	catch (hresult_error const&) {} // Start can't take it now; already in the log
+}
+
+void Chrome::OpenLink(std::wstring const& link)
+{
+	auto const value = [&](std::wstring_view name) {
+		size_t const at = link.find(name);
+		std::wstring text = at == link.npos ? L"" : link.substr(at + name.size(), link.find(L'&', at) - at - name.size());
+		std::replace(text.begin(), text.end(), L'+', L' ');
+		try { return std::wstring(Windows::Foundation::Uri::UnescapeComponent(text)); }
+		catch (hresult_error const&) { return text; }
+	};
 	double latitude = 0, longitude = 0, zoom = 0;
-	if (swscanf_s(link.c_str(), L"geo:%lf,%lf", &latitude, &longitude) != 2 || !(std::abs(latitude) <= 90 && std::abs(longitude) <= 180)) return;
+	bool const drive = link.starts_with(L"ms-drive-to:"), walk = link.starts_with(L"ms-walk-to:");
+	if (drive || walk)
+	{
+		latitude = std::wcstod(value(L"destination.latitude=").c_str(), nullptr);
+		longitude = std::wcstod(value(L"destination.longitude=").c_str(), nullptr);
+		if (!(std::abs(latitude) <= 85 && std::abs(longitude) <= 180) || (latitude == 0 && longitude == 0)) return;
+	}
+	else if (swscanf_s(link.c_str(), L"geo:%lf,%lf", &latitude, &longitude) != 2 || !(std::abs(latitude) <= 90 && std::abs(longitude) <= 180)) return;
 	// It comes at any time, and ends what was going on.
 	m_pick = Pick::Nothing;
 	if (m_drive.IsOn()) EndDrive();
 	m_spot.reset();
 	EndRoute();
+	if (drive || walk)
+	{
+		SetMode(drive ? Cartograph::Maps::RouteMode::Car : Cartograph::Maps::RouteMode::Foot);
+		StartRoute({}, Spot{ hstring(value(L"destination.name=")), L"", latitude, longitude });
+		return;
+	}
 	if (auto const z = link.find(L"z="); z != link.npos) swscanf_s(link.c_str() + z, L"z=%lf", &zoom);
 	std::wstring label;
-	if (auto const q = link.find(L"q="); q != link.npos)
+	if (auto const query = value(L"q="); !query.empty())
 	{
-		std::wstring query = link.substr(q + 2, link.find(L'&', q) - q - 2);
-		std::replace(query.begin(), query.end(), L'+', L' ');
-		try { query = Windows::Foundation::Uri::UnescapeComponent(query); }
-		catch (hresult_error const&) {}
 		// Either "51.05,13.74(Name)" or something to search for.
 		double a, b;
 		if (swscanf_s(query.c_str(), L"%lf,%lf", &a, &b) == 2 && std::abs(a) <= 90 && std::abs(b) <= 180)
@@ -1755,7 +1812,7 @@ void Chrome::OpenGeo(std::wstring const& link)
 		else if (latitude == 0 && longitude == 0) { Search(query); return; }
 		else label = query;
 	}
-	Select({ hstring(label), L"", latitude, longitude }, true);
+	Select({ hstring(label), hstring(value(L"kind=")), latitude, longitude }, true);
 	if (zoom >= 1) Go({ latitude, longitude, std::min(zoom, 20.0), 0, 0 });
 }
 
@@ -2284,7 +2341,12 @@ void Chrome::EndDrive()
 	m_sheet.as<Border>().UpdateLayout();
 	ShowBar(Bar::Route);
 	ShowLocating();
-	if (arrived) { EndRoute(); return; }
+	if (arrived)
+	{
+		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here) m_recent.Park(m_here->first, m_here->second);
+		EndRoute();
+		return;
+	}
 	if (IsHere(m_from)) { FindRoute(); return; } // from where the user is now
 	m_map.ShowRoutes(m_choices, static_cast<uint32_t>(std::find(m_choices.begin(), m_choices.end(), m_route) - m_choices.begin()));
 	ShowChoices();
