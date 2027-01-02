@@ -7,7 +7,7 @@
 
 struct StopTile { winrt::Cartograph::Maps::Spot stop; std::wstring id; }; // id: of its tile; empty: the app's own
 
-// Whether they were written more than two hours ago, or had no departures to tell.
+// Whether they were written more than six hours ago, or had no departures to tell.
 bool TilesAreOld();
 
 // The next 24 hours of these stops, so that whoever opens the app in the evening sees the bus in the morning. The app's own tile tells where the car is when it has no stop, or none with a timetable.
