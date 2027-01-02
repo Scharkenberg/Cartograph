@@ -157,7 +157,7 @@ namespace
 	// An icon that Windows' font lacks shows as a box, so the log says which.
 	void CheckIcons(std::wstring_view xaml)
 	{
-		std::wstring icons = L"\uE73E\uE734\uE735\uE738\uE769\uE768\uE895\uE74D\uE896\uE81D\uE74F\uE767";
+		std::wstring icons = L"\uE8C7\uE946\uE716\uE715\uE82D\uE73E\uE734\uE735\uE738\uE769\uE768\uE895\uE74D\uE896\uE81D\uE74F\uE767";
 		for (size_t i = 0; (i = xaml.find(L"&#x", i)) != std::wstring_view::npos; i += 3)
 			if (auto const c = static_cast<wchar_t>(std::wcstoul(std::wstring(xaml.substr(i + 3, 4)).c_str(), nullptr, 16)); c >= 0xE700 && c < 0xF000) icons += c;
 		com_ptr<IDWriteFactory> factory;
@@ -258,12 +258,14 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		ShowLocating();
 		if (!m_writing.IsEnabled()) m_writing.Start();
 	});
+	m_pricing.Interval(std::chrono::milliseconds(1200));
+	m_pricing.Tick([this](auto&&, auto&&) { m_pricing.Stop(); WantPrices(); });
+	m_prices.changed = [this] { WritePrices(); };
 	m_ticking.Interval(std::chrono::seconds(1));
 	m_ticking.Tick([this](auto&&, auto&&) { Tick(); });
 
 	using Cartograph::Maps::Highlight;
-	for (auto const& [name, kind] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
-		Find<Primitives::ToggleButton>(name).Click([this, kind = kind](auto&&, auto&&) { this->Highlight(m_map.Highlighted() == kind ? Highlight::None : kind); });
+	MakeFilters();
 
 	// The search runs a moment after the last letter.
 	Find<Button>(L"SearchOpen").Click([this](auto&&, auto&&) { Search(L""); });
@@ -398,8 +400,6 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	});
 	Find<Button>(L"AlongClose").Click([this](auto&&, auto&&) { Back(); });
 	Find<TextBox>(L"AlongQuery").TextChanged([this](auto&&, auto&&) { m_typing.Stop(); if (m_bar == Bar::Along) m_typing.Start(); });
-	for (auto const& [name, kind] : { std::pair{ L"AlongFood", Highlight::Food }, { L"AlongFuel", Highlight::Fuel }, { L"AlongStops", Highlight::Stops }, { L"AlongToilets", Highlight::Toilets } })
-		Find<Primitives::ToggleButton>(name).Click([this, kind = kind](auto&&, auto&&) { m_along = m_along == kind ? Highlight::None : kind; FindAlong(); });
 	auto const detour = Find<Slider>(L"Detour");
 	detour.ValueChanged([this](auto&&, Primitives::RangeBaseValueChangedEventArgs const& e) {
 		SetText(Find<TextBlock>(L"DetourText"), DetourText(e.NewValue()));
@@ -483,6 +483,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	});
 	Find<Button>(L"SettingsClose").Click([this](auto&&, auto&&) { ShowSettings(false); });
 	Find<Button>(L"SourceRow").Click([this](auto&&, auto&&) { askForKey(); });
+	Find<Button>(L"PriceRow").Click([this](auto&&, auto&&) { askForPriceKey(); });
 	Find<Button>(L"LogRow").Click([this](auto&&, auto&&) { showLog(); });
 
 	// The map reaches under the title bar of a PC and under the bars of a phone.
@@ -504,18 +505,6 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		Settings().Insert(L"black", box_value(on));
 		SetBlack(on);
 	});
-	using Cartograph::Maps::MapLayers;
-	m_map.Layers(static_cast<MapLayers>(unbox_value_or<int32_t>(settings.TryLookup(L"layers"), static_cast<int32_t>(m_map.Layers()))));
-	for (auto const& [name, layer] : { std::pair{ L"LayerFood", MapLayers::Food }, { L"LayerShops", MapLayers::Shops }, { L"LayerStops", MapLayers::Stops }, { L"LayerSights", MapLayers::Sights },
-		{ L"LayerOther", MapLayers::OtherPlaces }, { L"LayerNumbers", MapLayers::HouseNumbers }, { L"LayerBuildings", MapLayers::Buildings }, { L"LayerPaths", MapLayers::Paths } })
-	{
-		auto const box = Find<Primitives::ToggleButton>(name);
-		box.IsChecked((m_map.Layers() & layer) != MapLayers::None);
-		box.Click([this, layer = layer](auto&&, auto&&) {
-			m_map.Layers(m_map.Layers() ^ layer);
-			Settings().Insert(L"layers", box_value(static_cast<int32_t>(m_map.Layers())));
-		});
-	}
 	Find<Button>(L"LayersOpen").Click([this](auto&&, auto&&) { ShowLayers(); });
 	Find<Button>(L"LayersClose").Click([this](auto&&, auto&&) { Back(); });
 	m_map.IsCreditVisible(false); // the corner has a button for it
@@ -652,6 +641,8 @@ void Chrome::TurnCompass()
 void Chrome::Write()
 {
 	auto const v = Now();
+	m_pricing.Stop();
+	m_pricing.Start();
 	if (m_bar == Bar::Measure)
 	{
 		double meters = 0;
@@ -707,7 +698,13 @@ void Chrome::WriteSpot()
 		SetText(Find<TextBlock>(text), value);
 		Find(line).Visibility(value.empty() ? Visibility::Collapsed : Visibility::Visible);
 	};
-	fill(L"SpotHours", L"SpotHoursRow", Hours(m_details.Hours));
+	auto const hours = Hours(m_details.Hours);
+	bool open = false;
+	auto const state = m_details.Hours.empty() ? std::wstring() : OpenText(m_details.Hours, open);
+	fill(L"SpotHours", L"SpotHoursRow", hours);
+	fill(L"SpotOpen", L"SpotOpen", open ? state : L"");
+	fill(L"SpotClosed", L"SpotClosed", open ? L"" : state);
+	Find(L"SpotHours").Visibility(state == hours ? Visibility::Collapsed : Visibility::Visible);
 	fill(L"SpotPhoneText", L"SpotPhone", First(m_details.Phone));
 	auto web = First(m_details.Website);
 	if (auto const at = web.find(L"://"); at != web.npos) web.erase(0, at + 3);
@@ -777,6 +774,196 @@ bool Chrome::Back()
 	else if (m_map.Highlighted() != Cartograph::Maps::Highlight::None) Highlight(Cartograph::Maps::Highlight::None);
 	else return false;
 	return true;
+}
+
+// ---- kinds of places, stations and prices ----
+
+namespace
+{
+	Border KindTile(Grid const& root, wchar_t const* icon, Color color)
+	{
+		ContentControl sign;
+		sign.Template(root.Resources().Lookup(box_value(icon)).as<ControlTemplate>());
+		sign.Foreground(SolidColorBrush(Windows::UI::Colors::White()));
+		sign.IsTabStop(false);
+		sign.HorizontalAlignment(HorizontalAlignment::Center);
+		sign.VerticalAlignment(VerticalAlignment::Center);
+		Border tile;
+		tile.Width(36);
+		tile.Height(36);
+		tile.Background(SolidColorBrush(color));
+		tile.Child(sign);
+		return tile;
+	}
+}
+
+void Chrome::MakeFilters()
+{
+	using Cartograph::Maps::Highlight;
+	using Cartograph::Maps::MapLayers;
+	for (bool const along : { false, true })
+		for (auto const& c : Categories())
+		{
+			Primitives::ToggleButton chip;
+			chip.Style(StyleOf(m_root, L"Filter"));
+			chip.Width(56);
+			chip.Height(56);
+			chip.Content(KindTile(m_root, c.icon, c.color));
+			Automation::AutomationProperties::SetName(chip, c.word);
+			ToolTipService::SetToolTip(chip, box_value(c.word));
+			if (along) chip.Click([this, kind = c.is](auto&&, auto&&) { m_along = m_along == kind ? Highlight::None : kind; FindAlong(); });
+			else chip.Click([this, kind = c.is](auto&&, auto&&) { this->Highlight(m_map.Highlighted() == kind ? Highlight::None : kind); });
+			Find<StackPanel>(along ? L"AlongChips" : L"Chips").Children().Append(chip);
+			(along ? m_alongChips : m_chips).push_back({ c.is, chip });
+		}
+
+	// Stations came later than the others, so a choice from before doesn't say anything about them.
+	auto const settings = Settings();
+	auto const old = settings.TryLookup(L"layers");
+	auto const usual = static_cast<int32_t>(old ? static_cast<MapLayers>(unbox_value_or<int32_t>(old, 0)) | MapLayers::Stations : m_map.Layers());
+	m_map.Layers(static_cast<MapLayers>(unbox_value_or<int32_t>(settings.TryLookup(L"mapLayers"), usual)));
+	std::vector<std::tuple<MapLayers, wchar_t const*, wchar_t const*>> layers;
+	for (auto const& c : Categories()) if (c.layer != MapLayers::None) layers.push_back({ c.layer, c.icon, c.word });
+	layers.push_back({ MapLayers::HouseNumbers, L"KindNumber", L"Addresses" });
+	layers.push_back({ MapLayers::Buildings, L"KindTown", L"Buildings" });
+	layers.push_back({ MapLayers::Paths, L"KindPath", L"Paths" });
+	auto const place = [this](wchar_t const* grid, size_t i, wchar_t const* icon, wchar_t const* word) {
+		Primitives::ToggleButton box;
+		box.Style(StyleOf(m_root, L"Layer"));
+		box.Tag(m_root.Resources().Lookup(box_value(icon)));
+		box.Content(box_value(word));
+		Automation::AutomationProperties::SetName(box, word);
+		Grid::SetRow(box, static_cast<int32_t>(i / 4));
+		Grid::SetColumn(box, static_cast<int32_t>(i % 4));
+		Find<Grid>(grid).Children().Append(box);
+		return box;
+	};
+	for (size_t i = 0; i < layers.size(); ++i)
+	{
+		auto const [layer, icon, word] = layers[i];
+		auto const box = place(L"LayerGrid", i, icon, word);
+		box.IsChecked((m_map.Layers() & layer) != MapLayers::None);
+		box.Click([this, layer = layer](auto&&, auto&&) {
+			m_map.Layers(m_map.Layers() ^ layer);
+			Settings().Insert(L"mapLayers", box_value(static_cast<int32_t>(m_map.Layers())));
+			WantPrices();
+		});
+	}
+	for (size_t i = 0; i < Fuels().size(); ++i)
+	{
+		auto const& f = Fuels()[i];
+		auto const box = place(L"FuelGrid", i, f.icon, f.word);
+		box.Click([this, fuel = uint32_t(f.is)](auto&&, auto&&) { UseFuels(ChosenFuels() ^ fuel); });
+		m_fuels.push_back({ f.is, box });
+	}
+	UseFuels(ChosenFuels());
+}
+
+void Chrome::UseFuels(uint32_t fuels)
+{
+	KeepFuels(fuels);
+	for (auto const& [fuel, box] : m_fuels) box.IsChecked((fuels & fuel) != 0);
+	m_map.CarRunsOn(EnergiesOf(fuels));
+	WriteFilters();
+	WritePrices();
+}
+
+void Chrome::WriteFilters()
+{
+	using Cartograph::Maps::Energies;
+	using Cartograph::Maps::Highlight;
+	// Who chose a fuel gets one button for what fits, and who did not gets one for each kind of station.
+	auto const runs = m_map.CarRunsOn();
+	wchar_t const* const sign = runs == Energies::Electric ? L"KindCharging" : runs == Energies::Hydrogen ? L"KindHydrogen" : L"KindFuel";
+	for (bool const along : { false, true })
+		for (auto const& [kind, chip] : along ? m_alongChips : m_chips)
+		{
+			bool const on = kind == (along ? m_along : m_map.Highlighted());
+			bool const one = kind == Highlight::Fuel || kind == Highlight::Charging || kind == Highlight::Hydrogen;
+			bool const shown = on || (kind == Highlight::Stations ? runs != Energies::None : !one || runs == Energies::None);
+			chip.IsChecked(on);
+			chip.Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
+			if (kind != Highlight::Stations) continue;
+			auto const tile = chip.Content().as<Border>();
+			tile.Child().as<ContentControl>().Template(m_root.Resources().Lookup(box_value(sign)).as<ControlTemplate>());
+			for (auto const& c : Categories()) if (std::wstring_view(c.icon) == sign && c.is != Highlight::Stations) tile.Background(SolidColorBrush(c.color));
+		}
+}
+
+// All kinds, above the saved places while nothing is typed.
+void Chrome::ListKinds(StackPanel const& list)
+{
+	constexpr int columns = 5;
+	Grid grid;
+	grid.Margin({ 6, 4, 6, 8 });
+	for (int i = 0; i < columns; ++i) grid.ColumnDefinitions().Append(ColumnDefinition());
+	int at = 0;
+	for (auto const& c : Categories())
+	{
+		if (c.is == Cartograph::Maps::Highlight::Stations) continue; // its three kinds are there
+		if (at % columns == 0)
+		{
+			RowDefinition row;
+			row.Height(GridLengthHelper::FromPixels(68));
+			grid.RowDefinitions().Append(row);
+		}
+		TextBlock word;
+		word.Text(c.word);
+		word.FontSize(12);
+		word.Margin({ 0, 4, 0, 0 });
+		word.HorizontalAlignment(HorizontalAlignment::Center);
+		StackPanel both;
+		both.Children().Append(KindTile(m_root, c.icon, c.color));
+		both.Children().Append(word);
+		Button button;
+		button.Style(StyleOf(m_root, L"Flat"));
+		button.VerticalAlignment(VerticalAlignment::Stretch);
+		button.Content(both);
+		Automation::AutomationProperties::SetName(button, c.word);
+		button.Click([this, kind = c.is](auto&&, auto&&) {
+			if (m_spot) Deselect();
+			EndSearch();
+			Highlight(kind);
+		});
+		Grid::SetRow(button, at / columns);
+		Grid::SetColumn(button, at % columns);
+		grid.Children().Append(button);
+		++at;
+	}
+	list.Children().Append(grid);
+}
+
+void Chrome::WantPrices()
+{
+	using Cartograph::Maps::Highlight;
+	using Cartograph::Maps::MapLayers;
+	uint32_t const fuels = ChosenFuels();
+	if (m_bar == Bar::Drive || (fuels && !(fuels & ~uint32_t(Electric | Hydrogen)))) return; // no register tells those
+	if (m_bar == Bar::Spot && m_spot && m_spot->Kind == L"fuel") { m_prices.Want(m_spot->Latitude, m_spot->Longitude); return; }
+	auto const kind = m_map.Highlighted();
+	bool const shown = kind == Highlight::Stations || kind == Highlight::Fuel || (kind == Highlight::None && (m_map.Layers() & MapLayers::Stations) != MapLayers::None);
+	if (auto const v = Now(); shown && v.zoom >= 13.5) m_prices.Want(v.latitude, v.longitude);
+}
+
+void Chrome::WritePrices()
+{
+	auto const notes = m_prices.Notes();
+	m_map.ShowPrices(notes);
+	if (m_bar == Bar::Spot && m_spot && m_spot->Kind == L"fuel") WriteMore();
+}
+
+void Chrome::WriteMore()
+{
+	if (!m_spot) return;
+	ShowMore(Find<StackPanel>(L"SpotSells"), Find<StackPanel>(L"SpotMore"), m_root.Resources(), *m_spot, m_more, m_spot->Kind == L"fuel" ? m_prices.At(*m_spot) : nullptr, ChosenFuels());
+}
+
+void Chrome::SetPriceKey(hstring const& key)
+{
+	m_prices.SetKey(std::wstring(key));
+	SetText(Find<TextBlock>(L"PriceSource"), key.empty() ? L"Prices in Germany: add key" : L"Prices in Germany");
+	Automation::AutomationProperties::SetName(Find(L"PriceRow"), key.empty() ? L"Add Tankerk\u00F6nig key" : L"Change Tankerk\u00F6nig key");
+	WantPrices();
 }
 
 // ---- finding places ----
@@ -850,8 +1037,8 @@ void Chrome::Highlight(Cartograph::Maps::Highlight kind)
 {
 	using Cartograph::Maps::Highlight;
 	m_map.Highlighted(kind);
-	for (auto const& [name, own] : { std::pair{ L"ChipFood", Highlight::Food }, { L"ChipFuel", Highlight::Fuel }, { L"ChipStops", Highlight::Stops }, { L"ChipToilets", Highlight::Toilets } })
-		Find<Primitives::ToggleButton>(name).IsChecked(own == kind);
+	WriteFilters();
+	WantPrices();
 	// From here on the tiles hold all places: CARTO's a zoom later than OpenFreeMap's.
 	double const nearby = m_map.CartoKey().empty() ? 14.1 : 15.1;
 	if (auto v = Now(); kind != Highlight::None && v.zoom < nearby) { v.zoom = nearby; Go(v); }
@@ -989,7 +1176,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 			row.Click([this](auto&&, auto&&) { Aim({}); });
 			list.Children().Append(row);
 		}
-		else if (m_places.empty()) say(L"No saved places");
+		else ListKinds(list);
 		for (auto const& p : m_places) add(p.spot, [this, p] {
 			bool const end = m_pick != Pick::Nothing;
 			Select(p.spot, false);
@@ -1084,7 +1271,9 @@ void Chrome::Select(Spot const& spot, bool go)
 	ShowSettings(false);
 	m_spot = spot;
 	m_details = {};
-	if (!spot.Name.empty()) FindDetails(spot);
+	m_more.clear();
+	WriteMore();
+	if (!spot.Name.empty() || (!spot.Kind.empty() && spot.Kind != L"here")) FindDetails(spot); // many places have no name
 	EndSearch();
 	ShowBar(Bar::Spot);
 	Find<TextBlock>(L"SpotCopied").Text(L"\uE8C8");
@@ -1103,10 +1292,17 @@ void Chrome::Select(Spot const& spot, bool go)
 fire_and_forget Chrome::FindDetails(Spot spot)
 {
 	Cartograph::Maps::PlaceDetails details;
-	try { details = co_await m_map.GetDetailsAsync(spot); }
+	MoreDetails more;
+	try
+	{
+		details = co_await m_map.GetDetailsAsync(spot);
+		for (auto const& one : co_await m_map.GetMoreAsync(spot)) more.emplace(one.Key(), one.Value());
+	}
 	catch (hresult_error const&) { co_return; } // already in the log
-	if (!m_spot || *m_spot != spot || details == Cartograph::Maps::PlaceDetails{}) co_return;
+	if (!m_spot || *m_spot != spot || (details == Cartograph::Maps::PlaceDetails{} && more.empty())) co_return;
 	m_details = details;
+	m_more = std::move(more);
+	WriteMore();
 	Write();
 	Uncover(spot);
 }
@@ -1209,6 +1405,7 @@ void Chrome::LeaveSpot()
 {
 	m_spot = m_under;
 	m_details = {};
+	m_more.clear();
 	ShowBar(*m_below);
 	m_below.reset();
 	m_under.reset();
@@ -1406,7 +1603,7 @@ void Chrome::EndRoute()
 	if (!m_spot) { Deselect(); return; }
 	ShowBar(Bar::Spot);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
-	if (m_details == Cartograph::Maps::PlaceDetails{} && !m_spot->Name.empty()) FindDetails(*m_spot);
+	if (m_details == Cartograph::Maps::PlaceDetails{} && m_more.empty() && (!m_spot->Name.empty() || !m_spot->Kind.empty())) FindDetails(*m_spot);
 	Write();
 }
 
@@ -1870,8 +2067,7 @@ fire_and_forget Chrome::FindAlong()
 {
 	using Cartograph::Maps::Highlight;
 	int const mine = ++m_alongs;
-	for (auto const& [name, kind] : { std::pair{ L"AlongFood", Highlight::Food }, { L"AlongFuel", Highlight::Fuel }, { L"AlongStops", Highlight::Stops }, { L"AlongToilets", Highlight::Toilets } })
-		Find<Primitives::ToggleButton>(name).IsChecked(kind == m_along);
+	WriteFilters();
 	auto const list = Find<StackPanel>(L"AlongResults");
 	auto const say = [&](wchar_t const* words) {
 		list.Children().Clear();
@@ -1938,7 +2134,8 @@ void Chrome::ListFound()
 	for (size_t const end = std::min(m_found.size(), m_listed + 25); m_listed < end; ++m_listed)
 	{
 		auto const f = m_found[m_listed];
-		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + L" from start", f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
+		auto const price = f.Spot.Kind == L"fuel" ? m_prices.Text(f.Spot) : std::wstring();
+		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + L" from start" + (price.empty() ? L"" : L" \u00B7 " + price), f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
 		row.Click([this, f](auto&&, auto&&) { AddVia(f); });
 		list.Children().Append(row);
 	}
