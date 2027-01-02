@@ -6,6 +6,7 @@
 // "size=width,height", "settings", "showlog", "area", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
+#include "Kinds.h"
 #include "LogPage.h"
 #include <stdexcept>
 #include <unknwn.h>
@@ -43,16 +44,16 @@ using namespace Windows::UI::Xaml::Controls;
 using Windows::Security::Credentials::PasswordCredential;
 using Windows::Security::Credentials::PasswordVault;
 
-constexpr wchar_t VaultName[] = L"CARTO";
+constexpr wchar_t CartoVault[] = L"CARTO", PriceVault[] = L"Tankerkoenig";
 
-hstring ReadKey()
+hstring ReadKey(wchar_t const* vault)
 {
 	try
 	{
 		// Retrieve would raise an error when there is none yet.
 		for (auto const& entry : PasswordVault().RetrieveAll())
 		{
-			if (entry.Resource() != VaultName) continue;
+			if (entry.Resource() != vault) continue;
 			entry.RetrievePassword();
 			return entry.Password();
 		}
@@ -61,11 +62,11 @@ hstring ReadKey()
 	return {};
 }
 
-void SaveKey(hstring const& key)
+void SaveKey(wchar_t const* name, hstring const& key)
 {
 	PasswordVault const vault;
-	for (auto const& saved : vault.RetrieveAll()) if (saved.Resource() == VaultName) vault.Remove(saved); // Retrieve fails when there is none
-	if (!key.empty()) vault.Add(PasswordCredential(VaultName, L"key", key));
+	for (auto const& saved : vault.RetrieveAll()) if (saved.Resource() == name) vault.Remove(saved); // Retrieve fails when there is none
+	if (!key.empty()) vault.Add(PasswordCredential(name, L"key", key));
 }
 
 struct App : ApplicationT<App>
@@ -169,7 +170,7 @@ struct App : ApplicationT<App>
 		Cartograph::Maps::MapView::Logged([](auto&&, hstring const& line) { crashlog::Write(line); });
 		map = Cartograph::Maps::MapView();
 		map.UseBasicGraphics(Has(L"basic"));
-		map.CartoKey(ReadKey());
+		map.CartoKey(ReadKey(CartoVault));
 		View v{ 51.0504, 13.7373, 13.5, 0, 0 };
 		if (auto const at = arguments.find(L"view="); at != arguments.npos)
 			swscanf_s(arguments.c_str() + at, L"view=%lf,%lf,%lf,%lf,%lf", &v.latitude, &v.longitude, &v.zoom, &v.bearing, &v.pitch);
@@ -183,7 +184,11 @@ struct App : ApplicationT<App>
 
 		chrome = std::make_unique<Chrome>(map, Has(L"log"));
 		chrome->showLog = [this] { ShowLog(0); };
-		chrome->askForKey = [this] { AskForKey(); };
+		chrome->askForKey = [this] { AskForKey(false); };
+		chrome->askForPriceKey = [this] { AskForKey(true); };
+		chrome->SetPriceKey(ReadKey(PriceVault));
+		unsigned fuels = 0;
+		if (auto const at = arguments.find(L"fuels="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"fuels=%u", &fuels) == 1) chrome->UseFuels(fuels);
 		if (Has(L"light")) chrome->SetLook(Chrome::Look::Light, false);
 		if (Has(L"dark")) chrome->SetLook(Chrome::Look::Dark, false);
 		if (Has(L"black")) chrome->SetBlack(true);
@@ -192,7 +197,7 @@ struct App : ApplicationT<App>
 	}
 
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
-	// "show=food" presses that chip, "here" stands in for the sensors, and "find" searches once the map has come
+	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
 	// by "bike" or on "foot", "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
@@ -214,8 +219,12 @@ struct App : ApplicationT<App>
 		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
 		using Cartograph::Maps::Highlight;
-		for (auto const& [word, kind] : { std::pair{ L"show=food", Highlight::Food }, { L"show=fuel", Highlight::Fuel }, { L"show=stops", Highlight::Stops }, { L"show=toilets", Highlight::Toilets } })
-			if (Has(word)) chrome->Highlight(kind);
+		for (auto const& c : Categories())
+		{
+			std::wstring word = L"show=" + std::wstring(c.word);
+			word[5] = static_cast<wchar_t>(word[5] + 32);
+			if (Has(word.c_str())) chrome->Highlight(c.is);
+		}
 		double latitude, longitude, accuracy, heading;
 		if (auto const at = arguments.find(L"here="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"here=%lf,%lf,%lf,%lf", &latitude, &longitude, &accuracy, &heading) == 4)
 		{
@@ -286,7 +295,7 @@ struct App : ApplicationT<App>
 			{
 				co_await resume_after(std::chrono::milliseconds(1500));
 				co_await resume_foreground(dispatcher);
-				chrome->SearchAlong(Highlight::Food);
+				chrome->SearchAlong(Has(L"stations") ? Highlight::Stations : Highlight::Food);
 				if (Has(L"wider")) // as with the finger on the slider
 				{
 					co_await resume_after(std::chrono::seconds(2));
@@ -305,12 +314,12 @@ struct App : ApplicationT<App>
 		e.Handled(true);
 	}
 
-	fire_and_forget AskForKey()
+	fire_and_forget AskForKey(bool prices)
 	{
 		PasswordBox box;
-		box.Password(map.CartoKey());
+		box.Password(prices ? ReadKey(PriceVault) : map.CartoKey());
 		TextBlock about;
-		about.Text(L"Get a key at carto.com/basemaps/apikey");
+		about.Text(prices ? L"Get a free key at onboarding.tankerkoenig.de" : L"Get a key at carto.com/basemaps/apikey");
 		about.TextWrapping(TextWrapping::Wrap);
 		about.Margin({ 0, 0, 0, 12 });
 		StackPanel content;
@@ -318,7 +327,7 @@ struct App : ApplicationT<App>
 		content.Children().Append(box);
 		ContentDialog dialog;
 		dialog.RequestedTheme(chrome->Root().RequestedTheme());
-		dialog.Title(box_value(L"CARTO key"));
+		dialog.Title(box_value(prices ? L"Tankerk\u00F6nig key" : L"CARTO key"));
 		dialog.Content(content);
 		dialog.PrimaryButtonText(L"Save");
 		dialog.SecondaryButtonText(L"Cancel");
@@ -329,9 +338,13 @@ struct App : ApplicationT<App>
 			std::wstring key(box.Password());
 			key.erase(0, std::min(key.find_first_not_of(L" \t\r\n"), key.size()));
 			key.erase(key.find_last_not_of(L" \t\r\n") + 1);
-			map.CartoKey(key);
-			chrome->ShowSource();
-			SaveKey(hstring(key));
+			if (prices) chrome->SetPriceKey(hstring(key));
+			else
+			{
+				map.CartoKey(key);
+				chrome->ShowSource();
+			}
+			SaveKey(prices ? PriceVault : CartoVault, hstring(key));
 		}
 		catch (hresult_error const&) {} // another dialog is open, or Windows can't keep the key; already in the log
 	}
