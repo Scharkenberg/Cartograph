@@ -70,6 +70,7 @@ namespace Cartograph.Maps
 		Double Longitude;
 		WayKind Way; // what most of it is, for one without a name
 		Double Heading; // in which direction it begins, in degrees
+		Double Bend; // degrees to the right: to the exit of a roundabout, or from the end of the way to the place itself
 	};
 
 	// What a route can keep clear of. BusyRoads: big ones on which bikes have no lane of their own.
@@ -103,7 +104,8 @@ namespace Cartograph.Maps
 		Double East{ get; };
 	}
 
-	enum GuidanceCall { None, Early, Now }; // what to say about the next step; each comes once
+	// What to say, each once: to go on for long, the next step from afar, early and right before it, and where to leave a roundabout.
+	enum GuidanceCall { None, Follow, Ahead, Early, Now, Leave };
 
 	struct GuidanceState
 	{
@@ -116,10 +118,11 @@ namespace Cartograph.Maps
 		Double Bearing;
 		Double Along; // meters from the start
 		UInt32 Passed; // points of the route's line, for MapView.Guide
-		UInt32 Stops; // passed so far
+		UInt32 Stops; // reached so far
 		UInt32 Beacons; // 3, 2, 1 as on the posts before a motorway's exit; 0 when the next step is far
 		UInt32 Limit; // km/h, 0 when it is not known or there is none
 		Boolean ThenAtOnce; // the step after the next one follows at once
+		Boolean IsInside; // a roundabout: Meters are those to its exit
 		Boolean IsOff; // the route was left; time to find another
 		Boolean HasArrived;
 		GuidanceCall Call;

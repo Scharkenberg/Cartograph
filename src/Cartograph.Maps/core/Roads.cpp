@@ -655,6 +655,7 @@ namespace carto
 				std::array<double, size_t(RoadKind::Link) + 1> of{}; // meters of each kind in the last step
 				size_t told = 0; // the steps when it began
 				int exits = 0;
+				double entered = 0; // the heading before a roundabout
 				bool round = false, slip = false; // slip: on a short link whose end has been told with its beginning
 				auto const Set = [&](Sign sign) { auto& s = route.steps.back(); s.name = std::move(sign.name); s.ref = std::move(sign.ref); s.toward = std::move(sign.toward); };
 				auto const Begin = [&](Turn turn, Sign sign) { route.steps.push_back({ turn, 0, {}, {}, {}, 0, 0, route.line.empty() ? 0 : route.line.size() - 1 }); Set(std::move(sign)); };
@@ -694,13 +695,15 @@ namespace carto
 						std::optional<Turn> tell;
 						if (profile.roundabout)
 						{
-							if (!round) { round = true; exits = 0; tell = Turn::Roundabout; }
+							if (!round) { round = true; exits = 0; entered = heading; tell = Turn::Roundabout; }
 							else if (leaves) ++exits;
 						}
 						else if (round)
 						{
 							round = false;
 							route.steps.back().exit = exits + 1;
+							route.steps.back().out = route.line.size() - 1;
+							route.steps.back().bend = Bend(entered, out);
 							Set(SignAt(i));
 						}
 						else if (kind == RoadKind::Ferry) { if (before != kind) tell = Turn::Ferry; }
@@ -816,7 +819,14 @@ namespace carto
 		Route route;
 		route.heading = heading;
 		auto const legs = finder.Legs(through);
-		for (auto const& leg : legs) finder.Write(leg, route);
+		for (size_t i = 0; i < legs.size(); ++i)
+		{
+			finder.Write(legs[i], route);
+			// On which side it is, unless the way leads right to it.
+			auto const& line = route.line;
+			if (auto const& place = through[i + 1]; line.size() > 1 && Meters(line.back(), place) > 8)
+				route.steps.back().bend = Pathfinder::Bend(Pathfinder::Out({ line.rbegin(), line.rend() }) + 180, Pathfinder::Bearing(line.back(), place));
+		}
 		route.through = through;
 		route.by = by;
 		route.avoid = avoid;

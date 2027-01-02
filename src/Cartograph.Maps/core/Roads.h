@@ -38,6 +38,8 @@ namespace carto
 		double meters{}, seconds{}; // until the next step
 		size_t point{}; // where, in the line
 		RoadKind kind{ RoadKind::Minor }; // what most of it is, to have a word for a way without a name
+		size_t out{}; // of a roundabout: where it is left
+		double bend{}; // degrees to the right: from before a roundabout to after it, or from the end of the way to the place itself
 	};
 
 	// What a route shall keep clear of. It goes there all the same when there is no other way, and then says so.

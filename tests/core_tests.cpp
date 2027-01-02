@@ -650,7 +650,7 @@ int main(int argc, char** argv)
 		double const first = Meters(from, turn), second = Meters(turn, end);
 		Route const route{ { from, turn, end }, { { Turn::Start, 0, "a", "", "", first, 100, 0 }, { Turn::Left, 0, "b", "", "", second, 80, 1 }, { Turn::Arrive, 0, "", "", "", 0, 0, 2 } }, first + second, 180, { from, end }, Travel::Car };
 		Guidance g(route);
-		int early = 0, late = 0;
+		int early = 0, late = 0, ahead = 0;
 		double left = 1e9;
 		Progress p;
 		for (double m = 0; m <= g.Length(); m += 14)
@@ -662,8 +662,9 @@ int main(int argc, char** argv)
 			left = p.left;
 			early += p.call == Call::Early;
 			late += p.call == Call::Now;
+			ahead += p.call == Call::Ahead;
 		}
-		CHECK(early == 2 && late == 2 && p.arrived);
+		CHECK(ahead == 1 && early == 2 && late == 2 && p.arrived); // the first turn also at the start
 		Guidance other(route);
 		for (int i = 0; i < 20; ++i) p = other.Update({ from.x + i * 5e-7, from.y }, 10, Pi / 2, 14);
 		CHECK(!p.off);
@@ -680,6 +681,16 @@ int main(int argc, char** argv)
 		signs.limits = { { 0, uint8_t(50) }, { 1, uint8_t(255) } };
 		Guidance limited(signs);
 		CHECK(limited.Update(limited.At(300).first, 10, Pi / 2, 14).limit == 50 && limited.Update(limited.At(first + 100).first, 10, 0, 14).limit == 0);
+		Route round = route; // the roundabout is not over before its exit
+		round.line = { from, turn, FromLatLon(51.0505, 13.76), end };
+		round.steps[1].turn = Turn::Roundabout;
+		round.steps[1].out = 2;
+		round.steps[2].point = 3;
+		Guidance circle(round);
+		circle.Update(circle.At(first - 30).first, 10, Pi / 2, 8);
+		p = circle.Update(circle.At(first + 20).first, 10, 0, 8);
+		CHECK(p.step == 0 && p.inside && p.call == Call::None);
+		CHECK(circle.Update(circle.At(first + 45).first, 10, 0, 8).call == Call::Leave && circle.Update(circle.At(first + 70).first, 10, 0, 8).step == 1);
 		Guidance trembling(route);
 		int told = 0;
 		for (int i = 0; i < 12; ++i) told += trembling.Update(trembling.At(first + (i % 2 ? 25 : -25)).first, 10, std::nan(""), 3).call == Call::Now;

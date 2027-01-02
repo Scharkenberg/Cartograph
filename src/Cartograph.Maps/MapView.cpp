@@ -484,7 +484,7 @@ namespace winrt::Cartograph::Maps::implementation
 			double const away = 15 / 40'075'017. * std::cosh(carto::Pi * (1 - 2 * at.y));
 			while (on + 1 < m_route.line.size() && std::hypot(m_route.line[on].x - at.x, m_route.line[on].y - at.y) < away) ++on;
 			double const heading = std::atan2(m_route.line[on].x - at.x, at.y - m_route.line[on].y) * 180 / carto::Pi;
-			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360, WayOf(s.kind), heading });
+			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360, WayOf(s.kind), heading, s.bend });
 		}
 		m_steps = single_threaded_vector(std::move(steps)).GetView();
 		std::vector<Windows::Foundation::Point> profile; // no finer than a phone can show
@@ -647,7 +647,7 @@ namespace winrt::Cartograph::Maps::implementation
 		auto const p = m_guidance.Update(carto::FromLatLon(latitude, longitude), accuracy, heading * carto::Pi / 180, speed);
 		auto const at = ToSpot(p.at, {}, {});
 		return { static_cast<uint32_t>(p.step), p.meters, p.left, p.seconds, at.Latitude, at.Longitude, p.bearing * 180 / carto::Pi, p.along, static_cast<uint32_t>(p.point),
-			static_cast<uint32_t>(p.stops), static_cast<uint32_t>(p.beacons), static_cast<uint32_t>(p.limit), p.then, p.off, p.arrived, static_cast<GuidanceCall>(p.call) };
+			static_cast<uint32_t>(p.stops), static_cast<uint32_t>(p.beacons), static_cast<uint32_t>(p.limit), p.then, p.inside, p.off, p.arrived, static_cast<GuidanceCall>(p.call) };
 	}
 
 	GuidancePoint Guidance::At(double meters) const

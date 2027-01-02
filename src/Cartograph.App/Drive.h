@@ -58,7 +58,7 @@ private:
 	void WriteSign();
 	void Paint(winrt::Cartograph::Maps::RouteStep const& step);
 	void Tell(winrt::Cartograph::Maps::GuidanceCall call);
-	std::wstring Words(winrt::Cartograph::Maps::RouteStep const& step, bool whole) const;
+	std::wstring Words(size_t step, bool whole) const;
 
 	winrt::Cartograph::Maps::MapView m_map;
 	winrt::Windows::UI::Xaml::Controls::Grid m_root;
@@ -82,5 +82,5 @@ private:
 	size_t m_turn{}; // in the preview
 	double m_along{}, m_speed{}, m_heading{}, m_zoom{}, m_compass{};
 	int m_pace{ 1 }, m_silent{}, m_apart{}, m_failed{}; // seconds without a position and without following, searches without a way
-	uint32_t m_shown{ UINT32_MAX }; // the step on the sign
+	uint32_t m_shown{ UINT32_MAX }, m_named{ UINT32_MAX }; // the step on the sign, and the one whose road has been said
 };

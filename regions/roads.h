@@ -92,8 +92,9 @@ struct Network
 		// For bikes: a big road where they have no part of their own.
 		if ((p.kind <= RoadKind::Secondary || Is(highway, { "trunk_link", "primary_link", "secondary_link" })) && !Has({ "cycleway", "cycleway:both", "cycleway:right" }, { "lane", "track", "share_busway", "shared_lane" }) && !Has({ "bicycle_road", "cyclestreet" }, { "yes" })) p.is |= Avoid::Busy;
 
-		// What the signs say, unless they change with the traffic.
-		if (p.car && !ferry && !Is(t["maxspeed:variable"], { "yes", "obstruction", "peak_traffic", "weather", "environment" }))
+		// What the signs say, unless it changes with the traffic or the hour.
+		char const* const conditional = t["maxspeed:conditional"];
+		if (p.car && !ferry && !(conditional && std::strchr(conditional, ':')) && !Is(t["maxspeed:variable"], { "yes", "obstruction", "peak_traffic", "weather", "environment" }))
 		{
 			auto const Limit = [&](char const* key, uint8_t otherwise) {
 				auto const v = t[key];
