@@ -280,6 +280,8 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		else if (m_bar == Bar::Search && m_pick != Pick::Nothing && s.Kind.empty()) Aim(s);
 		else if (m_bar == Bar::Route || m_bar == Bar::Along) { if (!s.Kind.empty() || (m_bar == Bar::Route && !(m_from && m_to))) ShowSpot(s); }
 		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
+		// The user's own dot: to tell others where that is, or to remember it.
+		else if (m_here && m_location.IsOn() && Meters(s.Latitude, s.Longitude, m_here->first, m_here->second) < 24 * Across() / std::hypot(m_root.ActualWidth(), m_root.ActualHeight())) Select({ L"", L"", m_here->first, m_here->second }, false);
 		else if (m_spot) Deselect();
 	});
 	m_map.SpotHeld([this](auto&&, Spot s) {
