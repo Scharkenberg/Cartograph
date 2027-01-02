@@ -309,16 +309,18 @@ LR"(
       <Grid x:Name="SpotBar" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Border x:Name="SpotTile" Width="36" Height="36" Margin="16,12,12,12" VerticalAlignment="Top"><ContentControl x:Name="SpotSign" Foreground="White" IsTabStop="False" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
           <StackPanel Grid.Column="1" Margin="0,8,0,12">
             <TextBlock x:Name="SpotName" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+            <TextBox x:Name="SpotNameBox" Style="{StaticResource Input}" Visibility="Collapsed" Height="32" Padding="0,5,0,0" FontSize="18" MaxLength="80"/>
             <TextBlock x:Name="SpotAbout" FontSize="13" Foreground="{ThemeResource Soft}" TextWrapping="Wrap"/>
 )" LR"(            <TextBlock x:Name="SpotAddress" FontSize="13" Margin="0,2,0,0" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
-          <Button x:Name="SpotClose" Grid.Column="2" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+          <Button x:Name="SpotRename" Grid.Column="2" Style="{StaticResource Tool}" Visibility="Collapsed" VerticalAlignment="Top" AutomationProperties.Name="Rename" ToolTipService.ToolTip="Rename"><TextBlock Style="{StaticResource Glyph}" Text="&#xE70F;"/></Button>
+          <Button x:Name="SpotClose" Grid.Column="3" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
         </Grid>
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
+)" LR"(        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
         <StackPanel x:Name="SpotDepartures"/>
         <StackPanel x:Name="SpotSells"/>
         <Grid x:Name="SpotHoursRow" Padding="16,4,16,8" Visibility="Collapsed">

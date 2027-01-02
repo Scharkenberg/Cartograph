@@ -151,6 +151,7 @@ private:
 	winrt::fire_and_forget Install(winrt::hstring id);
 	void Share();
 	winrt::fire_and_forget PinToStart();
+	void Rename(); // a saved place, to what was typed
 	void Uncover(winrt::Cartograph::Maps::Spot const& spot);
 	void LocateClick();
 	void ShowLocating();

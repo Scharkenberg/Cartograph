@@ -340,8 +340,22 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 			crashlog::Write(L"app: a place saved");
 		}
 		SavePlaces();
-		Write();
+		OrderActions();
 	});
+	Find<Button>(L"SpotRename").Click([this](auto&&, auto&&) {
+		auto const box = Find<TextBox>(L"SpotNameBox");
+		box.Text(Find<TextBlock>(L"SpotName").Text());
+		Find(L"SpotName").Visibility(Visibility::Collapsed);
+		box.Visibility(Visibility::Visible);
+		box.Focus(FocusState::Programmatic);
+		box.SelectAll();
+	});
+	Find<TextBox>(L"SpotNameBox").KeyDown([this](auto&&, KeyRoutedEventArgs const& e) {
+		if (e.Key() != Windows::System::VirtualKey::Enter) return;
+		e.Handled(true);
+		Find<Button>(L"SpotRename").Focus(FocusState::Programmatic);
+	});
+	Find<TextBox>(L"SpotNameBox").LostFocus([this](auto&&, auto&&) { Rename(); });
 	Find<Button>(L"SpotPhone").Click([this](auto&&, auto&&) {
 		std::wstring number = L"tel:";
 		for (wchar_t const c : First(m_details.Phone)) if ((c >= L'0' && c <= L'9') || c == L'+') number += c;
@@ -758,14 +772,6 @@ void Chrome::WriteSpot()
 	SetText(where, address.empty() ? L" " : address); // its line is kept free until it is known
 	where.Visibility(large ? Visibility::Collapsed : Visibility::Visible);
 	SetText(Find<TextBlock>(L"SpotAt"), Coordinates(m_spot->Latitude, m_spot->Longitude));
-	bool const saved = Saved(*m_spot) != m_places.end();
-	SetText(Find<TextBlock>(L"SpotSaveSign"), saved ? L"\uE735" : L"\uE734"); // a star, filled or not
-	Automation::AutomationProperties::SetName(Find(L"SpotSave"), saved ? L"Remove" : L"Save");
-	OrderActions();
-	bool const pinned = saved && Windows::UI::StartScreen::SecondaryTile::Exists(TileId(*m_spot));
-	SetText(Find<TextBlock>(L"SpotPinSign"), pinned ? L"\uE77A" : L"\uE718");
-	Automation::AutomationProperties::SetName(Find(L"SpotPin"), pinned ? L"Unpin from Start" : L"Pin to Start");
-	ToolTipService::SetToolTip(Find(L"SpotPin"), box_value(pinned ? L"Unpin from Start" : L"Pin to Start"));
 }
 
 void Chrome::ZoomBy(double step)
@@ -793,7 +799,7 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	using Windows::System::VirtualKey;
 	// Not while a dialog or the log is in front.
 	if (Window::Current().Content() != m_root || VisualTreeHelper::GetOpenPopups(Window::Current()).Size()) return;
-	bool const typing = Find<TextBox>(L"Query").FocusState() != FocusState::Unfocused || Find<TextBox>(L"AlongQuery").FocusState() != FocusState::Unfocused;
+	bool const typing = Find<TextBox>(L"Query").FocusState() != FocusState::Unfocused || Find<TextBox>(L"AlongQuery").FocusState() != FocusState::Unfocused || Find<TextBox>(L"SpotNameBox").FocusState() != FocusState::Unfocused;
 	if (typing && e.VirtualKey() != VirtualKey::Escape) return;
 	if (Find(L"Settings").Visibility() == Visibility::Visible && e.VirtualKey() != VirtualKey::Escape) return;
 	switch (e.VirtualKey())
@@ -1285,7 +1291,18 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 	else if (auto const at = ReadCoordinates(text)) found.push_back({ L"", L"", at->first, at->second });
 	else if (text.find_first_not_of(L' ') != text.npos)
 	{
-		try { for (auto const& s : co_await m_map.SearchAsync(text)) found.push_back(s); }
+		// The user's own places come first, by the start of any word.
+		auto const lower = [](std::wstring some) {
+			for (wchar_t& c : some) c = static_cast<wchar_t>(std::towlower(c));
+			return L' ' + some;
+		};
+		for (auto const& p : m_places) if (lower(std::wstring(p.spot.Name)).find(lower(text)) != std::wstring::npos) found.push_back(p.spot);
+		size_t const own = found.size();
+		try
+		{
+			for (auto const& s : co_await m_map.SearchAsync(text))
+				if (std::none_of(found.begin(), found.begin() + own, [&](Spot const& p) { return Same(p.Latitude, s.Latitude) && Same(p.Longitude, s.Longitude); })) found.push_back(s);
+		}
 		catch (hresult_error const&) {} // already in the log
 	}
 	if (m_bar != Bar::Search || Find<TextBox>(L"Query").Text() != text) co_return; // there is a newer one
@@ -1492,6 +1509,7 @@ bool Chrome::PickFirst()
 
 void Chrome::Select(Spot const& spot, bool go)
 {
+	Rename(); // what is still being typed belongs to the place before
 	if (go || m_pick != Pick::Nothing) m_recent.Add(spot);
 	if (m_pick != Pick::Nothing)
 	{
@@ -1705,11 +1723,18 @@ void Chrome::OrderActions()
 	std::vector<wchar_t const*> order;
 	if (stop) order.push_back(L"SpotStop");
 	order.insert(order.end(), { from ? L"SpotFrom" : L"SpotRoute", from ? L"SpotRoute" : L"SpotFrom", L"SpotSave", L"SpotShare" });
-	bool const pin = !m_below && m_spot && Saved(*m_spot) != m_places.end();
+	bool const saved = m_spot && Saved(*m_spot) != m_places.end(), pin = saved && !m_below;
 	if (pin) order.push_back(L"SpotPin");
 	if (!m_below) order.push_back(L"SpotMeasure"); // its line would lie among the routes
 	order.push_back(L"SpotWhere");
 	Find(L"SpotStop").Visibility(stop ? Visibility::Visible : Visibility::Collapsed);
+	Find(L"SpotRename").Visibility(pin && (m_spot->Kind.empty() || m_spot->Kind == L"road") ? Visibility::Visible : Visibility::Collapsed); // others have a name of their own
+	SetText(Find<TextBlock>(L"SpotSaveSign"), saved ? L"\uE735" : L"\uE734"); // a star, filled or not
+	Automation::AutomationProperties::SetName(Find(L"SpotSave"), saved ? L"Remove" : L"Save");
+	bool const pinned = saved && Windows::UI::StartScreen::SecondaryTile::Exists(TileId(*m_spot));
+	SetText(Find<TextBlock>(L"SpotPinSign"), pinned ? L"\uE77A" : L"\uE718");
+	Automation::AutomationProperties::SetName(Find(L"SpotPin"), pinned ? L"Unpin from Start" : L"Pin to Start");
+	ToolTipService::SetToolTip(Find(L"SpotPin"), box_value(pinned ? L"Unpin from Start" : L"Pin to Start"));
 	Find(L"SpotPin").Visibility(pin ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"SpotMeasure").Visibility(m_below ? Visibility::Collapsed : Visibility::Visible);
 	auto const columns = Find<Grid>(L"SpotActions").ColumnDefinitions();
@@ -1745,6 +1770,21 @@ void Chrome::ShowMeasured()
 
 void Chrome::Share() { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); }
 
+void Chrome::Rename()
+{
+	auto const box = Find<TextBox>(L"SpotNameBox");
+	if (box.Visibility() == Visibility::Collapsed) return;
+	box.Visibility(Visibility::Collapsed);
+	Find(L"SpotName").Visibility(Visibility::Visible);
+	auto const at = m_spot ? Saved(*m_spot) : m_places.end();
+	if (at == m_places.end() || box.Text().empty() || box.Text() == Find<TextBlock>(L"SpotName").Text()) return;
+	at->spot.Name = box.Text();
+	at->spot.Kind = L"";
+	m_spot = at->spot;
+	SavePlaces();
+	Write();
+}
+
 // The tile opens the place again.
 fire_and_forget Chrome::PinToStart()
 {
@@ -1763,7 +1803,7 @@ fire_and_forget Chrome::PinToStart()
 			tile.VisualElements().ShowNameOnSquare150x150Logo(true);
 			co_await tile.RequestCreateAsync();
 		}
-		if (m_spot) Write();
+		OrderActions();
 	}
 	catch (hresult_error const&) {} // Start can't take it now; already in the log
 }
