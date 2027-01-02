@@ -476,8 +476,11 @@ void Chrome::ListTrips()
 		auto const times = Words(Clock(trip.Leaves()) + L" \u2013 " + Clock(trip.Arrives()), chosen ? 16 : 15, chosen);
 		top.Children().Append(times);
 		bool cancelled = false, first = true;
-		for (auto const& leg : legs)
+		for (uint32_t n = 0; n < legs.Size(); ++n)
 		{
+			auto const leg = legs.GetAt(n);
+			// A short way to the next platform says little here.
+			if (leg.By == Vehicle::Walk && n && n + 1 < legs.Size() && MinutesBetween(leg.From.Leaves, leg.To.Arrives) < 6) continue;
 			if (!first)
 			{
 				auto const next = Icon(L"\uE76C", 9);
@@ -497,7 +500,9 @@ void Chrome::ListTrips()
 			}
 			else
 			{
-				parts.Children().Append(Badge(leg.By, leg.Line));
+				auto const badge = Badge(leg.By, leg.Line);
+				badge.MaxWidth(76);
+				parts.Children().Append(badge);
 				cancelled = cancelled || leg.IsCancelled;
 			}
 			first = false;
@@ -514,11 +519,9 @@ void Chrome::ListTrips()
 			top.Children().Append(state);
 			break;
 		}
-		both.Children().Append(top);
-		both.Children().Append(parts);
 		Grid line;
 		AddColumns(line, { 0, -1, -1 });
-		Put(line, both, 0);
+		Put(line, top, 0);
 		Put(line, Words(TimeText(std::chrono::duration<double>(trip.Arrives() - trip.Leaves()).count()), 14, chosen), 1);
 		if (chosen)
 		{
@@ -526,11 +529,13 @@ void Chrome::ListTrips()
 			sign.Margin({ 12, 0, 0, 0 });
 			Put(line, sign, 2);
 		}
+		both.Children().Append(line);
+		both.Children().Append(parts); // over the whole width
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
 		row.Height(64);
 		row.Opacity(chosen ? 1 : 0.7);
-		row.Content(line);
+		row.Content(both);
 		Automation::AutomationProperties::SetName(row, Clock(trip.Leaves()) + L" to " + Clock(trip.Arrives()));
 		row.Click([this, i](auto&&, auto&&) {
 			if (i == m_trip) m_legsOpen = !m_legsOpen;

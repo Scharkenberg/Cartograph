@@ -433,7 +433,7 @@ namespace carto
 						DWORD read = 0;
 						if (!old || !ReadFile(old.get(), &head, sizeof head, &read, nullptr) || read != sizeof head) head = {};
 					}
-					if (head.mark == TransitHead::Mark && head.day >= uint32_t(o.GetNamedNumber(L"day"))) continue;
+					if (head.mark == TransitHead::Mark && head.day == uint32_t(o.GetNamedNumber(L"day"))) continue;
 					auto const fresh = co_await GetPublished(hstring(file));
 					auto const open = std::make_shared<Transit const>(std::vector<uint8_t>(fresh.data(), fresh.data() + fresh.Length())); // throws when it is damaged
 					file_handle out{ CreateFile2((path + L".new").c_str(), GENERIC_WRITE, 0, CREATE_ALWAYS, nullptr) };
