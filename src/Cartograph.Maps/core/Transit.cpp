@@ -239,6 +239,7 @@ namespace carto
 				std::sort(goals.rbegin(), goals.rend());
 				return goals;
 			};
+			auto const goalOf = [&](uint32_t goal, Vehicle by) { return WithoutCity(by != Vehicle::Walk && by <= Vehicle::Subway ? TrainStop(m_names[goal]) : m_names[goal]); };
 			std::map<uint32_t, size_t> every;
 			size_t sum = 0;
 			for (auto const& [line, to] : p.lines)
@@ -251,7 +252,7 @@ namespace carto
 					every[goal] += n;
 					sum += n;
 					if (n * 10 < runs && !own.usual) own.usual = own.goals.size();
-					auto text = WithoutCity(m_names[goal]);
+					auto text = goalOf(goal, line.first);
 					std::erase(text, ','); // they are listed with commas
 					if (std::find(own.goals.begin(), own.goals.end(), text) == own.goals.end()) own.goals.push_back(std::move(text));
 				}
@@ -262,8 +263,8 @@ namespace carto
 			auto const value = [](std::string const& name) { auto const at = name.find_first_of("0123456789"); return at == name.npos ? 0 : std::atoi(name.c_str() + at); };
 			std::stable_sort(one.lines.begin(), one.lines.end(), [&](StopLine const& a, StopLine const& b) { return std::tuple(a.by, value(a.name), a.name) < std::tuple(b.by, value(b.name), b.name); });
 			auto const goals = sorted(every);
-			if (!goals.empty()) one.toward = WithoutCity(m_names[goals[0].second]);
-			if (goals.size() > 1 && goals[0].first * 5 < sum * 3) one.toward += " / " + WithoutCity(m_names[goals[1].second]);
+			if (!goals.empty()) one.toward = goalOf(goals[0].second, p.by);
+			if (goals.size() > 1 && goals[0].first * 5 < sum * 3) one.toward += " / " + goalOf(goals[1].second, p.by);
 			all.push_back(std::move(one));
 		}
 		auto const number = [](std::string const& code) { return code.empty() ? 1000 : code[0] >= '0' && code[0] <= '9' ? std::atoi(code.c_str()) : 500; };
