@@ -183,7 +183,7 @@ namespace carto
 		bool const some = highlight.category != Category::Other;
 		auto const& placeStyle = GetTextStyle(Text::Poi);
 		Wanted const stations{ Category::Stations, highlight.energies };
-		auto const sizeOf = [&](Dot const& d) { return (isPlatform(*d.poi) ? numberOf(d.mesh->NameOf(*d.poi)).empty() ? 10 : 17 : IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : d.letters || d.symbol ? 16 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
+		auto const sizeOf = [&](Dot const& d) { return (isPlatform(*d.poi) ? 17 : IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : d.letters || d.symbol ? 16 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
 		double const margin = 60 * dpi; // those just outside count, too
 		std::vector<Dot> dots;
 		auto const write = [&](Shape const& shape, Dot const& d, double size, double down, uint8_t color, uint8_t plain) {
@@ -225,7 +225,7 @@ namespace carto
 					bool const rail = !own && (kind == "station" || kind == "railway_station" || kind == "halt" || kind == "railway");
 					Dot dot{ tile.mesh.get(), &p, anchor, at, grade, rail ? 0 : Mix(tile.mesh->NameOf(p)) };
 					// What it is shows on its disc. Among chosen places that says nothing, and small things stay small.
-					if (IsStation(p.category) || (!some && own < SmallThing))
+					if (IsStation(p.category) || isPlatform(p) || (!some && own < SmallThing))
 					{
 						dot.letters = p.category == Category::Parking ? "P" : p.category == Category::Toilets ? "WC" : p.category == Category::Money ? "\u20AC" : nullptr;
 						if (!dot.letters) dot.symbol = SymbolOf(p.category, kind);
@@ -283,8 +283,15 @@ namespace carto
 			{
 				double const dot = sizeOf(d);
 				begin(d.mesh->NameOf(*d.poi), 1, world(d.anchor));
-				AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1));
 				auto const number = isPlatform(*d.poi) ? numberOf(d.mesh->NameOf(*d.poi)) : std::string(d.letters ? d.letters : "");
+				auto const color = MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1);
+				// The number of a track is on a square, that of a tram or bus platform on a disc: a main station has both.
+				if (isPlatform(*d.poi) && d.symbol == MarkShape::Train && !number.empty())
+				{
+					double const left = std::round(d.at.x - dot / 2) - d.at.x, top = std::round(d.at.y - dot / 2) - d.at.y, side = std::round(dot);
+					AddPlate(out.vertices, d.anchor, left, top, left + side, top + side, color);
+				}
+				else AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, color);
 				if (!number.empty())
 				{
 					double const size = PixelSize({ .size = number == "WC" ? 7.f : 10.f }, dpi);
@@ -293,7 +300,7 @@ namespace carto
 					for (auto const& g : shape.glyphs) { top = std::min(top, g.y); bottom = std::max(bottom, g.y + g.height); }
 					write(shape, d, size, std::round(-(top + bottom) / 2 * size), uint8_t(MarkColor::OnKind), 1);
 				}
-				else if (d.symbol && !isPlatform(*d.poi)) AddMark(out.vertices, *d.symbol, d.anchor, dot * 0.66, MarkColor::OnKind, 0, 0, true);
+				else if (d.symbol) AddMark(out.vertices, *d.symbol, d.anchor, dot * 0.66, MarkColor::OnKind, 0, 0, true);
 			}
 		};
 		// Those that people find their way by, platforms too, have their names before the roads do, and all other places after them.
@@ -405,12 +412,9 @@ namespace carto
 				std::string name(mesh->NameOf(*poi)), text = name;
 				if (isPlatform(*poi))
 				{
-					// One of those that are close tells the name of the stop.
+					// One of them tells the name of the stop.
 					std::string const stop = StopOf(name);
-					auto& there = stops[stop];
-					bool const first = std::none_of(there.begin(), there.end(), [&](Point o) { return std::hypot(o.x - at.x, o.y - at.y) < 150 * dpi; });
-					text = first ? stop : std::string();
-					if (first) there.push_back(at);
+					text = onScreen(at) && std::none_of(stops[stop].begin(), stops[stop].end(), [&](Point o) { return std::hypot(o.x - at.x, o.y - at.y) < 400 * dpi; }) ? stop : std::string();
 				}
 				if (poi->category == Category::Fuel)
 				{
@@ -432,6 +436,7 @@ namespace carto
 					{
 						taken.Take(box);
 						begin(text, 2, world(anchor));
+						if (isPlatform(*poi)) stops[text].push_back(at);
 						for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
 							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2 + ToRow(top + height / 2 + g.base * size)),
 								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(some ? 0 : 1), {} });
