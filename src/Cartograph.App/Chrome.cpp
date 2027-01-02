@@ -823,7 +823,7 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	case VirtualKey::Subtract: case static_cast<VirtualKey>(0xBD): ZoomBy(-1); break;
 	case VirtualKey::N: if (m_bar == Bar::Drive) m_drive.SwitchNorth(); else NorthUp(); break;
 	case VirtualKey::F:
-		if (!(Window::Current().CoreWindow().GetKeyState(VirtualKey::Control) & Windows::UI::Core::CoreVirtualKeyStates::Down) || !(m_bar == Bar::Home || (m_bar == Bar::Spot && !m_below))) return;
+		if ((Window::Current().CoreWindow().GetKeyState(VirtualKey::Control) & Windows::UI::Core::CoreVirtualKeyStates::Down) != Windows::UI::Core::CoreVirtualKeyStates::Down || !(m_bar == Bar::Home || (m_bar == Bar::Spot && !m_below))) return;
 		Search(L"", true);
 		break;
 	case VirtualKey::Left: if (!Pan(-1, 0)) return; break;
