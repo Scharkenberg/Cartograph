@@ -7,7 +7,7 @@ on:
     inputs:
       publish: { type: boolean, default: true, description: Put them where the app finds them }
 permissions: { contents: write }
-concurrency: regions
+concurrency: timetables
 jobs:
   timetables:
     runs-on: ubuntu-latest

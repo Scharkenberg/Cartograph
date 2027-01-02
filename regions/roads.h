@@ -201,7 +201,7 @@ struct Network
 	template<typename Inside> void Climb(Terrain& terrain, Inside const& inside)
 	{
 		if (terrain.folder.empty()) return;
-		constexpr double Window = 60, Least = 30, Before = 20, Every = 10;
+		constexpr double Every = 10;
 		std::vector<std::vector<uint32_t>> of(lines.size());
 		std::set<std::pair<int, int>> wanted;
 		auto const PointOf = [](Step s) { return Point{ double(s.x) / Guide::Steps, double(s.y) / Guide::Steps }; };
@@ -213,9 +213,12 @@ struct Network
 		heights.assign(junctions.size(), std::nan(""));
 		std::unordered_set<int64_t> ends; // of bridges and tunnels
 		for (size_t n = 0; n < lines.size(); ++n) if (!of[n].empty() && lines[n].lifted) { ends.insert(lines[n].spots.front().id); ends.insert(lines[n].spots.back().id); }
-		double off = 0, signs = 0;
+		double off = 0, signs = 0, over = 0;
+		std::array<std::array<size_t, 3>, size_t(RoadKind::Link) + 1> kinds{}; // pieces, above 6 %, above 10 %
+		// Big roads are built level: what is steep for a few meters there is an embankment or a cutting beside them.
+		auto const WindowOf = [&](uint32_t n) { auto const k = lines[n].profile.kind; return k <= RoadKind::Trunk ? 200. : k <= RoadKind::Tertiary || k == RoadKind::Link ? 100. : 60.; };
 		auto const Take = [&](uint32_t n, auto const& ground, std::vector<double> const& at) {
-			double const length = at.back();
+			double const length = at.back(), window = WindowOf(n);
 			for (auto const i : of[n])
 			{
 				auto& e = edges[i];
@@ -225,7 +228,7 @@ struct Network
 				double up = 0, down = 0, climbed = 0, last = low;
 				for (double c = a; ; c = std::min(b, c + Every))
 				{
-					double const from = std::max(0., c - Window / 2), to = std::min(length, c + Window / 2), grade = (ground(to) - ground(from)) / std::max(Least, to - from) * 100;
+					double const from = std::max(0., c - window / 2), to = std::min(length, c + window / 2), grade = (ground(to) - ground(from)) / std::max(window / 2, to - from) * 100;
 					up = std::max(up, grade);
 					down = std::max(down, -grade);
 					double const h = ground(c);
@@ -235,13 +238,21 @@ struct Network
 				}
 				if (double const t = lines[n].incline)
 				{
-					off += std::abs(std::max(up, down) - std::abs(t));
-					++signs;
+					if (lines[n].profile.kind <= RoadKind::Service)
+					{
+						off += std::abs(std::max(up, down) - std::abs(t));
+						over += std::max(up, down) - std::abs(t);
+						++signs;
+					}
 					up = std::max(0., t);
 					down = std::max(0., -t);
 				}
 				auto const Whole = [](double v) { return uint8_t(std::clamp(std::isnan(v) ? 0. : std::round(v), 0., 60.)); };
 				e.slope = { Whole(up), Whole(down), Whole(climbed - std::max(0., high - low)) };
+				auto& k = kinds[size_t(lines[n].profile.kind)];
+				++k[0];
+				k[1] += std::max(up, down) > 6;
+				k[2] += std::max(up, down) > 10;
 			}
 		};
 		auto const Lengths = [&](Line const& l) { std::vector<double> at{ 0 }; for (size_t i = 1; i < l.spots.size(); ++i) at.push_back(at.back() + Meters(PointOf(l.spots[i - 1].at), PointOf(l.spots[i].at))); return at; };
@@ -250,7 +261,7 @@ struct Network
 			auto const& l = lines[n];
 			if (of[n].empty() || l.lifted) continue;
 			auto const at = Lengths(l);
-			double const length = at.back(), from = ends.contains(l.spots.front().id) ? std::min(Before, length / 2) : 0, to = ends.contains(l.spots.back().id) ? std::max(length - Before, length / 2) : length;
+			double const length = at.back(), before = WindowOf(n) / 3, from = ends.contains(l.spots.front().id) ? std::min(before, length / 2) : 0, to = ends.contains(l.spots.back().id) ? std::max(length - before, length / 2) : length;
 			Take(n, [&](double d) {
 				d = std::clamp(d, from, to);
 				size_t const i = size_t(std::clamp<std::ptrdiff_t>(std::upper_bound(at.begin(), at.end(), d) - at.begin(), 1, std::ptrdiff_t(at.size()) - 1));
@@ -285,7 +296,10 @@ struct Network
 		}
 		std::array<size_t, 6> steep{};
 		for (auto const& e : edges) ++steep[std::min<size_t>(5, std::max(e.slope.up, e.slope.down) / 4)];
-		printf("slopes: %zu pieces under 4 %%, %zu under 8, %zu under 12, %zu under 16, %zu under 20, %zu above; where a sign says it (%.0f), %.1f %% beside it on average\n", steep[0], steep[1], steep[2], steep[3], steep[4], steep[5], signs, off / std::max(1., signs));
+		printf("slopes: %zu pieces under 4 %%, %zu under 8, %zu under 12, %zu under 16, %zu under 20, %zu above; where a sign on a road says it (%.0f), %.1f %% beside it on average, mean %+.1f\n", steep[0], steep[1], steep[2], steep[3], steep[4], steep[5], signs, off / std::max(1., signs), over / std::max(1., signs));
+		printf("  above 6 %% and 10 %%, by kind:");
+		for (auto const& k : kinds) printf(" %.1f/%.1f", 100. * double(k[1]) / double(std::max<size_t>(1, k[0])), 100. * double(k[2]) / double(std::max<size_t>(1, k[0])));
+		printf("\n");
 	}
 
 	// What follows the directory in the file; `size` is that of the roads' own directory.
@@ -334,7 +348,7 @@ struct Network
 				Grow(junctions[order[n].second].at);
 				for (auto const& a : arcs[n]) if (!a.back) { for (auto const s : edges[a.edge].between) Grow(s); Grow(junctions[edges[a.edge].to].at); }
 			}
-			Bytes nodes, shapes, list, slopes;
+			Bytes nodes, shapes, list, slopes, grades, more;
 			int64_t height = 0;
 			std::vector<uint32_t> local;
 			for (size_t n = from; n < to; ++n)
@@ -366,11 +380,13 @@ struct Network
 				for (auto const& a : arcs[n])
 				{
 					auto const& e = edges[a.edge];
-					if (!heights.empty()) for (auto const v : { a.back ? e.slope.down : e.slope.up, a.back ? e.slope.up : e.slope.down, e.slope.more }) Num(slopes, v);
 					Signed(nodes, int64_t(number[a.back ? e.from : e.to]) - int64_t(n));
 					Num(nodes, uint64_t(std::max<int64_t>(1, std::llround(e.meters * 10))));
 					Num(nodes, profileIndex[lines[e.line].profile] << 1 | unsigned(a.back));
 					if (a.back) continue;
+					auto const Class = [](unsigned v) { return unsigned(std::lower_bound(Roads::Grades.begin(), Roads::Grades.end() - 1, v) - Roads::Grades.begin()); };
+					grades.push_back(uint8_t(Class(e.slope.up) << 4 | Class(e.slope.down)));
+					more.push_back(e.slope.more);
 					uint32_t const name = lines[e.line].name;
 					auto const at = std::find(local.begin(), local.end(), name);
 					Num(shapes, uint64_t(at - local.begin()));
@@ -384,6 +400,7 @@ struct Network
 			Num(list, local.size());
 			for (auto const n : local) Put(list, names[n]);
 			list.insert(list.end(), shapes.begin(), shapes.end());
+			for (auto const* const b : { &grades, &more }) slopes.insert(slopes.end(), b->begin(), b->end());
 			auto const a = Zip(nodes), b = Zip(list), c = heights.empty() ? Bytes{} : Zip(slopes);
 			heightBlocks.insert(heightBlocks.end(), c.begin(), c.end());
 			Num(tail, c.size());

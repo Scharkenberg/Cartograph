@@ -10,8 +10,9 @@
 //              arcs (from, to) that no car may take one after the other.
 //   shapes:    the block's road names, then for every node and each of its arcs in the drawn direction: name, points in
 //              between, and the steps to each.
-//   heights:   for every node its height in meters, as a step from the one before, and for each of its arcs the steepest rise and
-//              fall on it in percent, and the meters that it climbs beyond the difference between its ends.
+//   heights:   for every node its height in meters, as a step from the one before; then a byte for each arc in the drawn direction,
+//              the steepest rise << 4 | fall on it, both as places in Grades; then one for each with the meters that it climbs beyond
+//              the difference between its ends.
 // A road that crosses the border is in both regions, with the same points: there a way goes on in the other file.
 #pragma once
 #include "Guide.h"
@@ -74,7 +75,8 @@ namespace carto
 		struct Node { uint32_t x, y, first; uint8_t count; bool lights, outside, closed; };
 		struct Nodes { std::vector<Node> nodes; std::vector<Arc> arcs; std::vector<std::array<uint32_t, 2>> bans; }; // bans: node << 8 | from, to; sorted
 		struct Slope { uint8_t up, down, more; }; // percent, percent, meters
-		struct Heights { std::vector<int16_t> nodes; std::vector<Slope> arcs; };
+		static constexpr std::array<uint8_t, 14> Grades{ 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 60 }; // at most so steep
+		struct Heights { std::vector<int16_t> nodes; std::vector<Slope> arcs; }; // those against the drawn direction are empty
 		struct Shape { std::string name; std::vector<Point> between; };
 
 		// Null when the file has no roads. Throws std::runtime_error when it is damaged, and so do the others.
@@ -122,5 +124,5 @@ namespace carto
 	// Places of a category, or with these words, that the route through these points can visit with at most so many more meters,
 	// in the order in which it comes by. Nothing when there is no way, or when `stop` says so.
 	std::vector<Detour> FindAlong(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<std::shared_ptr<Guide>> const& guides, std::vector<Point> const& through, Travel by,
-		Category category, std::string_view query, double most, std::function<bool()> const& stop = {}, Avoid avoid = {});
+		Wanted wanted, std::string_view query, double most, std::function<bool()> const& stop = {}, Avoid avoid = {});
 }

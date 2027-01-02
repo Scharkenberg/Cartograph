@@ -8,6 +8,10 @@
 //              (size, x, y, width, height), word blocks (size, first word). The blocks follow each other without gaps.
 //              Then, in files since 2027, the sections: name, place counted from the directory's end, size. They follow the
 //              roads (Roads.h); an app that does not know one of them leaves it alone.
+//   section "places": its head's size in four bytes, the head, and a block for each block of items.
+//              head: keys; what stations sell (how many, and each one's item as the step from the one before, and its bits);
+//              sizes of the blocks, 0 for one with nothing.
+//              blocks: items with more to tell: the step from the one before, how many, and each one's key and value.
 //   items:     in the order of a curve that keeps neighbors together, PerBlock in each block. x and y in the block, kind,
 //              name, town + 1; a road then has its postcode and its numbers (text, steps from the one before), any other place
 //              a byte that says which of address (street, number, postcode), hours, phone and website follow.
@@ -29,7 +33,12 @@ namespace carto
 		uint64_t at{}; // of the directory
 	};
 
-	struct Details { std::string street, number, postcode, town, hours, phone, website; };
+	struct Details
+	{
+		std::string street, number, postcode, town, hours, phone, website;
+		std::vector<std::pair<std::string, std::string>> more; // what else OpenStreetMap says, in its own words: "cuisine", "pizza"
+		uint8_t energies{}; // of a station, see Energy
+	};
 
 	struct Guide
 	{
@@ -49,8 +58,8 @@ namespace carto
 
 		// "prager str 12 dresden": every word can be cut off at its end, and a town or a house number may be among them.
 		std::vector<Found> Find(std::string_view query, Point center, size_t most) const;
-		// The place of this name right there.
-		std::optional<Details> Lookup(Point at, std::string_view name) const;
+		// The place of this name right there. One without a name needs its kind.
+		std::optional<Details> Lookup(Point at, std::string_view name, std::string_view kind = {}) const;
 
 		// The house numbers of a street that Find found. At a border each region has some of them, and the street a bit elsewhere.
 		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string_view street, std::string_view town) const;
@@ -64,7 +73,9 @@ namespace carto
 		void AddPlaces(TileId tile, TileMesh& to) const;
 
 		// The places along a line, of a category or with all these words in their name or kind.
-		std::vector<Found> Along(Corridor const& corridor, Category category, std::string_view query) const;
+		std::vector<Found> Along(Corridor const& corridor, Wanted wanted, std::string_view query) const;
+		// The closest places of these kinds, at most so many meters away.
+		std::vector<Found> Near(Point center, double meters, std::vector<std::string_view> const& kinds, size_t most) const;
 
 	private:
 		struct Town { std::string name; std::vector<std::string> words; Point at; };
@@ -75,6 +86,8 @@ namespace carto
 
 		std::vector<uint8_t> Block(uint64_t at, uint32_t size) const;
 		std::vector<Item> Items(size_t block) const;
+		void OpenPlaces();
+		uint8_t Sells(size_t item, Category own) const;
 		std::vector<Hit> Having(std::string const& word) const; // by item, each once
 
 		Read m_read;
@@ -86,6 +99,9 @@ namespace carto
 		std::vector<ItemBlock> m_items;
 		std::vector<WordBlock> m_words;
 		std::vector<std::pair<std::string, Section>> m_sections;
+		std::vector<std::string> m_keys; // of the section "places"
+		std::vector<std::pair<uint32_t, uint8_t>> m_sells; // by item
+		std::vector<std::pair<uint64_t, uint32_t>> m_more; // place and size, for each block of items
 	};
 
 	// The words of a folded text: letters and digits.
