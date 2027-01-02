@@ -108,6 +108,15 @@ struct App : ApplicationT<App>
 		chrome->OpenGeo(std::wstring(e.as<Windows::ApplicationModel::Activation::IProtocolActivatedEventArgs>().Uri().RawUri()));
 	}
 
+	void OnFileActivated(Windows::ApplicationModel::Activation::FileActivatedEventArgs const& e)
+	{
+		if (!Window::Current().Content()) Begin(L"");
+		else Window::Current().Activate();
+		if (!chrome) return;
+		Window::Current().Content(chrome->Root());
+		if (auto const file = e.Files().GetAt(0).try_as<Windows::Storage::StorageFile>()) chrome->MyTracks().Open(file);
+	}
+
 	void Begin(hstring const& text)
 	{
 		arguments = text;
@@ -122,7 +131,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=") || Has(L"track")) PrepareTest();
 	}
 
 	static void Describe()
@@ -225,6 +234,13 @@ struct App : ApplicationT<App>
 		if (Has(L"showlog")) ShowLog(0);
 		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
+		if (Has(L"track")) // a made-up walk along the Elbe; "track=stop" ends it
+		{
+			chrome->MyTracks().entered();
+			chrome->MyTracks().Record();
+			for (int i = 0; i < 300; ++i) chrome->MyTracks().Moved(51.0535 + 0.004 * std::sin(i / 40.0), 13.7300 + i * 0.0001, 5, 110 + 25 * std::sin(i / 50.0));
+			if (Has(L"track=stop")) chrome->MyTracks().Stop();
+		}
 		using Cartograph::Maps::Highlight;
 		for (auto const& c : Categories())
 		{

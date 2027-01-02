@@ -208,11 +208,14 @@ namespace carto
 				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::White, 0, 0, true);
 			}
 		};
-		auto const nameDots = [&] {
+		// Railway stations and the like have their names before the roads do, and all other places after them.
+		auto const isMain = [](Dot const& d) { return d.poi->category == Category::Stops && !d.grade; };
+		auto const nameDots = [&](bool main) {
 			double const size = PixelSize(placeStyle, dpi);
 			for (auto const& d : dots)
 			{
 				auto const& [mesh, poi, anchor, at, grade, mix] = d;
+				if (!some && isMain(d) != main) continue;
 				double const dot = sizeOf(d);
 				std::string name(mesh->NameOf(*poi)), text = name;
 				if (poi->category == Category::Fuel)
@@ -244,12 +247,13 @@ namespace carto
 				if (onScreen(at)) out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 			}
 		};
-		if (some) { placeDots(); nameDots(); }
-		bool dotted = some; // else after the names of towns and before those of roads
+		// After the names of towns and before those of roads. Close up, the chosen places come before the towns, too.
+		bool dotted = some && camera.zoom >= 13;
+		if (dotted) { placeDots(); nameDots(true); }
 
 		for (auto const& c : candidates)
 		{
-			if (!dotted && c.name->kind >= Text::Water) { dotted = true; placeDots(); }
+			if (!dotted && c.name->kind >= Text::Water) { dotted = true; placeDots(); nameDots(true); }
 			if (out.names >= 120) break;
 			auto const& style = GetTextStyle(c.name->kind);
 			double const side = scale / std::exp2(c.tile.z), size = PixelSize(style, dpi);
@@ -351,8 +355,8 @@ namespace carto
 				++out.names;
 			}
 		}
-		if (!dotted) placeDots();
-		if (!some) nameDots();
+		if (!dotted) { placeDots(); nameDots(true); }
+		if (!some) nameDots(false);
 
 		auto const& style = GetTextStyle(Text::Number);
 		if (!(layers & Layers::HouseNumbers) || camera.zoom < style.minZoom) return out;

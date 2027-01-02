@@ -6,6 +6,7 @@
 #include "../src/Cartograph.Maps/core/Labels.h"
 #include "../src/Cartograph.Maps/core/Places.h"
 #include "../src/Cartograph.Maps/core/Region.h"
+#include "../src/Cartograph.App/Gpx.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -233,8 +234,26 @@ double FillArea(TileMesh const& m, Fill fill)
 	return a;
 }
 
+// ---- tracks ----
+void TestTracks()
+{
+	std::string text = GpxHead("Bastei & back");
+	text += GpxPart;
+	for (int i = 0; i <= 100; ++i) text += GpxPoint({ 50.96 + i * 0.0001, 14.07, 120.0 + i + (i & 1 ? 2 : -2), 1798885800 + i * 10 });
+	auto const whole = ReadGpx(Closed(text));
+	auto const cut = ReadGpx(Closed(text + "<trkpt lat=\"50.9")); // the app was ended while it wrote
+	CHECK(whole.name == "Bastei & back" && whole.parts.size() == 1 && whole.parts[0].size() == 101 && cut.parts[0].size() == 101);
+	CHECK(whole.parts[0][100].time == 1798886800);
+	auto const sums = SumOf(whole);
+	CHECK(std::abs(sums.meters - 1112) < 2 && sums.seconds == 1000 && sums.climb > 90 && sums.climb < 105 && sums.descent == 0);
+	CHECK(Thinned(whole.parts[0], 3).size() == 2 && HeightsOf(whole, 50).size() == 50);
+	auto const other = ReadGpx("<gpx><wpt lon='14.1' lat='50.9'><name>Hut</name></wpt><rte><rtept lat='50.9' lon='14'/><rtept lat='51' lon='14'><time>2027-01-02T09:00:00+01:00</time></rtept></rte></gpx>");
+	CHECK(other.places.size() == 1 && other.places[0].name == "Hut" && other.parts[0].size() == 2 && other.parts[0][1].time == 1798876800);
+}
+
 int main(int argc, char** argv)
 {
+	TestTracks();
 	std::string const out = argc > 1 ? argv[1] : "";
 
 	// A region: every tile has its own place in the file, and packed tiles come out whole.
@@ -464,6 +483,15 @@ int main(int argc, char** argv)
 				out.zoom = 14.9;
 				CHECK(w.category != Category::Other || PlaceLabels(out, all, shaper, w).spots.empty());
 			}
+		}
+		// Further out, a town keeps its name among the chosen places.
+		{
+			auto const town = std::make_shared<TileMesh>();
+			town->names.push_back({ Text::Town, 1, "Pirna", { { 1000, 1000 } } });
+			for (int x = 0; x < 2000; x += 20) place(*town, x, Category::Food, "", "cafe", 0);
+			Camera out = c;
+			out.zoom = 11;
+			CHECK(PlaceLabels(out, { { id, town } }, shaper, Category::Food).names == 1);
 		}
 		place(*own, 1060, Category::Fuel, "H2 Tankstelle", "fuel", Energy::Petrol); // the tile doesn't know better, the region does
 		place(*region, 1061, Category::Hydrogen, "H2 Tankstelle", "hydrogen_station", Energy::Hydrogen);

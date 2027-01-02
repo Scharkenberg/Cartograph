@@ -129,6 +129,7 @@ namespace winrt::Cartograph::Maps::implementation
 		void ShowPin(double latitude, double longitude) { SetPin(carto::FromLatLon(latitude, longitude)); }
 		void HidePin() { SetPin({}); }
 		void ShowLine(array_view<double const> places);
+		void ShowTracks(array_view<double const> places);
 		void ShowLocation(double latitude, double longitude, double accuracy);
 		void HideLocation();
 		double Heading() const { return m_marks.heading * 180 / carto::Pi; }

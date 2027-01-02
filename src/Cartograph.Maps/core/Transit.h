@@ -27,7 +27,7 @@ namespace carto
 
 	enum class Vehicle : uint8_t { Walk, Train, Suburban, Subway, Tram, Bus, Ferry, Cable };
 
-	struct Halt { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; }; // minutes since 1970
+	struct Halt { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; std::string shortName{}; }; // minutes since 1970; shortName: without the city
 
 	struct Leg
 	{
@@ -82,6 +82,7 @@ namespace carto
 		// Its name without the city, in which most stops begin with that: "Altmarkt" in Dresden, but "Hennersdorf Erbgericht".
 		std::string const& ShortName(uint32_t station) const { return m_stations[station].shortName; }
 		std::string_view KindOf(uint32_t station) const; // as in OpenStreetMap: "tram_stop"
+		std::string WithoutCity(std::string const& name) const;
 		std::set<std::string> const& Cities() const { return m_cities; }
 		// Each station as a place of the map.
 		void AddStops(TileId tile, TileMesh& to) const;

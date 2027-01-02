@@ -6,6 +6,7 @@
 
 using namespace winrt;
 using namespace Windows::Devices::Geolocation;
+using namespace Windows::ApplicationModel::ExtendedExecution;
 using namespace Windows::Devices::Sensors;
 using namespace Windows::Graphics::Display;
 using Windows::UI::Core::CoreDispatcherPriority;
@@ -46,10 +47,11 @@ fire_and_forget Location::Run()
 			auto const c = e.Position().Coordinate();
 			auto const p = c.Point().Position();
 			auto const speed = c.Speed(), course = c.Heading();
-			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy(), speed = speed ? speed.Value() : NAN, course = course ? course.Value() : NAN] {
+			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy(), altitude = c.AltitudeAccuracy() ? p.Altitude : NAN, speed = speed ? speed.Value() : NAN, course = course ? course.Value() : NAN] {
 				if (!m_locator) return;
 				m_speed = speed;
 				m_course = course;
+				m_altitude = altitude;
 				moved(p.Latitude, p.Longitude, accuracy);
 			});
 		});
@@ -60,6 +62,62 @@ fire_and_forget Location::Run()
 		if (m_useCompass) StartCompass();
 	}
 	catch (hresult_error const&) { Refuse(); }
+}
+
+void Location::NeedInBackground(User who, bool needs)
+{
+	m_users = needs ? m_users | who : m_users & ~who;
+	if (!m_users) Release();
+	else if (m_visible) Extend(); // Windows gives it only to an app on the screen
+}
+
+void Location::SetVisible(bool visible)
+{
+	m_visible = visible;
+	if (visible && m_users) Extend();
+	Adapt();
+}
+
+void Location::Adapt()
+{
+	m_paused = !m_visible && !m_session;
+	if (m_paused) Halt();
+	else if (m_on) Run();
+}
+
+fire_and_forget Location::Extend()
+{
+	if (m_session || m_extending) co_return; // Windows allows one
+	m_extending = true;
+	uint32_t const mine = ++m_extension;
+	try
+	{
+		ExtendedExecutionSession session;
+		session.Reason(ExtendedExecutionReason::LocationTracking);
+		session.Description(L"Cartograph");
+		session.Revoked([this, mine](auto&&, ExtendedExecutionRevokedEventArgs const& e) {
+			crashlog::Write(L"location: no longer in the background, reason " + std::to_wstring(static_cast<int>(e.Reason())));
+			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, mine, resumed = e.Reason() == ExtendedExecutionRevokedReason::Resumed] {
+				if (mine != m_extension) return;
+				Release();
+				if (resumed && m_visible && m_users) Extend(); // for the next time
+			});
+		});
+		bool const allowed = co_await session.RequestExtensionAsync() == ExtendedExecutionResult::Allowed;
+		crashlog::Write(allowed ? L"location: may go on in the background" : L"location: only on the screen");
+		if (!allowed || !m_users) session.Close();
+		else m_session = session;
+	}
+	catch (hresult_error const&) {} // already in the log
+	m_extending = false;
+}
+
+void Location::Release()
+{
+	if (!m_session) return;
+	m_session.Close();
+	m_session = nullptr;
+	Adapt();
 }
 
 // The map does without one.

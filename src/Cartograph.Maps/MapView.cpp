@@ -38,7 +38,7 @@ namespace
 	winrt::Cartograph::Maps::ConnectionStop ToStop(carto::Halt const& c)
 	{
 		auto const at = ToSpot(c.at, {}, {});
-		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };
+		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.shortName), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };
 	}
 
 	winrt::event<winrt::Windows::Foundation::EventHandler<winrt::hstring>> g_logged;
@@ -174,6 +174,7 @@ namespace winrt::Cartograph::Maps::implementation
 		};
 		m_engine->SetPin(m_marks.pin);
 		m_engine->SetLine(m_marks.line);
+		m_engine->SetTracks(m_marks.tracks);
 		m_engine->SetRoute(m_marks.route, m_marks.stops, m_marks.others);
 		m_engine->SetDots(m_dots);
 		if (!m_notes.empty()) m_engine->SetNotes(m_notes);
@@ -324,6 +325,19 @@ namespace winrt::Cartograph::Maps::implementation
 		m_marks.line.clear();
 		for (uint32_t i = 0; i + 1 < places.size(); i += 2) m_marks.line.push_back(carto::FromLatLon(places[i], places[i + 1]));
 		if (m_engine) m_engine->SetLine(m_marks.line);
+	}
+
+	void MapView::ShowTracks(array_view<double const> places)
+	{
+		m_marks.tracks.clear();
+		bool begins = true;
+		for (uint32_t i = 0; i + 1 < places.size(); i += 2)
+		{
+			if (std::isnan(places[i])) { begins = true; continue; }
+			if (std::exchange(begins, false)) m_marks.tracks.emplace_back();
+			m_marks.tracks.back().push_back(carto::FromLatLon(places[i], places[i + 1]));
+		}
+		if (m_engine) m_engine->SetTracks(m_marks.tracks);
 	}
 
 	void MapView::ShowLocation(double latitude, double longitude, double accuracy)

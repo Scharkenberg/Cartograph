@@ -30,6 +30,7 @@ namespace carto
 	{
 		std::optional<Point> pin, here;
 		std::vector<Point> line;
+		std::vector<std::vector<Point>> tracks; // where someone went, in pieces
 		std::vector<Point> route; // thousands of points; drawn without those that make no difference at this zoom
 		struct Other { uint32_t index; std::vector<Point> line; };
 		std::vector<Other> others; // the routes that were not chosen, and their numbers
@@ -45,7 +46,7 @@ namespace carto
 		bool guided{}, onRoute{};
 		size_t passed{};
 
-		bool Any() const { return pin || here || !line.empty() || !route.empty() || !others.empty() || !rides.empty() || !dots.empty(); }
+		bool Any() const { return pin || here || !line.empty() || !tracks.empty() || !route.empty() || !others.empty() || !rides.empty() || !dots.empty(); }
 		// Placed for this very view.
 		void Build(Camera const& camera, std::vector<LabelVertex>& out) const;
 		// The route under a finger, unless the chosen one is as near.

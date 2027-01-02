@@ -158,6 +158,7 @@ namespace carto
 			}
 		};
 		for (auto const& o : others) way(o.line, MarkColor::Other, 6, 220);
+		for (auto const& t : tracks) way(t, MarkColor::Accent, 4, 1200);
 		way(route, MarkColor::Here, 3, 1200, guided ? passed : 0, guided && onRoute && here ? &*here : nullptr);
 		for (auto const& r : rides)
 		{

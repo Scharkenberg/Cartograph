@@ -130,9 +130,8 @@ namespace carto
 				if (by == s.by) places.push_back(m_stops[stop].at);
 			}
 			if (places.empty()) continue;
-			Point mean{};
-			for (auto const& p : places) { mean.x += p.x / double(places.size()); mean.y += p.y / double(places.size()); }
-			s.at = *std::min_element(places.begin(), places.end(), [&](Point a, Point b) { return std::hypot(a.x - mean.x, a.y - mean.y) < std::hypot(b.x - mean.x, b.y - mean.y); });
+			auto const apart = [&](Point p) { double sum = 0; for (auto const& o : places) sum += std::hypot(o.x - p.x, o.y - p.y); return sum; };
+			s.at = *std::min_element(places.begin(), places.end(), [&](Point a, Point b) { return apart(a) < apart(b); });
 		}
 
 		// A city is what the names of many stations begin with.
@@ -140,14 +139,8 @@ namespace carto
 		auto const first = [](std::string const& name) { return name.substr(0, name.find_first_of(" ,")); };
 		for (auto const& s : m_stations) if (s.by != Vehicle::Walk) ++often[first(m_names[s.name])];
 		for (auto const& [word, n] : often) if (n >= 60 && word.size() > 4 && word != "Kurort" && word != "Sankt" && word != "Bahnhof" && word != "Neustadt") m_cities.insert(word);
-		for (auto& s : m_stations)
-		{
-			s.shortName = m_names[s.name];
-			auto const word = first(s.shortName);
-			auto const rest = s.shortName.find_first_not_of(" ,", word.size());
-			// "Dresden Mitte" says more than "Mitte".
-			if (rest != std::string::npos && s.shortName.size() - rest > 5 && s.shortName[rest] != '(' && m_cities.contains(word)) s.shortName.erase(0, rest);
-		}
+		for (auto& s : m_stations) s.shortName = WithoutCity(m_names[s.name]);
+
 	}
 
 	// Stops with a line, and the walk there.
@@ -174,6 +167,13 @@ namespace carto
 		if (digits > 2 || code.size() > digits + 1 || (code.size() > digits && !letter(code[digits]))) return {};
 		while (digits > 1 && code.front() == '0') { code.remove_prefix(1); --digits; }
 		return std::string(code);
+	}
+
+	std::string Transit::WithoutCity(std::string const& name) const
+	{
+		auto const end = std::min(name.find_first_of(" ,"), name.size()), rest = name.find_first_not_of(" ,", end);
+		// "Dresden Mitte" says more than "Mitte".
+		return rest != name.npos && name.size() - rest > 5 && name[rest] != '(' && m_cities.contains(name.substr(0, end)) ? name.substr(rest) : name;
 	}
 
 	std::string_view Transit::KindOf(uint32_t station) const

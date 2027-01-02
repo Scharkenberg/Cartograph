@@ -313,6 +313,23 @@ namespace carto
 
 	std::optional<Connection> Transport::Ride(Departure const& d)
 	{
+		auto ride = FindRide(d);
+		if (ride) NameStops(*ride);
+		return ride;
+	}
+
+	void Transport::NameStops(Connection& c)
+	{
+		auto const all = Timetables();
+		for (auto& leg : c.legs) for (auto& call : leg.calls)
+		{
+			call.shortName = call.stop;
+			for (auto const& t : all) if (auto name = t->WithoutCity(call.stop); name.size() < call.shortName.size()) call.shortName = std::move(name);
+		}
+	}
+
+	std::optional<Connection> Transport::FindRide(Departure const& d)
+	{
 		try
 		{
 			if (d.id.empty())
@@ -372,6 +389,7 @@ namespace carto
 		std::stable_sort(all.begin(), all.end(), [](Connection const& a, Connection const& b) { return a.Leaves() < b.Leaves(); });
 		if (arrive && all.size() > 6) all.erase(all.begin(), all.end() - 6);
 		if (all.size() > 6) all.resize(6);
+		for (auto& c : all) NameStops(c);
 		return all;
 	}
 

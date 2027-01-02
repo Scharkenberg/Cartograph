@@ -3,6 +3,7 @@
 #include <unknwn.h>
 #include <cmath>
 #include <functional>
+#include <winrt/Windows.ApplicationModel.ExtendedExecution.h>
 #include <winrt/Windows.Devices.Geolocation.h>
 #include <winrt/Windows.Devices.Sensors.h>
 #include <winrt/Windows.Foundation.h>
@@ -25,10 +26,18 @@ struct Location
 	double Course() const { return m_course; }
 	// Only needed while the map is seen.
 	void UseCompass(bool use) { m_useCompass = use; if (!use) StopCompass(); else if (m_locator && !m_compass) StartCompass(); }
-	void Pause(bool pause) { m_paused = pause; if (pause) Halt(); else if (m_on) Run(); }
+	double Altitude() const { return m_altitude; } // in meters
+	// A dark screen needs no satellites, unless someone is guided or records a track.
+	enum User { Guidance = 1, Recorder = 2 };
+	void NeedInBackground(User who, bool needs);
+	void SetVisible(bool visible);
+	bool KeepsGoing() const { return m_session != nullptr; } // with the screen off
 
 private:
 	winrt::fire_and_forget Run();
+	winrt::fire_and_forget Extend();
+	void Release();
+	void Adapt();
 	void Halt();
 	void StartCompass();
 	void StopCompass();
@@ -38,7 +47,11 @@ private:
 	winrt::Windows::Devices::Geolocation::Geolocator m_locator{ nullptr };
 	winrt::Windows::Devices::Sensors::Compass m_compass{ nullptr };
 	winrt::event_token m_moved{}, m_status{}, m_turned{};
+	winrt::Windows::ApplicationModel::ExtendedExecution::ExtendedExecutionSession m_session{ nullptr };
+	int m_users{}; // of the background
+	uint32_t m_extension{}; // counts the sessions, for what ends later
+	bool m_extending{}, m_visible{ true };
 	bool m_on{}, m_paused{}, m_asking{}, m_allowed{}, m_precise{}, m_useCompass{ true };
-	double m_speed{ NAN }, m_course{ NAN };
+	double m_speed{ NAN }, m_course{ NAN }, m_altitude{ NAN };
 	double m_heading{ 999 };
 };
