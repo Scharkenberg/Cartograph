@@ -170,7 +170,7 @@ private:
 	void MakeChips(); // as many as fit, and the way to all
 	void WriteFilters(); // the chosen kind, in place of the choice
 	winrt::fire_and_forget FindNear(); // places of the chosen kind, around the middle of the map
-	void ListNear();
+	void ListNear(bool again = true);
 	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot, View const& v) const; // leaves out the tilt
 	double Across() const; // the map from corner to corner, in meters
 	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map

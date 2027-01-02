@@ -231,7 +231,10 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_sheet = Find(L"Sheet");
 	Find<Grid>(L"MapHost").Children().Append(m_map);
 
-	m_root.SizeChanged([this](auto&&, auto&&) { Arrange(); });
+	m_root.SizeChanged([this](auto&&, auto&&) {
+		Arrange();
+		if (m_bar == Bar::Home && m_map.Highlighted() != Cartograph::Maps::Highlight::None) { m_nearing.Stop(); m_nearing.Start(); } // other places are in view
+	});
 	// The names of the map's makers and the scale stand clear of the sheet.
 	m_sheet.SizeChanged([this](auto&&, auto&&) { Clear(); });
 	CheckIcons(ChromeXaml);
@@ -719,7 +722,7 @@ void Chrome::WriteSpot()
 		SetText(Find<TextBlock>(text), value);
 		Find(line).Visibility(value.empty() ? Visibility::Collapsed : Visibility::Visible);
 	};
-	auto const hours = Hours(m_details.Hours);
+	auto hours = Hours(m_details.Hours);
 	bool open = false;
 	auto state = m_details.Hours.empty() ? std::wstring() : OpenText(m_details.Hours, open);
 	// The register knows it better than the map, holidays included.
@@ -727,6 +730,7 @@ void Chrome::WriteSpot()
 	{
 		open = *station->open;
 		state = open ? L"Open" : L"Closed";
+		if (!open && m_details.Hours == L"24/7") hours.clear(); // both would contradict each other
 	}
 	fill(L"SpotHours", L"SpotHoursRow", hours);
 	fill(L"SpotOpen", L"SpotOpen", open ? state : L"");
@@ -976,8 +980,9 @@ fire_and_forget Chrome::FindNear()
 }
 
 // Those in sight, or else where the nearest ones are.
-void Chrome::ListNear()
+void Chrome::ListNear(bool again)
 {
+	double const height = m_sheet.ActualHeight();
 	std::vector<Spot> shown;
 	for (auto const& s : m_near) if (InSight(s)) shown.push_back(s);
 	size_t const count = shown.size();
@@ -1013,6 +1018,9 @@ void Chrome::ListNear()
 		list.Children().Append(row);
 	}
 	Find<ScrollViewer>(L"NearScroll").ChangeView(nullptr, 0.0, nullptr, true);
+	// A longer list covers more of the map, so what is in view is looked at once more. Only once: a place at the edge could go on and off forever.
+	m_sheet.UpdateLayout();
+	if (again && m_sheet.ActualHeight() != height) ListNear(false);
 }
 
 // All kinds: above the saved places while nothing is typed, and to search along a route.

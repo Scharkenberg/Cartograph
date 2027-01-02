@@ -192,7 +192,7 @@ struct App : ApplicationT<App>
 		chrome->askForKey = [this] { AskForKey(false); };
 		chrome->askForPriceKey = [this] { AskForKey(true); };
 		wchar_t answer[16]{};
-		if (auto const at = arguments.find(L"prices="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"prices=%15ls", answer, unsigned(std::size(answer))) == 1) // "fine", "refused", "limit" or "offline", without asking Tankerkönig
+		if (auto const at = arguments.find(L"prices="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"prices=%15ls", answer, unsigned(std::size(answer))) == 1) // "fine", "closed", "refused", "limit" or "offline", without asking Tankerkönig
 		{
 			chrome->Pretend(answer);
 			chrome->SetPriceKey(L"none", false);
