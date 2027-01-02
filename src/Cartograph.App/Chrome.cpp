@@ -269,7 +269,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<Button>(L"SearchOpen").Click([this](auto&&, auto&&) { Search(L""); });
 	Find<Button>(L"SearchClose").Click([this](auto&&, auto&&) { EndSearch(); });
 	m_typing.Interval(std::chrono::milliseconds(150));
-	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); m_typing.Interval(std::chrono::milliseconds(150)); if (m_bar == Bar::Along) { FindAlong(); return; } FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
+	m_typing.Tick([this](auto&&, auto&&) { m_typing.Stop(); m_typing.Interval(std::chrono::milliseconds(150)); if (m_bar == Bar::Along) { FindAlong(); return; } if (m_bar == Bar::Aim) { NameAim(); return; } FindNames(std::wstring(Find<TextBox>(L"Query").Text())); });
 	Find<TextBox>(L"Query").TextChanged([this](auto&&, auto&&) {
 		Find(L"QueryClear").Visibility(Find<TextBox>(L"Query").Text().empty() ? Visibility::Collapsed : Visibility::Visible);
 		m_picksFirst = false;
@@ -300,24 +300,18 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (m_bar == Bar::Measure) Measure(s.Latitude, s.Longitude);
 		else if (m_bar == Bar::Area || m_bar == Bar::Drive) return;
 		else if (m_bar == Bar::Layers) Back();
-		else if (m_bar == Bar::Along)
-		{
-			auto const it = std::find_if(m_found.begin(), m_found.end(), [&](auto const& f) { return Same(f.Spot.Latitude, s.Latitude) && Same(f.Spot.Longitude, s.Longitude); });
-			if (it != m_found.end()) AddVia(Cartograph::Maps::AlongSpot(*it));
-		}
-		else if (m_bar == Bar::Route) 
-		{
-			if (m_from && m_to) return;
-			(m_from ? m_to : m_from) = s;
-			FindRoute();
-		}
+		else if (m_bar == Bar::Aim) { m_aimed = s.Kind.empty() ? std::optional<Spot>() : s; auto const v = Now(); Go({ s.Latitude, s.Longitude, v.zoom, v.bearing, v.pitch }); }
+		else if (m_bar == Bar::Search && m_pick != Pick::Nothing && s.Kind.empty()) Aim(s);
+		else if (m_bar == Bar::Route || m_bar == Bar::Along) { if (!s.Kind.empty() || (m_bar == Bar::Route && !(m_from && m_to))) ShowSpot(s); }
 		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
 		else if (m_spot) Deselect();
 	});
 	m_map.SpotHeld([this](auto&&, Spot s) {
 		if (m_bar == Bar::Measure) { Measure(s.Latitude, s.Longitude); return; }
-		if (m_bar == Bar::Area || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Drive) return;
+		if (m_bar == Bar::Area || m_bar == Bar::Layers || m_bar == Bar::Drive || m_bar == Bar::Aim) return;
+		if (m_bar == Bar::Search && m_pick != Pick::Nothing) { Aim(s); return; }
 		crashlog::Write(L"app: a pin dropped");
+		if (m_bar == Bar::Route || m_bar == Bar::Along) { ShowSpot(s); return; }
 		Select(s, false);
 	});
 	Find<Button>(L"SpotSave").Click([this](auto&&, auto&&) {
@@ -361,8 +355,16 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		auto const at = Find(L"SpotCopy");
 		at.Visibility(at.Visibility() == Visibility::Visible ? Visibility::Collapsed : Visibility::Visible);
 	});
-	Find<Button>(L"SpotRoute").Click([this](auto&&, auto&&) { StartRoute({}, m_spot); });
-	Find<Button>(L"SpotFrom").Click([this](auto&&, auto&&) { StartRoute(m_spot, {}); });
+	Find<Button>(L"SpotRoute").Click([this](auto&&, auto&&) { if (m_below) Take(Pick::To); else StartRoute({}, m_spot); });
+	Find<Button>(L"SpotFrom").Click([this](auto&&, auto&&) { if (m_below) Take(Pick::From); else StartRoute(m_spot, {}); });
+	Find<Button>(L"SpotStop").Click([this](auto&&, auto&&) { Take(Pick::Via); });
+	Find<Button>(L"AimCancel").Click([this](auto&&, auto&&) { Back(); });
+	Find<Button>(L"AimDone").Click([this](auto&&, auto&&) {
+		auto const v = Now();
+		// A place keeps its name; any other point stays exactly where it is.
+		bool const same = m_aimed && Meters(m_aimed->Latitude, m_aimed->Longitude, v.latitude, v.longitude) < 2;
+		Select(same ? Spot(*m_aimed) : Spot{ L"", L"", v.latitude, v.longitude }, false);
+	});
 	Find<Button>(L"RouteOpen").Click([this](auto&&, auto&&) { StartRoute({}, {}); });
 	Find<Button>(L"RouteFromHere").Click([this](auto&&, auto&&) { UseHere(Pick::From); });
 	Find<Button>(L"RouteToHere").Click([this](auto&&, auto&&) { UseHere(Pick::To); });
@@ -389,7 +391,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_drive.overview = [this](Cartograph::Maps::Route const& r) { m_map.IsFollowing(false); Show(r.South(), r.West(), r.North(), r.East()); };
 	m_drive.resized = [this] { Arrange(); ColorBars(); };
 	m_drive.night = [this](bool dark) { m_night = dark; ApplyLook(); };
-	m_map.RouteTapped([this](auto&&, uint32_t index) { if (m_bar == Bar::Route) Choose(index); });
+	m_map.RouteTapped([this](auto&&, uint32_t index) { if (m_bar == Bar::Spot && m_below == Bar::Route) LeaveSpot(); if (m_bar == Bar::Route) Choose(index); });
 	Find<ScrollViewer>(L"AlongScroll").ViewChanged([this](Windows::Foundation::IInspectable const& sender, auto&&) {
 		auto const scroll = sender.as<ScrollViewer>();
 		if (m_bar == Bar::Along && scroll.VerticalOffset() > scroll.ScrollableHeight() - 400) ListFound();
@@ -619,7 +621,7 @@ void Chrome::Clear()
 	double const sheet = m_wide ? 0 : m_sheet.ActualHeight();
 	if (!m_wide && m_bar == Bar::Search) return; // all is covered
 	// A low screen with a high sheet has no room for all buttons.
-	bool const layers = m_bar == Bar::Home || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers;
+	bool const layers = m_bar == Bar::Home || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Aim;
 	double const tools = 174 + (Find(L"Compass").Visibility() == Visibility::Visible ? 58 : 0); // all of them, one below the other
 	Find(L"LayersTool").Visibility(layers && m_root.ActualHeight() - sheet - m_top >= tools ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"Credit").Margin({ 0, 0, m_right, m_wide ? m_bottom : sheet });
@@ -651,6 +653,7 @@ void Chrome::Write()
 		SetText(Find<TextBlock>(L"Measured"), m_line.size() < 4 ? L"Tap to add points" : Length(meters));
 	}
 	else if (m_bar == Bar::Area) WriteArea();
+	else if (m_bar == Bar::Aim) WriteAim();
 	else if (m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Drive) {} // written when they change
 	else if (m_spot) WriteSpot();
 
@@ -760,6 +763,7 @@ bool Chrome::Back()
 	else if (Find(L"CreditAll").Visibility() == Visibility::Visible) ShowCredit(false);
 	else if (m_bar == Bar::Layers) ShowBar(m_before);
 	else if (m_bar == Bar::Drive) EndDrive();
+	else if (m_bar == Bar::Aim) { m_typing.Stop(); m_pick = Pick::Nothing; ShowBar(Bar::Route); ShowEnd(); }
 	else if (m_bar == Bar::Route) EndRoute();
 	else if (m_bar == Bar::Area) { ShowBar(m_before); ShowSettings(true); }
 	else if (m_bar == Bar::Measure || m_spot) Deselect();
@@ -810,8 +814,8 @@ void Chrome::ShowCredit(bool all)
 
 void Chrome::ShowBar(Bar bar)
 {
-	// The dots stay while the layers are open above them.
-	if (bar != Bar::Along && bar != Bar::Layers && (m_bar == Bar::Along || (m_bar == Bar::Layers && m_before == Bar::Along))) m_map.ShowDots({});
+	// The dots stay while the layers or a place are open above them.
+	if (HasDots(m_bar) && !HasDots(bar)) m_map.ShowDots({});
 	bool const other = m_bar != bar;
 	m_bar = bar;
 	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
@@ -820,6 +824,9 @@ void Chrome::ShowBar(Bar bar)
 	show(L"SpotBar", bar == Bar::Spot);
 	show(L"MeasureBar", bar == Bar::Measure);
 	show(L"AreaBar", bar == Bar::Area);
+	show(L"AimBar", bar == Bar::Aim);
+	show(L"Aim", bar == Bar::Aim);
+	if (bar == Bar::Spot) OrderActions();
 	show(L"RouteBar", bar == Bar::Route);
 	show(L"AlongBar", bar == Bar::Along);
 	show(L"LayersBar", bar == Bar::Layers);
@@ -827,7 +834,7 @@ void Chrome::ShowBar(Bar bar)
 	show(L"DriveBar", bar == Bar::Drive);
 	show(L"DriveSign", bar == Bar::Drive);
 	show(L"Scale", bar != Bar::Area && bar != Bar::Drive); // the frame lies there
-	static constexpr wchar_t const* panels[]{ L"HomeBar", L"SearchBar", L"SpotBar", L"MeasureBar", L"AreaBar", L"RouteBar", L"AlongBar", L"LayersBar", L"DriveBar" };
+	static constexpr wchar_t const* panels[]{ L"HomeBar", L"SearchBar", L"SpotBar", L"MeasureBar", L"AreaBar", L"AimBar", L"RouteBar", L"AlongBar", L"LayersBar", L"DriveBar" };
 	if (other) for (auto const name : panels) if (Find(name).Visibility() == Visibility::Visible) Appear(Find(name));
 	Arrange();
 }
@@ -969,7 +976,13 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 	};
 	if (text.find_first_not_of(L' ') == text.npos)
 	{
-		if (m_places.empty()) say(L"No saved places");
+		if (m_pick != Pick::Nothing)
+		{
+			auto const row = PlaceRow({ L"Choose on map" }, L"", L"");
+			row.Click([this](auto&&, auto&&) { Aim({}); });
+			list.Children().Append(row);
+		}
+		else if (m_places.empty()) say(L"No saved places");
 		for (auto const& p : m_places) add(p.spot, [this, p] {
 			bool const end = m_pick != Pick::Nothing;
 			Select(p.spot, false);
@@ -1054,9 +1067,10 @@ void Chrome::Select(Spot const& spot, bool go)
 {
 	if (m_pick != Pick::Nothing)
 	{
-		if (m_pick == Pick::Via) m_vias.push_back(spot);
+		if (m_pick == Pick::Via) AddStop(spot);
 		else (m_pick == Pick::From ? m_from : m_to) = spot;
 		EndSearch();
+		if (m_bar == Bar::Aim) Back();
 		FindRoute();
 		return;
 	}
@@ -1106,12 +1120,153 @@ void Chrome::Uncover(Spot const& spot)
 
 void Chrome::Deselect()
 {
-	m_spot.reset();
 	m_line.clear();
-	m_map.HidePin();
 	m_map.ShowLine({});
+	if (m_below) { LeaveSpot(); return; }
+	m_spot.reset();
+	m_map.HidePin();
 	ShowBar(Bar::Home);
 	Write();
+}
+
+// ---- points of a route, on the map ----
+
+void Chrome::AimAt(Spot const& spot)
+{
+	FindWhere(Pick::To);
+	Aim(spot);
+}
+
+void Chrome::Aim(std::optional<Spot> const& at)
+{
+	auto const what = m_pick;
+	EndSearch();
+	m_pick = what;
+	m_aimed.reset();
+	m_map.IsFollowing(false);
+	auto const& end = what == Pick::From ? m_from : m_to;
+	auto const old = what != Pick::Via && end && !IsHere(end) ? end : std::optional<Spot>();
+	if (what == Pick::To || (what == Pick::From && !m_to)) m_map.HidePin(); // the fixed one takes its place
+	Find<ContentControl>(L"AimSign").Template(m_root.Resources().Lookup(box_value(what == Pick::From ? L"WayFrom" : what == Pick::To ? L"WayTo" : L"TurnStop")).as<ControlTemplate>());
+	Find<TextBlock>(L"AimAt").Text(L"");
+	Find<TextBlock>(L"AimName").Text(L"");
+	ShowBar(Bar::Aim);
+	auto const v = Now();
+	if (at) Go({ at->Latitude, at->Longitude, v.zoom, v.bearing, v.pitch });
+	else if (old)
+	{
+		if (!old->Name.empty() && !old->Kind.empty()) m_aimed = old;
+		Go({ old->Latitude, old->Longitude, std::max(v.zoom, 16.0), v.bearing, v.pitch });
+	}
+	WriteAim();
+}
+
+void Chrome::WriteAim()
+{
+	auto const text = Coordinates(m_map.Latitude(), m_map.Longitude());
+	if (Find<TextBlock>(L"AimAt").Text() == text) return;
+	Find<TextBlock>(L"AimAt").Text(text);
+	m_typing.Stop();
+	m_typing.Start(); // the address, once the map rests
+}
+
+fire_and_forget Chrome::NameAim()
+{
+	auto const v = Now();
+	auto const name = Find<TextBlock>(L"AimName");
+	if (m_aimed && Meters(m_aimed->Latitude, m_aimed->Longitude, v.latitude, v.longitude) < 2) { SetText(name, NameOf(*m_aimed)); co_return; }
+	Windows::Foundation::IReference<Spot> closest{ nullptr };
+	try { closest = co_await m_map.GetClosestAsync(v.latitude, v.longitude); }
+	catch (hresult_error const&) {} // already in the log
+	if (m_bar != Bar::Aim || m_map.Latitude() != v.latitude || m_map.Longitude() != v.longitude) co_return; // it moved on
+	SetText(name, closest ? NameOf(closest.Value()) : L"No address");
+}
+
+bool Chrome::HasDots(Bar bar) const
+{
+	return bar == Bar::Along || (bar == Bar::Spot && m_below == Bar::Along) || (bar == Bar::Layers && m_before != Bar::Layers && HasDots(m_before));
+}
+
+void Chrome::ShowSpot(Spot const& spot)
+{
+	if (!m_below)
+	{
+		m_below = m_bar;
+		m_under = m_spot;
+	}
+	crashlog::Write(L"app: a place above the route");
+	Select(spot, false);
+}
+
+void Chrome::LeaveSpot()
+{
+	m_spot = m_under;
+	m_details = {};
+	ShowBar(*m_below);
+	m_below.reset();
+	m_under.reset();
+	ShowEnd();
+	if (m_from && m_to && !m_route && (IsHere(m_from) || IsHere(m_to))) FindRoute(m_goLive); // the user's place may be known by now
+}
+
+void Chrome::Take(Pick what)
+{
+	if (!m_spot || !m_below) return;
+	auto const spot = *m_spot;
+	LeaveSpot();
+	if (what == Pick::Via) AddStop(spot);
+	else (what == Pick::From ? m_from : m_to) = spot;
+	++m_alongs;
+	ShowBar(Bar::Route);
+	FindRoute();
+}
+
+void Chrome::AddStop(Spot const& spot)
+{
+	size_t best = m_vias.size();
+	if (m_from && m_to)
+	{
+		std::vector<Spot> way{ Placed(*m_from) };
+		way.insert(way.end(), m_vias.begin(), m_vias.end());
+		way.push_back(Placed(*m_to));
+		auto const apart = [](Spot const& a, Spot const& b) { return Meters(a.Latitude, a.Longitude, b.Latitude, b.Longitude); };
+		double least = 1e18;
+		for (size_t i = 0; i + 1 < way.size(); ++i)
+			if (double const more = apart(way[i], spot) + apart(spot, way[i + 1]) - apart(way[i], way[i + 1]); more < least) { least = more; best = i; }
+	}
+	m_vias.insert(m_vias.begin() + best, spot);
+}
+
+void Chrome::ShowEnd()
+{
+	if (auto const& pin = m_to && !IsHere(m_to) ? m_to : m_from; pin && !IsHere(pin)) m_map.ShowPin(pin->Latitude, pin->Longitude);
+	else m_map.HidePin();
+}
+
+// The likely one comes first, in blue: a stop of a complete route, or else the end that is still open.
+void Chrome::OrderActions()
+{
+	bool const stop = m_below && m_from && m_to, from = m_below && !m_from && m_to;
+	std::vector<wchar_t const*> order;
+	if (stop) order.push_back(L"SpotStop");
+	order.insert(order.end(), { from ? L"SpotFrom" : L"SpotRoute", from ? L"SpotRoute" : L"SpotFrom", L"SpotSave", L"SpotShare" });
+	if (!m_below) order.push_back(L"SpotMeasure"); // its line would lie among the routes
+	order.push_back(L"SpotWhere");
+	Find(L"SpotStop").Visibility(stop ? Visibility::Visible : Visibility::Collapsed);
+	Find(L"SpotMeasure").Visibility(m_below ? Visibility::Collapsed : Visibility::Visible);
+	auto const columns = Find<Grid>(L"SpotActions").ColumnDefinitions();
+	for (uint32_t i = 0; i < columns.Size(); ++i)
+	{
+		if (i < order.size()) Grid::SetColumn(Find(order[i]), i);
+		columns.GetAt(i).Width(GridLengthHelper::FromValueAndType(i >= order.size() ? 0 : i ? 1 : 1.5, GridUnitType::Star));
+	}
+	Brush const way = Find<Button>(L"SpotStop").Background(), none = Find<Button>(L"SpotSave").Background(), white = Find<TextBlock>(L"SpotStopSign").Foreground(), ink = Find<TextBlock>(L"SpotName").Foreground();
+	for (auto const& [button, sign] : { std::pair{ L"SpotRoute", L"SpotRouteSign" }, { L"SpotFrom", L"SpotFromSign" } })
+	{
+		bool const first = std::wstring_view(order.front()) == button;
+		Find<Button>(button).Background(first ? way : none);
+		Find<ContentControl>(sign).Foreground(first ? white : ink);
+	}
 }
 
 void Chrome::Measure(double latitude, double longitude)
@@ -1168,6 +1323,7 @@ void Chrome::OpenGeo(std::wstring const& link)
 
 void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 {
+	m_below.reset();
 	m_from = std::move(from);
 	m_to = std::move(to);
 	m_vias.clear();
@@ -1181,6 +1337,8 @@ void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 void Chrome::EndRoute()
 {
 	++m_routes; // what is still being searched comes too late
+	m_below.reset();
+	m_map.ShowDots({});
 	m_map.CancelRoutes();
 	m_route = nullptr;
 	m_choices.clear();
@@ -1195,8 +1353,8 @@ void Chrome::EndRoute()
 
 void Chrome::FindWhere(Pick what)
 {
-	Search(L"");
 	m_pick = what;
+	Search(L"");
 	Find<TextBox>(L"Query").PlaceholderText(what == Pick::From ? L"From" : what == Pick::To ? L"To" : L"Stop");
 	Find(L"QueryHere").Visibility(what != Pick::Via || m_here ? Visibility::Visible : Visibility::Collapsed);
 }
@@ -1205,7 +1363,7 @@ void Chrome::FindWhere(Pick what)
 void Chrome::UseHere(Pick what)
 {
 	if (what == Pick::Nothing) return;
-	if (what == Pick::Via) { if (m_here) m_vias.push_back({ L"My location", L"", m_here->first, m_here->second }); }
+	if (what == Pick::Via) { if (m_here) AddStop({ L"My location", L"", m_here->first, m_here->second }); }
 	else
 	{
 		auto& end = what == Pick::From ? m_from : m_to;
@@ -1310,8 +1468,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 	m_route = nullptr;
 	m_choices.clear();
 	m_map.ShowRoutes(m_choices, 0);
-	if (auto const& pin = m_to && !IsHere(m_to) ? m_to : m_from; pin && !IsHere(pin)) m_map.ShowPin(pin->Latitude, pin->Longitude);
-	else m_map.HidePin();
+	ShowEnd();
 	m_map.ShowLine({});
 	ListRoutes();
 	ListSteps();
@@ -1358,7 +1515,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 	m_choices = { route };
 	Choose(0);
 	Find<ScrollViewer>(L"RouteScroll").ChangeView(nullptr, 0.0, nullptr);
-	ShowChoices();
+	if (m_bar == Bar::Route) ShowChoices();
 	if (live && m_bar == Bar::Route) { StartDrive(); co_return; }
 	// The others take longer, so they come after the first.
 	try { for (auto const& other : co_await m_map.FindAlternativesAsync(route)) if (mine == m_routes) m_choices.push_back(other); }
@@ -1657,7 +1814,7 @@ fire_and_forget Chrome::FindAlong()
 	Windows::Foundation::Collections::IVectorView<Cartograph::Maps::AlongSpot> found{ nullptr };
 	try { found = co_await m_map.FindAlongAsync(m_route, text, m_along, Detours[step]); }
 	catch (hresult_error const&) {} // already in the log
-	if (mine != m_alongs || !(m_bar == Bar::Along || (m_bar == Bar::Layers && m_before == Bar::Along))) co_return;
+	if (mine != m_alongs || !HasDots(m_bar)) co_return;
 	m_found.clear();
 	if (found) for (auto const& f : found) m_found.push_back(f);
 	// Map and list show the same ones: those with the shortest detours, if there are too many.
@@ -2175,6 +2332,7 @@ void Chrome::ApplyLook()
 	m_map.IsDark(dark);
 	m_root.RequestedTheme(dark ? ElementTheme::Dark : ElementTheme::Light);
 	m_drive.Look(dark);
+	if (m_bar == Bar::Spot) OrderActions(); // in the colors of this look
 	ColorBars();
 }
 

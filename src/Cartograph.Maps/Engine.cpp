@@ -849,7 +849,8 @@ namespace carto
 						if (self->m_presses != press || !self->touched) return;
 						auto spot = self->SpotAt(at);
 						bool const dot = std::any_of(self->m_dots.begin(), self->m_dots.end(), [&](Spot const& d) { return d.at.x == spot.at.x && d.at.y == spot.at.y; });
-						if (auto const other = dot ? std::nullopt : self->m_marks.OtherAt(self->m_camera.ToWorld(at), 14 * self->m_camera.dpi / self->m_camera.Scale()); other && self->routeTouched)
+						bool const place = !spot.kind.empty() && spot.kind != "road"; // one beside a route is what was meant
+						if (auto const other = dot || place ? std::nullopt : self->m_marks.OtherAt(self->m_camera.ToWorld(at), 14 * self->m_camera.dpi / self->m_camera.Scale()); other && self->routeTouched)
 						{
 							Log(L"touch: a tap on another route");
 							self->routeTouched(*other);

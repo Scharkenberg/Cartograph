@@ -240,6 +240,15 @@ struct App : ApplicationT<App>
 				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude }, chrome->Chosen());
 			if (Has(L"tohere")) chrome->StartRoute({}, chrome->Chosen());
 			if (Has(L"turns")) chrome->ShowTurns(true);
+			for (bool const aim : { true, false })
+				if (auto const at = arguments.find(aim ? L"aim=" : L"spot="); at != arguments.npos && swscanf_s(arguments.c_str() + arguments.find(L'=', at), L"=%lf,%lf", &latitude, &longitude) == 2)
+				{
+					co_await resume_after(std::chrono::seconds(3));
+					co_await resume_foreground(dispatcher);
+					Cartograph::Maps::Spot const spot{ L"", L"", latitude, longitude };
+					if (aim) chrome->AimAt(spot);
+					else chrome->ShowSpot(spot);
+				}
 			if (auto const go = arguments.find(L"drive="); go != arguments.npos && swscanf_s(arguments.c_str() + go, L"drive=%lf", &latitude) == 1)
 			{
 				co_await resume_after(std::chrono::milliseconds(1500));

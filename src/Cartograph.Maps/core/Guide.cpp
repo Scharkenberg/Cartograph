@@ -397,7 +397,7 @@ namespace carto
 		std::optional<Close> best;
 		auto const Try = [&](Point p, bool address, auto const& name, Item const& item) {
 			double const meters = Meters(p, at);
-			if (meters > 80 || (best && (best->address != address ? best->address : best->meters <= meters))) return;
+			if (meters > 40 || (best && (best->address != address ? best->address : best->meters <= meters))) return;
 			best = { name(), item.town ? m_towns[item.town - 1].name : std::string(), meters, address };
 		};
 		for (size_t i = 0; i < m_items.size(); ++i)

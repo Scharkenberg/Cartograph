@@ -169,6 +169,11 @@ constexpr wchar_t ChromeXaml[] = LR"(
 
   <Canvas x:Name="Shadows" IsHitTestVisible="False"/>
 
+  <Canvas x:Name="Aim" Visibility="Collapsed" IsHitTestVisible="False" Width="0" Height="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Ellipse Canvas.Left="-4" Canvas.Top="-2" Width="8" Height="4" Fill="#60000000"/>
+    <Path Data="M0,0 C0,0 -13,-15 -13,-27 A13,13 0 1 1 13,-27 C13,-15 0,0 0,0 Z M0,-32 A5,5 0 1 0 0.01,-32 Z" Fill="{ThemeResource Accent}" Stroke="White" StrokeThickness="1.5"/>
+  </Canvas>
+
   <Border x:Name="Frame" Visibility="Collapsed" IsHitTestVisible="False" BorderBrush="{ThemeResource Ink}" BorderThickness="2"/>
 
   <StackPanel x:Name="Scale" IsHitTestVisible="False" Background="{ThemeResource Surface}" Opacity="0.85" Padding="4,1,4,4" HorizontalAlignment="Left" VerticalAlignment="Bottom">
@@ -284,10 +289,11 @@ LR"(
           <TextBlock x:Name="SpotAt" FontSize="14" Margin="48,0,0,0" VerticalAlignment="Center"/></Grid></Button>
         <Border Height="8"/>
         </StackPanel></ScrollViewer>
-        <Grid Grid.Row="2" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
+        <Grid x:Name="SpotActions" Grid.Row="2" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
           <Grid.ColumnDefinitions><ColumnDefinition Width="1.5*"/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-          <Button x:Name="SpotRoute" Grid.Column="0" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Route to here" ToolTipService.ToolTip="Route to here"><ContentControl Template="{StaticResource WayTo}" Foreground="White" IsTabStop="False"/></Button>
-          <Button x:Name="SpotFrom" Grid.Column="1" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Route from here" ToolTipService.ToolTip="Route from here"><ContentControl Template="{StaticResource WayFrom}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
+          <Button x:Name="SpotStop" Grid.Column="0" Visibility="Collapsed" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Add stop" ToolTipService.ToolTip="Add stop"><TextBlock x:Name="SpotStopSign" Style="{StaticResource Glyph}" FontSize="20" Foreground="White" Text="&#xE710;"/></Button>
+          <Button x:Name="SpotRoute" Grid.Column="0" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Route to here" ToolTipService.ToolTip="Route to here"><ContentControl x:Name="SpotRouteSign" Template="{StaticResource WayTo}" Foreground="White" IsTabStop="False"/></Button>
+          <Button x:Name="SpotFrom" Grid.Column="1" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Route from here" ToolTipService.ToolTip="Route from here"><ContentControl x:Name="SpotFromSign" Template="{StaticResource WayFrom}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
           <Button x:Name="SpotSave" Grid.Column="2" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Save" ToolTipService.ToolTip="Save"><TextBlock x:Name="SpotSaveSign" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE734;"/></Button>
           <Button x:Name="SpotShare" Grid.Column="3" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Share" ToolTipService.ToolTip="Share"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE72D;"/></Button>
           <Button x:Name="SpotMeasure" Grid.Column="4" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Measure" ToolTipService.ToolTip="Measure"><ContentControl Template="{StaticResource Ruler}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
@@ -401,6 +407,17 @@ LR"(
         <ToggleButton x:Name="LayerBuildings" Grid.Row="1" Grid.Column="2" Style="{StaticResource Layer}" Tag="{StaticResource KindTown}" Content="Buildings" AutomationProperties.Name="Buildings"/>
         <ToggleButton x:Name="LayerPaths" Grid.Row="1" Grid.Column="3" Style="{StaticResource Layer}" Tag="{StaticResource KindPath}" Content="Paths" AutomationProperties.Name="Paths"/>
         <Button x:Name="LayersClose" Grid.Column="4" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+      </Grid>
+
+      <Grid x:Name="AimBar" Visibility="Collapsed" MinHeight="64">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <ContentControl x:Name="AimSign" Margin="12,0,0,0" Foreground="{ThemeResource Ink}" IsTabStop="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" Margin="12,8,0,8" VerticalAlignment="Center">
+          <TextBlock x:Name="AimName" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="AimAt" FontSize="12" Foreground="{ThemeResource Soft}" TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Button x:Name="AimCancel" Grid.Column="2" Style="{StaticResource Tool}" Height="64" AutomationProperties.Name="Cancel" ToolTipService.ToolTip="Cancel"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE711;"/></Button>
+        <Button x:Name="AimDone" Grid.Column="3" Style="{StaticResource Tool}" Width="64" Height="64" Background="{ThemeResource Way}" AutomationProperties.Name="Done" ToolTipService.ToolTip="Done"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="White" Text="&#xE73E;"/></Button>
       </Grid>
 
       <Grid x:Name="AreaBar" Visibility="Collapsed" MinHeight="64">
