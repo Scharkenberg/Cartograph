@@ -20,7 +20,7 @@ The app keeps the logs of its last 8 runs. After a crash it opens with the log i
 
 One finger moves the map, two zoom and turn it, two fingers side by side that slide up or down tilt it, and a double tap zooms in.
 
-A tap on a place raises `SpotTapped`, a finger that stays or the right button `SpotHeld`. `Highlighted` brings out food, fuel, stops or toilets; `ShowPin`, `ShowLine` and `ShowLocation` mark places. `SearchAsync` looks through the names of all tiles of the last 30 days, without the network; they are kept in `LocalCache\names.bin`, on the device only.
+A tap on a place raises `SpotTapped`, a finger that stays or the right button `SpotHeld`. `Highlighted` brings out one category of places. `CarRunsOn` leaves only the stations that fit to the user's car, and `ShowPrices` writes above them what the app found out. `GetDetailsAsync` and `GetMoreAsync` tell what a region knows about a place; `ShowPin`, `ShowLine` and `ShowLocation` mark places. `SearchAsync` looks through the names of all tiles of the last 30 days, without the network; they are kept in `LocalCache\names.bin`, on the device only.
 
 Regions for use without the network: `DownloadRegionAsync(name, south, west, north, east)` loads every tile of an area into one file in `LocalState\regions`; `Regions` and `RegionsChanged` tell how far it is. The map draws from these files first. OpenFreeMap allows 3,000 tiles in one download. Set `KeyAllowsOffline` only for a CARTO key whose terms permit offline use; the public ones do not.
 
