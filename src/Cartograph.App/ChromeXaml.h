@@ -79,6 +79,26 @@ constexpr wchar_t ChromeXaml[] = LR"(
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <Style x:Key="Filter" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
+    <Setter Property="Height" Value="44"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Grid Background="Transparent">
+        <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal"/><VisualState x:Name="Disabled"/><VisualState x:Name="Indeterminate"/>
+          <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.07"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.16"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.08"/><Setter Target="Bar.Opacity" Value="1"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.12"/><Setter Target="Bar.Opacity" Value="1"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.2"/><Setter Target="Bar.Opacity" Value="1"/></VisualState.Setters></VisualState>
+        </VisualStateGroup></VisualStateManager.VisualStateGroups>
+        <Border x:Name="Back" Background="{ThemeResource Ink}" Opacity="0"/>
+        <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Border x:Name="Bar" Height="3" Margin="8,0" Background="{ThemeResource Way}" VerticalAlignment="Bottom" Opacity="0"/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
   <ControlTemplate x:Key="TurnStraight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M12,21 L12,4 M6,10 L12,4 L18,10" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnSlight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M8,21 L8,14 L17,5 M10,5 L17,5 L17,12" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnRight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M6,21 L6,12 Q6,9 9,9 L20,9 M15,4 L20,9 L15,14" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
