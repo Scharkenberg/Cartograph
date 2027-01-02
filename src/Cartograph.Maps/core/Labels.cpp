@@ -71,6 +71,8 @@ namespace carto
 		double ToRow(double y) { return std::round(y) - y; }
 
 		struct Candidate { Name const* name; TileId tile; double importance; };
+
+		constexpr double LinesZoom = 17.25, FewGoalsZoom = 18, GoalsZoom = 19; // from there on a platform tells its lines, where they go if it has few, and where many go
 	}
 
 	std::string InLines(std::string const& name)
@@ -260,6 +262,99 @@ namespace carto
 		};
 		// Those that people find their way by have their names before the roads do, and all other places after them.
 		auto const isMain = [](Dot const& d) { return !d.grade; };
+		// Which lines leave from a platform, as small signs in the color of their vehicle. Very close up each one has a row that
+		// tells where it goes. They stand below the platform or else above it, and where neither has room its card tells them.
+		auto const nameLines = [&](Dot const& d, double& half, double& above, double& below) {
+			if (camera.zoom < LinesZoom) return;
+			struct Sign { uint8_t by; std::string name; std::vector<std::string> goals; };
+			std::vector<Sign> signs;
+			std::string_view rest = d.mesh->poiText.c_str() + d.poi->text + d.poi->nameSize + d.poi->kindSize;
+			for (size_t end; (end = rest.find('\n')) != rest.npos; rest.remove_prefix(end + 1))
+			{
+				auto line = rest.substr(0, end);
+				Sign sign{ uint8_t(line[0] - '0'), {}, {} };
+				line.remove_prefix(1);
+				size_t tab = line.find('\t');
+				sign.name = line.substr(0, tab);
+				while (tab != line.npos)
+				{
+					line.remove_prefix(tab + 1);
+					tab = line.find('\t');
+					std::string const goal(line.substr(0, tab));
+					if (!sign.goals.empty() && sign.goals.back().size() + goal.size() < 26) sign.goals.back() += ", " + goal;
+					else { if (!sign.goals.empty()) sign.goals.back() += ","; sign.goals.push_back(goal); }
+				}
+				signs.push_back(std::move(sign));
+			}
+			if (signs.empty()) return;
+			double const size = PixelSize({ .size = 9 }, dpi), gap = std::round(2 * dpi), high = std::round(size * 1.3), row = high + gap;
+			struct Piece { Shape const* shape; double left, top, width; uint8_t color; }; // in pixels from the corner of them all; a color: that of its plate
+			auto const wide = [&](Shape const& shape) { return std::max(high, std::round(shape.width * size + 6 * dpi)); };
+			for (bool const goals : { true, false })
+			{
+				if (goals && (camera.zoom < (signs.size() > 3 ? GoalsZoom : FewGoalsZoom) || signs.size() > 8)) continue;
+				std::vector<Piece> pieces;
+				double width = 0, height = 0;
+				if (goals)
+				{
+					double column = 0;
+					for (auto const& s : signs) column = std::max(column, wide(shaper.Get(s.name, true, false)));
+					for (auto const& s : signs)
+					{
+						Shape const& shape = shaper.Get(s.name, true, false);
+						pieces.push_back({ &shape, 0, height, column, uint8_t(int(MarkColor::Rides) + s.by) });
+						for (size_t g = 0; g < s.goals.size(); ++g)
+						{
+							Shape const& words = shaper.Get(s.goals[g], false, false);
+							pieces.push_back({ &words, column + 2 * gap, height + double(g) * row, words.width * size, 0 });
+							width = std::max(width, column + 2 * gap + words.width * size);
+						}
+						width = std::max(width, column);
+						height += double(std::max<size_t>(s.goals.size(), 1)) * row;
+					}
+				}
+				else
+				{
+					constexpr size_t Most = 12;
+					double left = 0;
+					size_t begin = 0; // of the row
+					std::vector<double> widths;
+					auto const close = [&] { for (; begin < pieces.size(); ++begin) widths.push_back(left - gap); width = std::max(width, left - gap); height += row; left = 0; };
+					for (size_t i = 0; i < signs.size(); ++i)
+					{
+						bool const last = i == Most - 1 && signs.size() > Most; // how many more there are
+						Shape const& shape = shaper.Get(last ? "+" + std::to_string(signs.size() - i) : signs[i].name, true, false);
+						double const own = wide(shape);
+						if (left && left + own > 92 * dpi) close();
+						pieces.push_back({ &shape, left, height, own, uint8_t(last ? 0 : int(MarkColor::Rides) + signs[i].by) });
+						left += own + gap;
+						if (last) break;
+					}
+					close();
+					for (size_t i = 0; i < pieces.size(); ++i) pieces[i].left += std::round((width - widths[i]) / 2);
+				}
+				height -= gap;
+				for (double const top : { below + gap, -above - gap - height })
+				{
+					Box const box{ d.at.x - width / 2 - gap, d.at.y + top, d.at.x + width / 2 + gap, d.at.y + top + height };
+					if (!taken.Free(box)) continue;
+					taken.Take(box);
+					double const x = std::round(d.at.x - width / 2) - d.at.x, y = std::round(d.at.y + top) - d.at.y;
+					for (auto const& p : pieces)
+					{
+						double const left = x + p.left, line = y + p.top;
+						if (p.color) AddPlate(out.vertices, d.anchor, left, line, left + p.width, line + high, MarkColor(p.color));
+						double const middle = left + p.width / 2, foot = line + std::round(high / 2 + size * 0.35);
+						for (auto const& g : p.shape->glyphs) for (int i = 0; i < 4; ++i)
+							out.vertices.push_back({ float(d.anchor.x), float(d.anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size + middle), float((g.y - g.base + (i & 2 ? g.height : 0)) * size + foot),
+								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(p.color ? MarkColor::White : MarkColor::Muted), uint8_t(p.color ? 1 : 0) });
+					}
+					half = std::max(half, width / 2);
+					(top < 0 ? above : below) = top < 0 ? -top : top + height;
+					return;
+				}
+			}
+		};
 		auto const nameDots = [&](bool main) {
 			double const size = PixelSize(placeStyle, dpi);
 			std::unordered_map<std::string, std::vector<Point>> stops; // where their names are
@@ -268,15 +363,14 @@ namespace carto
 				auto const& [mesh, poi, anchor, at, grade, mix] = d;
 				if (!some && isMain(d) != main) continue;
 				double const dot = sizeOf(d);
-				std::string name(mesh->NameOf(*poi)), text = name, less;
+				std::string name(mesh->NameOf(*poi)), text = name;
 				if (isPlatform(*poi))
 				{
-					// Each one tells where it goes, and one of those that are close tells the name of the stop.
-					std::string const stop = StopOf(name), toward = mesh->poiText.c_str() + poi->text + poi->nameSize + poi->kindSize;
+					// One of those that are close tells the name of the stop.
+					std::string const stop = StopOf(name);
 					auto& there = stops[stop];
 					bool const first = std::none_of(there.begin(), there.end(), [&](Point o) { return std::hypot(o.x - at.x, o.y - at.y) < 150 * dpi; });
 					text = first ? stop : std::string();
-					if (!toward.empty() && (camera.zoom >= 17 || numberOf(name).empty())) { less = text; text += (first ? "\nto " : "to ") + toward; }
 					if (first) there.push_back(at);
 				}
 				if (poi->category == Category::Fuel)
@@ -288,10 +382,10 @@ namespace carto
 					for (auto const& n : notes) if (double const away = std::hypot(n.at.x - p.x, n.at.y - p.y); away < nearest) { nearest = away; note = &n; }
 					if (note) text = text.empty() ? note->text : note->text + "\n" + text;
 				}
-				double half = dot / 2, below = dot / 2;
-				for (auto const& words : { text, less }) if (!words.empty() && half == dot / 2 && out.names < 160 && camera.zoom >= 13) // further out the towns keep their names
+				double half = dot / 2, above = dot / 2, below = dot / 2;
+				if (!text.empty() && out.names < 160 && camera.zoom >= 13) // further out the towns keep their names
 				{
-					Shape const& shape = shaper.Get(words, placeStyle.strong, true);
+					Shape const& shape = shaper.Get(text, placeStyle.strong, true);
 					double const hw = shape.width * size / 2 + 3 * dpi, top = at.y + dot / 2 + dpi, height = shape.height * size;
 					Box const box{ at.x - hw, top, at.x + hw, top + height };
 					if (!shape.glyphs.empty() && taken.Free(box))
@@ -305,7 +399,8 @@ namespace carto
 						++out.names;
 					}
 				}
-				if (onScreen(at)) out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
+				if (isPlatform(*poi)) nameLines(d, half, above, below);
+				if (onScreen(at)) out.spots.push_back({ world(anchor), float(-half), float(-above), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 			}
 		};
 		// After the names of towns and before those of roads. Close up, the chosen places come before the towns, too.

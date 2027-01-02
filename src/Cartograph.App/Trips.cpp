@@ -311,6 +311,7 @@ void Chrome::BeginDepartures()
 	++m_departs;
 	m_departing.Stop();
 	m_departures.clear();
+	m_lines.clear();
 	m_ride = nullptr;
 	m_rideOf.clear();
 	m_allDepartures = m_departuresKnown = false;
@@ -320,6 +321,7 @@ void Chrome::BeginDepartures()
 	DrawTrip();
 	if (!m_spot || MapView::CategoryOf(m_spot->Kind) != Cartograph::Maps::Highlight::Stops) return;
 	FindPlatforms();
+	FindLines();
 	FindDepartures();
 	m_departTicks = 0;
 	m_departing.Start();
@@ -362,6 +364,42 @@ fire_and_forget Chrome::FindPlatforms()
 		ListDepartures();
 	}
 	ShowPlatforms();
+}
+
+fire_and_forget Chrome::FindLines()
+{
+	auto const spot = *m_spot;
+	std::vector<StopLine> found;
+	try { for (auto const& l : co_await m_map.GetLinesAsync(spot)) found.push_back(l); }
+	catch (hresult_error const&) {} // already in the log
+	if (found.empty() || !m_spot || *m_spot != spot) co_return;
+	m_lines = std::move(found);
+	ListDepartures();
+}
+
+// All that leaves there and everywhere it goes, below what leaves next.
+void Chrome::ListLines(StackPanel const& list)
+{
+	if (m_lines.empty()) return;
+	auto const caption = Words(L"Lines", 13, false, 0.7);
+	caption.Margin({ 16, 12, 16, 4 });
+	list.Children().Append(caption);
+	for (auto const& l : m_lines)
+	{
+		Grid row;
+		AddColumns(row, { 64, 0 });
+		row.Padding({ 0, 4, 16, 4 });
+		auto const badge = Badge(l.By, l.Name);
+		badge.Margin({ 16, 0, 0, 0 });
+		badge.VerticalAlignment(VerticalAlignment::Top);
+		auto const goals = Words(std::wstring(l.Goals), 13);
+		goals.TextWrapping(TextWrapping::WrapWholeWords);
+		goals.TextTrimming(TextTrimming::None);
+		Put(row, badge, 0);
+		Put(row, goals, 1);
+		list.Children().Append(row);
+	}
+	list.Children().Append(Words(L"", 6));
 }
 
 void Chrome::ShowPlatforms()
@@ -481,6 +519,7 @@ void Chrome::ListDepartures()
 		auto const none = Words(L"No departures", 14, false, 0.7);
 		none.Margin({ 16, 8, 16, 12 });
 		list.Children().Append(none);
+		ListLines(list);
 		return;
 	}
 	// "Dresden Prohlis" is just "Prohlis" in Dresden.
@@ -564,7 +603,11 @@ void Chrome::ListDepartures()
 		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(style, show, stop, city, true, leg.IsLive, leg.By, true, true));
 		list.Children().Append(StopRow(style, show, leg.To, city, false, leg.IsLive, leg.By, true, false));
 	}
-	if (m_allDepartures || m_departures.size() <= most) return;
+	if (m_allDepartures || m_departures.size() <= most)
+	{
+		ListLines(list);
+		return;
+	}
 	Button more;
 	more.Style(StyleOf(m_root, L"Row"));
 	more.Height(36);
@@ -574,6 +617,7 @@ void Chrome::ListDepartures()
 	Automation::AutomationProperties::SetName(more, L"More departures");
 	more.Click([this](auto&&, auto&&) { m_allDepartures = true; ListDepartures(); FindDepartures(); });
 	list.Children().Append(more);
+	ListLines(list);
 }
 
 fire_and_forget Chrome::ShowRide(Departure departure)

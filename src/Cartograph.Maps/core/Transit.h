@@ -63,7 +63,8 @@ namespace carto
 	};
 
 	// Where people wait, as the map and the cards have it. Its place is never that of another one.
-	struct Platform { Point at; std::string code, toward; Vehicle by; std::vector<uint32_t> stops; }; // stops: of the timetable
+	struct StopLine { Vehicle by; std::string name; std::vector<std::string> goals; size_t usual{}; }; // where it goes from there, what is most frequent first; the usual ones are more than a few runs to a depot
+	struct Platform { Point at; std::string code, toward; Vehicle by; std::vector<uint32_t> stops; std::vector<StopLine> lines; }; // stops: of the timetable
 	// "Hennersdorf Erbgericht, Platform 1", or ", to Freiberg" where the source knows no number. Just the stop for its only one.
 	std::string NameOf(std::string const& stop, Platform const& platform);
 	std::string StopOf(std::string_view name); // the stop in such a name, or all of it

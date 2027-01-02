@@ -112,6 +112,8 @@ private:
 	winrt::fire_and_forget FindDepartures();
 	void ListDepartures();
 	winrt::fire_and_forget FindPlatforms();
+	winrt::fire_and_forget FindLines();
+	void ListLines(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
 	void ShowPlatforms(); // brings them into sight when the whole stop is chosen
 	void ShowHalt(winrt::Cartograph::Maps::ConnectionStop const& stop);
 	void ListPlatforms(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
@@ -247,6 +249,7 @@ private:
 	winrt::hstring m_rideOf;
 	std::vector<winrt::Cartograph::Maps::StopPlatform> m_platforms; // the stop itself, then each of its platforms
 	bool m_platformsOpen{};
+	std::vector<winrt::Cartograph::Maps::StopLine> m_lines; // of the chosen platform
 	int m_departs{}, m_departTicks{};
 	winrt::Windows::UI::Xaml::DispatcherTimer m_departing;
 	std::array<winrt::Cartograph::Maps::RouteOptions, 4> m_options{}; // of this route, for each way of travel, and one to spare

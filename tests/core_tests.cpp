@@ -550,7 +550,7 @@ int main(int argc, char** argv)
 			stop->fromRegion = true;
 			auto const add = [&](int x, std::string const& name, uint8_t rank) {
 				stop->pois.push_back({ int16_t(x), 2048, uint32_t(stop->poiText.size()), Category::Stops, rank, uint8_t(name.size()), 8, 64 });
-				stop->poiText += name + "bus_stop" + "Freiberg" + '\0';
+				stop->poiText += name + "bus_stop" + "2" + "360\tFreiberg\tAltenberg\n" + '\0';
 			};
 			add(2048, "Markt", 20);
 			add(2038, "Markt, Platform 1", Transit::PlatformRank);
@@ -565,6 +565,10 @@ int main(int argc, char** argv)
 			CHECK(PlaceLabels(near, one, blank, {}, Layers::All, {}, {}, {}, near.center).spots.size() == 2);
 			near.zoom = 16;
 			CHECK(PlaceLabels(near, one, blank).spots.size() == 2);
+			// Its lines come closer up, and where they go at last.
+			auto const signs = [&](double zoom) { near.zoom = zoom; return PlaceLabels(near, one, blank).vertices.size(); };
+			size_t const numbers = signs(17), lines = signs(17.5), goals = signs(18);
+			CHECK(numbers == signs(16) && lines == numbers + 2 * 2 * 4 && goals == lines + 2 * 4);
 		}
 		CHECK(StationKind("fuel", "H2 Tankstelle") == "hydrogen_station" && StationKind("fuel", "Total") == "fuel");
 		CHECK(CategoryOf("charging_station") == Category::Charging && CategoryOf("village") == Category::Other && CategoryOf("locksmith") == Category::Shops && CategoryOf("something") == Category::Services);
