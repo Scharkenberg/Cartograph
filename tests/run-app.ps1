@@ -1,5 +1,5 @@
 # A short check on the build machine: installs the bundle, opens the map twice, and prints the log and a picture of each.
-# The workflow "Pictures" gives other cases.
+# The workflow "Pictures" gives other cases; there "cut=5" takes the network from the app after five seconds, and "cut=0" before it starts.
 param([string] $Folder, [int] $Seconds = 8, [string[]] $Cases = (
 	'map log dark offline=51.03,13.70,51.07,13.78 size=360,640 layers view=51.0504,13.7373,17,0,0',
 	'map log light basic size=1000,600 view=51.0504,13.7373,17.5,0,0 find=frauenkirche pick'))
@@ -20,10 +20,18 @@ public static class Launcher {
 }
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+function Cut-Network {
+	$sid = Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings' | Where-Object { $_.GetValue('Moniker') -eq $app.PackageFamilyName } | Select-Object -First 1 -ExpandProperty PSChildName
+	Set-NetFirewallProfile -All -Enabled True
+	New-NetFirewallRule -DisplayName CartographCut -Direction Outbound -Action Block -Package $sid | Out-Null
+	"cut: $sid"
+}
 $failed = $false
 foreach ($arguments in $Cases) {
+	$wait = if ($arguments -match 'cut=(\d+)') { [int]$Matches[1] } else { -1 }
+	if ($wait -eq 0) { Cut-Network }
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
-	Start-Sleep ($Seconds - 3)
+	if ($wait -gt 0) { Start-Sleep $wait; Cut-Network; Start-Sleep ($Seconds - 3 - $wait) } else { Start-Sleep ($Seconds - 3) }
 	$before = (Get-Process -Id $id -ErrorAction SilentlyContinue).TotalProcessorTime.TotalMilliseconds
 	Start-Sleep 3
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
@@ -40,6 +48,7 @@ foreach ($arguments in $Cases) {
 	$shot.Save($stream, [Drawing.Imaging.ImageFormat]::Jpeg)
 	"PICTURE $([Convert]::ToBase64String($stream.ToArray()))"
 	if ($alive) { Stop-Process -Id $id -Force }
+	if ($wait -ge 0) { Remove-NetFirewallRule -DisplayName CartographCut }
 	Start-Sleep 1
 }
 if ($failed) { throw 'The map did not run as it should.' }

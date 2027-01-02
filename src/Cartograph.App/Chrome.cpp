@@ -488,7 +488,9 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		m_location.SetVisible(e.Visible());
 		m_drive.SetVisible(e.Visible());
 		m_tracks.SetVisible(e.Visible());
-		if (e.Visible() && m_departing.IsEnabled()) FindDepartures(); // what it shows is from before
+		if (!e.Visible()) return;
+		if (m_departing.IsEnabled()) FindDepartures(); // what it shows is from before
+		RenewTrips();
 	});
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<Primitives::ToggleButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });

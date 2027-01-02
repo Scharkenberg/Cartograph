@@ -209,8 +209,13 @@ namespace
 
 	bool IsSame(Connection const& a, Connection const& b)
 	{
-		if (a.Leaves() != b.Leaves() || a.Arrives() != b.Arrives() || a.Legs().Size() != b.Legs().Size()) return false;
-		for (uint32_t i = 0; i < a.Legs().Size(); ++i) if (a.Legs().GetAt(i).Line != b.Legs().GetAt(i).Line) return false;
+		auto const one = a.Legs(), other = b.Legs();
+		if (one.Size() != other.Size()) return false;
+		for (uint32_t i = 0; i < one.Size(); ++i)
+		{
+			auto const x = one.GetAt(i), y = other.GetAt(i);
+			if (x.By != y.By || x.Line != y.Line || (x.By != Vehicle::Walk && x.From.PlannedDeparture != y.From.PlannedDeparture)) return false; // the delay changes
+		}
 		return true;
 	}
 
@@ -634,6 +639,7 @@ fire_and_forget Chrome::FindTrips(int more)
 	try { for (auto const& c : co_await m_map.FindConnectionsAsync(from.Latitude, from.Longitude, to.Latitude, to.Longitude, time, arrive)) found.push_back(c); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_routes || !m_transit) co_return;
+	if (!more) m_tripsAt = GetTickCount64();
 	Connection const chosen = more && m_trip < m_trips.size() ? m_trips[m_trip] : nullptr;
 	if (!more) m_trips.clear();
 	for (auto const& c : found) if (std::none_of(m_trips.begin(), m_trips.end(), [&](auto const& t) { return IsSame(t, c); })) m_trips.push_back(c);
@@ -649,6 +655,34 @@ fire_and_forget Chrome::FindTrips(int more)
 	ListTrips();
 	DrawTrip();
 	if (!more && m_bar == Bar::Route) ShowTrip();
+}
+
+// The chosen one stays, also when it has left: the user may sit in it.
+fire_and_forget Chrome::RenewTrips()
+{
+	if (!m_transit || m_bar != Bar::Route || m_trip >= m_trips.size() || GetTickCount64() - m_tripsAt < 60'000) co_return;
+	m_tripsAt = GetTickCount64();
+	int const mine = m_routes;
+	auto const legs = m_trips[m_trip].Legs();
+	auto const from = legs.GetAt(0).From, to = legs.GetAt(legs.Size() - 1).To; // the user may be on the way by now
+	std::vector<Connection> found;
+	try { for (auto const& c : co_await m_map.FindConnectionsAsync(from.Latitude, from.Longitude, to.Latitude, to.Longitude, m_trips[m_trip].Leaves() - std::chrono::minutes(5), false)) found.push_back(c); }
+	catch (hresult_error const&) {} // already in the log
+	if (mine != m_routes || !m_transit || m_bar != Bar::Route || m_trip >= m_trips.size()) co_return;
+	auto chosen = m_trips[m_trip];
+	for (auto const& c : found)
+	{
+		auto const old = std::find_if(m_trips.begin(), m_trips.end(), [&](auto const& t) { return IsSame(t, c); });
+		if (IsSame(c, chosen)) chosen = c;
+		if (old == m_trips.end()) m_trips.push_back(c);
+		else *old = c;
+	}
+	auto const now = winrt::clock::now();
+	std::erase_if(m_trips, [&](auto const& t) { return t != chosen && t.Leaves() < now; });
+	std::stable_sort(m_trips.begin(), m_trips.end(), [](auto const& a, auto const& b) { return a.Leaves() < b.Leaves(); });
+	m_trip = size_t(std::find(m_trips.begin(), m_trips.end(), chosen) - m_trips.begin());
+	ListTrips();
+	DrawTrip();
 }
 
 void Chrome::ShowTrip()
