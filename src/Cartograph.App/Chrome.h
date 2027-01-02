@@ -8,6 +8,7 @@
 #include "Drive.h"
 #include "Location.h"
 #include "PlaceCard.h"
+#include "Recent.h"
 #include "RouteOptions.h"
 #include <array>
 #include <functional>
@@ -50,6 +51,7 @@ struct Chrome
 
 	void Search(std::wstring const& text, bool keyboard = true); // opens the search
 	bool PickFirst(); // of what was found
+	winrt::fire_and_forget FindOnline(); // the words of the search, in the whole world
 	winrt::fire_and_forget PickNumber(std::wstring number); // of the first street that was found
 	void ChooseArea(); // to download
 	void SearchAlong(winrt::Cartograph::Maps::Highlight kind); // along the route
@@ -84,6 +86,7 @@ private:
 	void EndSearch();
 	winrt::fire_and_forget AddNumber(winrt::Cartograph::Maps::Spot street); // goes on with its house numbers
 	winrt::fire_and_forget FindNames(std::wstring text);
+	void ListNames(bool online); // what was found for them
 	void Select(winrt::Cartograph::Maps::Spot const& spot, bool go);
 	void Deselect();
 	winrt::fire_and_forget FindDetails(winrt::Cartograph::Maps::Spot spot);
@@ -189,6 +192,7 @@ private:
 	winrt::Windows::UI::Xaml::DispatcherTimer m_writing, m_ticking, m_crediting;
 	winrt::Windows::UI::ViewManagement::UISettings m_system;
 	std::vector<Place> m_places;
+	Recent m_recent;
 	Location m_location;
 	::Drive m_drive;
 	bool m_goLive{}; // once the route is found
