@@ -1072,7 +1072,7 @@ fire_and_forget Chrome::FindHours(std::vector<Spot> places)
 
 static std::wstring HoursKey(Spot const& s) { return Coordinates(s.Latitude, s.Longitude) + std::wstring(s.Name); }
 
-IAsyncAction Chrome::ReadHours(Spot spot)
+Windows::Foundation::IAsyncAction Chrome::ReadHours(Spot spot)
 {
 	auto const key = HoursKey(spot);
 	if (m_hours.contains(key)) co_return;
