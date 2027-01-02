@@ -67,7 +67,7 @@ CompositionBrush BlurBrush(Compositor const& compositor, bool dark)
 	auto const blur = make<Effect>(GUID{ 0x1feb6d69, 0x2fe6, 0x4ac9, { 0x8c, 0x58, 0x1d, 0x7f, 0x93, 0xe7, 0xa6, 0xa5 } }, // CLSID_D2D1GaussianBlur
 		std::vector{ Value(PropertyValue::CreateSingle(20)), Value(PropertyValue::CreateUInt32(0)), Value(PropertyValue::CreateUInt32(1)) }, CompositionEffectSourceParameter(L"below"));
 	// The map is pale, or nearly black, so below a tint only stronger colors are seen: how much stronger, and how much brighter.
-	float const strong = dark ? 1.8f : 2.2f, bright = dark ? 1.8f : 1;
+	float const strong = dark ? 1.8f : 2.2f, bright = dark ? 1.5f : 1;
 	float const red = 0.213f * (1 - strong), green = 0.715f * (1 - strong), blue = 0.072f * (1 - strong);
 	float const matrix[20]{
 		(red + strong) * bright, red * bright, red * bright, 0,

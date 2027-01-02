@@ -12,7 +12,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
       <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#F00B0D10"/><GradientStop Offset="0.6" Color="#E00B0D10"/><GradientStop Offset="1" Color="#000B0D10"/></LinearGradientBrush>
       <SolidColorBrush x:Key="Ground" Color="#0B0D10"/><SolidColorBrush x:Key="Surface" Color="#20262D"/><SolidColorBrush x:Key="Glass" Color="#20262D"/><SolidColorBrush x:Key="Float" Color="#20262D"/>
       <SolidColorBrush x:Key="Line" Color="#3B444F"/><SolidColorBrush x:Key="Edge" Color="#4A5562"/><SolidColorBrush x:Key="Raised" Color="#0EC0D8F0"/>
-      <SolidColorBrush x:Key="Ink" Color="#E8EAED"/><SolidColorBrush x:Key="Soft" Color="#A3A9B1"/>
+      <SolidColorBrush x:Key="Ink" Color="#E8EAED"/><SolidColorBrush x:Key="Soft" Color="#B3B9C1"/>
       <SolidColorBrush x:Key="Accent" Color="#FF5C9E"/><SolidColorBrush x:Key="Way" Color="#1F6FE0"/>
       <SolidColorBrush x:Key="Food" Color="#F29B4B"/><SolidColorBrush x:Key="Fuel" Color="#E0C04A"/><SolidColorBrush x:Key="Stops" Color="#4FBF95"/><SolidColorBrush x:Key="Toilets" Color="#B79AE8"/>
     </ResourceDictionary>

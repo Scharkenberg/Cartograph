@@ -3330,7 +3330,7 @@ void Chrome::SetBlack(bool black)
 	Color const none{ 255, 0, 0, 0 };
 	paint(L"Ground", black ? none : Color{ 255, 11, 13, 16 });
 	paint(L"Surface", black ? none : Color{ 255, 32, 38, 45 });
-	paint(L"Raised", black ? none : Color{ 14, 192, 216, 240 });
+	paint(L"Raised", black ? Color{ 70, 0, 0, 0 } : Color{ 14, 192, 216, 240 });
 	paint(L"Edge", black ? Color{ 255, 92, 103, 115 } : Color{ 255, 74, 85, 98 });
 	m_drive.Black(black);
 	m_black = black;
