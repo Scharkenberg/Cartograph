@@ -3119,7 +3119,7 @@ void Chrome::CastShadows()
 	using Windows::UI::Xaml::Hosting::ElementCompositionPreview;
 	static bool const can = Windows::Foundation::Metadata::ApiInformation::IsTypePresent(L"Windows.UI.Composition.DropShadow");
 	if (!can) return;
-	static constexpr wchar_t const* names[]{ L"Sheet", L"Compass", L"LocateBox", L"ToolBox", L"Zoom", L"DriveGround", L"CreditAll" };
+	static constexpr wchar_t const* names[]{ L"Sheet", L"Compass", L"LocateBox", L"ToolBox", L"Zoom", L"DriveGround", L"CreditAll", L"Scale", L"CreditPlate" }; // the last two are labels and cast none
 	if (m_shadows.empty())
 	{
 		auto const host = Find(L"Shadows");
@@ -3141,7 +3141,7 @@ void Chrome::CastShadows()
 			shadow.Offset({ 0, 2, 0 });
 			shadow.Color(Windows::UI::Colors::Black());
 			shadow.Mask(ring);
-			sprite.Shadow(shadow);
+			if (m_shadows.size() < std::size(names) - 2) sprite.Shadow(shadow);
 			all.Children().InsertAtTop(sprite);
 			m_shadows.push_back({ Find(name), sprite, blur, {}, -1 });
 		}
@@ -3170,16 +3170,18 @@ void Chrome::CastShadows()
 				v.Size({ box.Width, box.Height });
 			}
 		}
-		if (s.strength != strength) s.sprite.Shadow().as<DropShadow>().Opacity(s.strength = strength);
+		if (s.strength != strength && s.sprite.Shadow()) s.sprite.Shadow().as<DropShadow>().Opacity(s.strength = strength);
 	}
 }
 
-// Panels let the map through, but not where all eyes belong on the words: on the way, and in the search that fills a phone's
-// screen. Pure black stays black, or its pixels would not be off.
+// What lies over the map lets it through, but not where all eyes belong on the words: on the way, and in the search that fills
+// a phone's screen. In pure black the panels to read from stay black, or their pixels would not be off; the buttons and the
+// panels that soon go again don't.
 void Chrome::PaintGlass()
 {
-	bool const dark = m_root.RequestedTheme() == ElementTheme::Dark;
-	auto const glass = !m_clear || (m_black && dark) || m_bar == Bar::Drive || (!m_wide && m_bar == Bar::Search) || m_contrast.HighContrast() ? Glass::Solid : m_blursAlways ? Glass::Blurred : GlassNow();
+	bool const black = m_black && m_root.RequestedTheme() == ElementTheme::Dark, brief = m_bar == Bar::Layers || m_bar == Bar::Measure || m_bar == Bar::Aim || m_bar == Bar::Area;
+	auto const glass = !m_clear || m_bar == Bar::Drive || (!m_wide && m_bar == Bar::Search) || m_contrast.HighContrast() ? Glass::Solid : m_blursAlways ? Glass::Blurred : GlassNow();
+	bool const solid = glass == Glass::Solid || (black && !brief);
 	if (glass == Glass::Blurred && m_blurs && !m_blur)
 	{
 		m_blur = BlurBrush(m_blurs.Compositor());
@@ -3187,13 +3189,18 @@ void Chrome::PaintGlass()
 	}
 	if (m_blurs) m_blurs.IsVisible(glass == Glass::Blurred);
 	auto const looks = m_root.Resources().ThemeDictionaries();
-	auto const paint = [&](wchar_t const* look, Color color) { looks.Lookup(box_value(look)).as<ResourceDictionary>().Lookup(box_value(L"Glass")).as<SolidColorBrush>().Color(color); };
-	uint8_t const alpha = glass == Glass::Solid ? 255 : glass == Glass::Clear ? 240 : 200;
-	paint(L"Light", { alpha, 255, 255, 255 });
-	paint(L"Dark", m_black ? Color{ 255, 0, 0, 0 } : Color{ alpha, 32, 38, 45 });
-	if (glass == m_glass) return;
-	m_glass = glass;
-	crashlog::Write(glass == Glass::Solid ? L"panels: solid" : glass == Glass::Clear ? L"panels: clear" : L"panels: blurred");
+	auto const paint = [&](wchar_t const* brush, uint8_t light, uint8_t dark) {
+		auto const set = [&](wchar_t const* look, Color color) { looks.Lookup(box_value(look)).as<ResourceDictionary>().Lookup(box_value(brush)).as<SolidColorBrush>().Color(color); };
+		set(L"Light", { light, 255, 255, 255 });
+		set(L"Dark", m_black ? Color{ dark, 0, 0, 0 } : Color{ dark, 32, 38, 45 });
+	};
+	uint8_t const panel = solid ? 255 : black ? (glass == Glass::Clear ? 205 : 165) : glass == Glass::Clear ? 240 : 200;
+	uint8_t const button = glass == Glass::Solid ? 255 : black ? (glass == Glass::Clear ? 165 : 130) : glass == Glass::Clear ? 215 : 175;
+	paint(L"Glass", panel, panel);
+	paint(L"Float", button, button);
+	std::wstring const now = std::wstring(L"panels: ") + (solid ? L"solid" : glass == Glass::Clear ? L"clear" : L"blurred") + L", buttons: " + (glass == Glass::Solid ? L"solid" : glass == Glass::Clear ? L"clear, no blur" : L"blurred");
+	if (now != m_glass) crashlog::Write(now);
+	m_glass = now;
 }
 
 // Dark panels in black, for screens whose black pixels are off. The edges are what tells them apart then.

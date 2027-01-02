@@ -1,7 +1,7 @@
 // The look of the app. Read at run time, so the app needs no XAML compiler. Only what build 10240 knows may be used here.
 // Square like the system itself, with its own icon font. The colors are those of the map. What lies above the map has an edge
-// and a shadow (Chrome::CastShadows) and lets the map through (Glass); within a panel the bars that stay lie above what scrolls
-// (Raised, a tint over Glass).
+// and a shadow (Chrome::CastShadows) and lets the map through (Glass, and Float for buttons and labels); within a panel the bars
+// that stay lie above what scrolls (Raised, a tint over Glass).
 #pragma once
 
 constexpr wchar_t ChromeXaml[] = LR"(
@@ -10,7 +10,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Dark">
       <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#F00B0D10"/><GradientStop Offset="0.6" Color="#E00B0D10"/><GradientStop Offset="1" Color="#000B0D10"/></LinearGradientBrush>
-      <SolidColorBrush x:Key="Ground" Color="#0B0D10"/><SolidColorBrush x:Key="Surface" Color="#20262D"/><SolidColorBrush x:Key="Glass" Color="#20262D"/>
+      <SolidColorBrush x:Key="Ground" Color="#0B0D10"/><SolidColorBrush x:Key="Surface" Color="#20262D"/><SolidColorBrush x:Key="Glass" Color="#20262D"/><SolidColorBrush x:Key="Float" Color="#20262D"/>
       <SolidColorBrush x:Key="Line" Color="#3B444F"/><SolidColorBrush x:Key="Edge" Color="#4A5562"/><SolidColorBrush x:Key="Raised" Color="#0EC0D8F0"/>
       <SolidColorBrush x:Key="Ink" Color="#E8EAED"/><SolidColorBrush x:Key="Soft" Color="#A3A9B1"/>
       <SolidColorBrush x:Key="Accent" Color="#FF5C9E"/><SolidColorBrush x:Key="Way" Color="#1F6FE0"/>
@@ -18,14 +18,14 @@ constexpr wchar_t ChromeXaml[] = LR"(
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
       <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#F0F3F5F7"/><GradientStop Offset="0.6" Color="#E0F3F5F7"/><GradientStop Offset="1" Color="#00F3F5F7"/></LinearGradientBrush>
-      <SolidColorBrush x:Key="Ground" Color="#F3F5F7"/><SolidColorBrush x:Key="Surface" Color="#FFFFFF"/><SolidColorBrush x:Key="Glass" Color="#FFFFFF"/>
+      <SolidColorBrush x:Key="Ground" Color="#F3F5F7"/><SolidColorBrush x:Key="Surface" Color="#FFFFFF"/><SolidColorBrush x:Key="Glass" Color="#FFFFFF"/><SolidColorBrush x:Key="Float" Color="#FFFFFF"/>
       <SolidColorBrush x:Key="Line" Color="#CFD5DB"/><SolidColorBrush x:Key="Edge" Color="#C0C7CE"/><SolidColorBrush x:Key="Raised" Color="#12284058"/>
       <SolidColorBrush x:Key="Ink" Color="#23272C"/><SolidColorBrush x:Key="Soft" Color="#5F666E"/>
       <SolidColorBrush x:Key="Accent" Color="#C8186A"/><SolidColorBrush x:Key="Way" Color="#1F6FE0"/>
       <SolidColorBrush x:Key="Food" Color="#C75B12"/><SolidColorBrush x:Key="Fuel" Color="#8A6D00"/><SolidColorBrush x:Key="Stops" Color="#14795A"/><SolidColorBrush x:Key="Toilets" Color="#6F4BB8"/>
     </ResourceDictionary>
     <ResourceDictionary x:Key="HighContrast">
-      <SolidColorBrush x:Key="Shade" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Ground" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Surface" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Glass" Color="{ThemeResource SystemColorWindowColor}"/>
+      <SolidColorBrush x:Key="Shade" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Ground" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Surface" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Glass" Color="{ThemeResource SystemColorWindowColor}"/><SolidColorBrush x:Key="Float" Color="{ThemeResource SystemColorWindowColor}"/>
       <SolidColorBrush x:Key="Line" Color="{ThemeResource SystemColorWindowTextColor}"/><SolidColorBrush x:Key="Edge" Color="{ThemeResource SystemColorWindowTextColor}"/><SolidColorBrush x:Key="Raised" Color="{ThemeResource SystemColorWindowColor}"/>
       <SolidColorBrush x:Key="Ink" Color="{ThemeResource SystemColorWindowTextColor}"/><SolidColorBrush x:Key="Soft" Color="{ThemeResource SystemColorWindowTextColor}"/>
       <SolidColorBrush x:Key="Accent" Color="{ThemeResource SystemColorHighlightColor}"/><SolidColorBrush x:Key="Way" Color="#1F6FE0"/>
@@ -213,13 +213,13 @@ constexpr wchar_t ChromeXaml[] = LR"(
   <Border x:Name="DriveLimit" Visibility="Collapsed" IsHitTestVisible="False" Width="56" Height="56" CornerRadius="28" Background="White" BorderBrush="#C8102E" BorderThickness="7" HorizontalAlignment="Left" VerticalAlignment="Bottom">
     <TextBlock x:Name="DriveLimitText" FontSize="20" FontWeight="Bold" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
   </Border>
-  <StackPanel x:Name="Scale" IsHitTestVisible="False" Background="{ThemeResource Surface}" Opacity="0.85" Padding="4,1,4,4" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+  <StackPanel x:Name="Scale" IsHitTestVisible="False" Background="{ThemeResource Float}" Padding="4,1,4,4" HorizontalAlignment="Left" VerticalAlignment="Bottom">
     <TextBlock x:Name="ScaleText" FontSize="11" Foreground="{ThemeResource Ink}"/>
     <Border x:Name="ScaleBar" Height="5" HorizontalAlignment="Left" BorderBrush="{ThemeResource Ink}" BorderThickness="1,0,1,1"/>
   </StackPanel>
 
   <StackPanel x:Name="Credit" HorizontalAlignment="Right" VerticalAlignment="Bottom">
-    <Border x:Name="CreditAll" Visibility="Collapsed" HorizontalAlignment="Right" MaxWidth="280" Background="{ThemeResource Glass}" BorderBrush="{ThemeResource Edge}" BorderThickness="1" Padding="12,8,12,10">
+    <Border x:Name="CreditAll" Visibility="Collapsed" HorizontalAlignment="Right" MaxWidth="280" Background="{ThemeResource Float}" BorderBrush="{ThemeResource Edge}" BorderThickness="1" Padding="12,8,12,10">
       <StackPanel>
         <TextBlock x:Name="OriginAbout" FontSize="12" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Data &#xA9; <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Hyperlink></TextBlock>
@@ -231,7 +231,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </StackPanel>
     </Border>
     <Button x:Name="CreditOpen" Style="{StaticResource Flat}" HorizontalAlignment="Right" Height="32" AutomationProperties.Name="Map info"><Grid>
-      <Border Background="{ThemeResource Surface}" Opacity="0.6" Margin="0,6,0,0"/>
+      <Border x:Name="CreditPlate" Background="{ThemeResource Float}" Margin="0,6,0,0"/>
       <StackPanel Orientation="Horizontal" Margin="8,6,6,0">
         <TextBlock x:Name="OriginText" FontSize="11" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="0,0,6,1"/>
         <Grid Width="16" Height="16">
@@ -249,7 +249,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
   </Border>
 
   <StackPanel x:Name="Tools" HorizontalAlignment="Right" VerticalAlignment="Top">
-    <Grid x:Name="Compass" Width="46" Height="46" Background="{ThemeResource Glass}" BorderBrush="{ThemeResource Edge}" BorderThickness="1" Margin="0,0,0,8" ManipulationMode="TranslateX,TranslateY" AutomationProperties.Name="Compass"
+    <Grid x:Name="Compass" Width="46" Height="46" Background="{ThemeResource Float}" BorderBrush="{ThemeResource Edge}" BorderThickness="1" Margin="0,0,0,8" ManipulationMode="TranslateX,TranslateY" AutomationProperties.Name="Compass"
       ToolTipService.ToolTip="North up">
       <Grid IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"><Grid.Projection><PlaneProjection x:Name="CompassTilt"/></Grid.Projection>
         <Canvas Width="44" Height="44" RenderTransformOrigin="0.5,0.5"><Canvas.RenderTransform><RotateTransform x:Name="CompassTurn"/></Canvas.RenderTransform>
@@ -258,15 +258,15 @@ constexpr wchar_t ChromeXaml[] = LR"(
         </Canvas>
       </Grid>
     </Grid>
-)" LR"(    <Border x:Name="LocateBox" Background="{ThemeResource Glass}" BorderBrush="{ThemeResource Edge}" BorderThickness="1" Margin="0,0,0,8">
+)" LR"(    <Border x:Name="LocateBox" Background="{ThemeResource Float}" BorderBrush="{ThemeResource Edge}" BorderThickness="1" Margin="0,0,0,8">
       <Button x:Name="Locate" Style="{StaticResource Tool}" AutomationProperties.Name="My location" ToolTipService.ToolTip="My location">
         <Canvas Width="24" Height="24"><Path Data="M12,3 A9,9 0 1 1 11.99,3 Z" Stroke="{ThemeResource Ink}" StrokeThickness="2"/><Path Data="M12,7 A5,5 0 1 1 11.99,7 Z" Fill="{ThemeResource Ink}"/><Path x:Name="LocateFill" Fill="{ThemeResource Way}" Opacity="0" Data="M12,7 A5,5 0 1 1 11.99,7 Z"/></Canvas></Button>
     </Border>
-    <StackPanel x:Name="ToolBox" Background="{ThemeResource Glass}" BorderBrush="{ThemeResource Edge}" BorderThickness="1">
+    <StackPanel x:Name="ToolBox" Background="{ThemeResource Float}" BorderBrush="{ThemeResource Edge}" BorderThickness="1">
       <Border x:Name="LayersTool"><Button x:Name="LayersOpen" Style="{StaticResource Tool}" AutomationProperties.Name="Layers" ToolTipService.ToolTip="Layers"><TextBlock Style="{StaticResource Glyph}" Text="&#xE81E;"/></Button></Border>
       <Button x:Name="SettingsOpen" Style="{StaticResource Tool}" AutomationProperties.Name="Settings" ToolTipService.ToolTip="Settings"><TextBlock Style="{StaticResource Glyph}" Text="&#xE713;"/></Button>
     </StackPanel>
-    <StackPanel x:Name="Zoom" Margin="0,8,0,0" Background="{ThemeResource Glass}" BorderBrush="{ThemeResource Edge}" BorderThickness="1">
+    <StackPanel x:Name="Zoom" Margin="0,8,0,0" Background="{ThemeResource Float}" BorderBrush="{ThemeResource Edge}" BorderThickness="1">
       <Button x:Name="ZoomIn" Style="{StaticResource Tool}" AutomationProperties.Name="Zoom in"><TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/></Button>
       <Button x:Name="ZoomOut" Style="{StaticResource Tool}" AutomationProperties.Name="Zoom out"><TextBlock Style="{StaticResource Glyph}" Text="&#xE738;"/></Button>
     </StackPanel>

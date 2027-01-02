@@ -294,7 +294,7 @@ private:
 	winrt::Windows::UI::Composition::ContainerVisual m_blurs{ nullptr }; // one below each panel
 	winrt::Windows::UI::Composition::CompositionBrush m_blur{ nullptr };
 	winrt::Windows::UI::ViewManagement::AccessibilitySettings m_contrast;
-	std::optional<Glass> m_glass;
+	std::wstring m_glass; // as the log has it
 	bool m_wide{}, m_logStats{}, m_showStats{}, m_clear{ true }, m_black{}, m_zooms{}, m_blursAlways{};
 	double m_left{}, m_top{}, m_right{}, m_bottom{}; // what the system covers there
 	View m_goal{}; // of the last Go
