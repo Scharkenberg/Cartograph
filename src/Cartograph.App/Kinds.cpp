@@ -59,6 +59,12 @@ std::vector<Category> const& Categories()
 	return all;
 }
 
+std::wstring PlatformText(Cartograph::Maps::Vehicle by, hstring const& platform)
+{
+	if (platform.empty()) return {};
+	return (by == Cartograph::Maps::Vehicle::Train || by == Cartograph::Maps::Vehicle::Suburban || by == Cartograph::Maps::Vehicle::Subway ? L"Track " : by == Cartograph::Maps::Vehicle::Ferry ? L"Pier " : L"Platform ") + std::wstring(platform);
+}
+
 int Daily(std::wstring_view name)
 {
 	return name == L"My car" ? 0 : name == L"Home" || name == L"Zuhause" ? 1 : name == L"Work" || name == L"Arbeit" ? 2 : 3;

@@ -11,6 +11,9 @@ std::wstring Kind(std::wstring kind);
 // 0 for the car, 1 for home, 2 for work, by the name that the user gave the place, and 3 for the others.
 int Daily(std::wstring_view name);
 
+// As the signs at the stop call it.
+std::wstring PlatformText(winrt::Cartograph::Maps::Vehicle by, winrt::hstring const& platform);
+
 struct KindLook { wchar_t const* icon; winrt::Windows::UI::Color color; }; // one of the templates of ChromeXaml.h
 KindLook LookOf(winrt::Cartograph::Maps::Spot const& spot);
 

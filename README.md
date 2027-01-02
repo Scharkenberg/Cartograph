@@ -32,12 +32,12 @@ The app keeps the logs of its last 8 runs, and opens with the log after a crash.
 - **Regions**: `DownloadRegionAsync` keeps the map of an area, at most 3,000 tiles with OpenFreeMap. `InstallRegionAsync` loads a ready-made region with every address, place and road. Both are in `LocalState\regions` and are drawn before the network is asked. Set `KeyAllowsOffline` only for a CARTO key whose terms permit it; the public ones do not.
 - **Routes**: `FindRouteAsync` works in installed regions, also across those that touch, and `ShowRoutes` draws the result with its alternatives.
 - **Public transport**: `GetDeparturesAsync` and `FindConnectionsAsync` ask Transitous, and without it the timetables that come with the regions. `UsesLiveTransport` turns Transitous off.
-- **Navigation**: `Guidance` turns positions into steps, `Guide` moves the map along. `AvoidsCarto` leaves CARTO's tiles out meanwhile, as its public terms forbid navigation in vehicles.
+- **Navigation**: `Guidance` turns positions into steps and tells the speed limit, `Guide` moves the map along. `AvoidsCarto` leaves CARTO's tiles out meanwhile, as its public terms forbid navigation in vehicles.
 - **Tracks**: `ShowTracks` draws them. The app records them as `.gpx` files in `LocalState\tracks`.
 
 ## Links and files
 
-The app opens `geo:`, `ms-drive-to:` and `ms-walk-to:` links; the start of such a route stays empty. Any place can be a tile on Start. The search also reads coordinates and links of other maps (`Points.h`). Saved places go to a `.gpx` file and come back from one (`Gpx.h`).
+The app opens `geo:`, `ms-drive-to:` and `ms-walk-to:` links; the start of such a route stays empty. Any place can be a tile on Start. The app's own tile and those of saved stops tell the next departures from the timetable on the device, else where the car is (`StartTiles.h`). The search also reads coordinates and links of other maps (`Points.h`). Saved places go to a `.gpx` file and come back from one (`Gpx.h`).
 
 ## Services
 

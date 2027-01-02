@@ -5,6 +5,7 @@
 #include "Online.h"
 #include "Points.h"
 #include "Signs.h"
+#include "StartTiles.h"
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -493,7 +494,9 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (!e.Visible()) return;
 		if (m_departing.IsEnabled()) FindDepartures(); // what it shows is from before
 		RenewTrips();
+		if (std::chrono::steady_clock::now() - m_tiled > std::chrono::hours(2)) WriteTiles();
 	});
+	WriteTiles();
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<Primitives::ToggleButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
 	m_system.ColorValuesChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
@@ -1836,6 +1839,14 @@ void Chrome::ShowMeasured()
 
 void Chrome::Share() { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); }
 
+// For the tile: near what, and since when.
+void Chrome::NoteCar(std::wstring const& place)
+{
+	auto const now = winrt::clock::now();
+	using Windows::Globalization::DateTimeFormatting::DateTimeFormatter;
+	Settings().Insert(L"car", box_value(place + L"\n" + DateTimeFormatter(L"dayofweek.abbreviated").Format(now) + L" " + DateTimeFormatter::ShortTime().Format(now)));
+}
+
 // There is only one: where it stood before is of no use.
 void Chrome::ForgetCar()
 {
@@ -1856,6 +1867,7 @@ void Chrome::Rename()
 	at->spot = *m_spot;
 	if (Daily(m_spot->Name) == 0)
 	{
+		NoteCar(std::wstring(Find<TextBlock>(L"SpotAddress").Text()));
 		auto const car = *at;
 		ForgetCar();
 		m_places.push_back(car);
@@ -1880,7 +1892,9 @@ fire_and_forget Chrome::PinToStart()
 			swprintf_s(at, L"geo:0,0?q=%.6f,%.6f", m_spot->Latitude, m_spot->Longitude);
 			SecondaryTile const tile(id, name, at + (L"(" + Windows::Foundation::Uri::EscapeComponent(name)) + L")&kind=" + m_spot->Kind, Windows::Foundation::Uri(L"ms-appx:///Assets/Logo150.png"), TileSize::Square150x150);
 			tile.VisualElements().ShowNameOnSquare150x150Logo(true);
-			co_await tile.RequestCreateAsync();
+			tile.VisualElements().Wide310x150Logo(Windows::Foundation::Uri(L"ms-appx:///Assets/Wide310.png"));
+			tile.VisualElements().ShowNameOnWide310x150Logo(true);
+			if (co_await tile.RequestCreateAsync()) WriteTiles();
 		}
 		OrderActions();
 	}
@@ -2513,9 +2527,10 @@ void Chrome::EndDrive()
 	ShowLocating();
 	if (arrived)
 	{
-		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here) 
+		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here)
 		{
 			ForgetCar(); // the user may have parked elsewhere since
+			NoteCar(m_to ? NameOf(*m_to) : L"");
 			m_places.push_back({ { L"My car", L"", m_here->first, m_here->second }, { m_here->first, m_here->second, 17, 0, 0 } });
 			SavePlaces();
 		}
@@ -3036,6 +3051,22 @@ void Chrome::SavePlaces()
 	}
 	Settings().Insert(PlacesSetting(parts++), box_value(text));
 	for (; Settings().HasKey(PlacesSetting(parts)); ++parts) Settings().Remove(PlacesSetting(parts));
+	WriteTiles();
+}
+
+void Chrome::WriteTiles()
+{
+	m_tiled = std::chrono::steady_clock::now();
+	std::vector<StopTile> stops;
+	std::wstring car;
+	for (auto const& p : m_places)
+	{
+		if (Daily(p.spot.Name) == 0) car = unbox_value_or<hstring>(Settings().TryLookup(L"car"), L"");
+		if (Cartograph::Maps::MapView::CategoryOf(p.spot.Kind) != Cartograph::Maps::Highlight::Stops) continue;
+		stops.push_back({ p.spot, L"" });
+		if (auto const id = TileId(p.spot); Windows::UI::StartScreen::SecondaryTile::Exists(id)) stops.push_back({ p.spot, id });
+	}
+	UpdateTiles(m_map, std::move(stops), std::move(car));
 }
 
 // ---- settings ----

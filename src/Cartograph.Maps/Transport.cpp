@@ -261,7 +261,7 @@ namespace carto
 		return { { at, stop, kind }, {} };
 	}
 
-	std::vector<Departure> Transport::Departures(Point at, std::string const& full, int64_t from, size_t most)
+	std::vector<Departure> Transport::Departures(Point at, std::string const& full, int64_t from, size_t most, bool live)
 	{
 		std::vector<Departure> all;
 		auto const name = StopOf(full);
@@ -275,7 +275,7 @@ namespace carto
 		auto const* const own = closestOf(platforms);
 		try
 		{
-			if (auto const answer = Ask(L"v6/stoptimes?center=" + Coordinates(at) + (one ? L"&radius=60" : L"&radius=250") + L"&withAlerts=false&n=" + std::to_wstring(most * (one ? 4 : 2)) + L"&time=" + Iso(from), std::chrono::seconds(8)))
+			if (auto const answer = !live ? nullptr : Ask(L"v6/stoptimes?center=" + Coordinates(at) + (one ? L"&radius=60" : L"&radius=250") + L"&withAlerts=false&n=" + std::to_wstring(most * (one ? 4 : 2)) + L"&time=" + Iso(from), std::chrono::seconds(8)))
 			{
 				struct Found { Departure d; std::string stop; double away; int match; };
 				std::vector<Found> found;

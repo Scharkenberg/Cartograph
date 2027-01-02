@@ -1,5 +1,6 @@
 // Public transport around the map: what leaves a stop, on its card, and connections in the place of the route's ways.
 #include "Chrome.h"
+#include "Kinds.h"
 #include "Signs.h"
 #include <algorithm>
 #include <cwctype>
@@ -35,13 +36,6 @@ namespace
 	{
 		static constexpr wchar_t const* words[]{ L"Walk", L"Train", L"S-Bahn", L"Subway", L"Tram", L"Bus", L"Ferry", L"Cable car" };
 		return words[std::min(size_t(by), std::size(words) - 1)];
-	}
-
-	// As the signs at the stop call it.
-	std::wstring PlatformText(Vehicle by, hstring const& platform)
-	{
-		if (platform.empty()) return {};
-		return (by == Vehicle::Train || by == Vehicle::Suburban || by == Vehicle::Subway ? L"Track " : by == Vehicle::Ferry ? L"Pier " : L"Platform ") + std::wstring(platform);
 	}
 
 	TextBlock Words(std::wstring const& text, double size, bool strong = false, double opacity = 1)

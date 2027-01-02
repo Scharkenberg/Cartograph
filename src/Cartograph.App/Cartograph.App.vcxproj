@@ -33,6 +33,7 @@
     <ClCompile Include="Prices.cpp" />
     <ClCompile Include="Recent.cpp" />
     <ClCompile Include="Online.cpp" />
+    <ClCompile Include="StartTiles.cpp" />
     <ClCompile Include="Tracks.cpp" />
     <ClCompile Include="Gpx.cpp" />
     <ClCompile Include="Points.cpp" />
@@ -40,7 +41,7 @@
     <ClCompile Include="CrashLog.cpp" />
     <ClCompile Include="DeviceCheck.cpp" />
     <ClCompile Include="Location.cpp" />
-    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;Gpx.h;Kinds.h;LogPage.h;Online.h;OpenHours.h;PlaceCard.h;Points.h;Prices.h;Recent.h;Signs.h;Tracks.h;TracksXaml.h;Voice.h" />
+    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;Gpx.h;Kinds.h;LogPage.h;Online.h;OpenHours.h;PlaceCard.h;Points.h;Prices.h;Recent.h;Signs.h;StartTiles.h;Tracks.h;TracksXaml.h;Voice.h" />
     <ClInclude Include="CrashLog.h" />
     <ClInclude Include="DeviceCheck.h" />
     <ClInclude Include="Location.h" />

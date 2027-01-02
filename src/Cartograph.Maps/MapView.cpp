@@ -562,16 +562,25 @@ namespace winrt::Cartograph::Maps::implementation
 		return single_threaded_vector(std::move(stops)).GetView();
 	}
 
-	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> MapView::GetDeparturesAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most)
+	static Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> Leaving(std::shared_ptr<carto::Transport> transport, Spot stop, Windows::Foundation::DateTime from, size_t most, bool live)
 	{
-		auto const transport = m_transport;
 		co_await resume_background();
 		std::vector<Departure> all;
-		for (auto const& d : transport->Departures(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), ToMinute(from), std::clamp(most, 1u, 60u)))
+		for (auto const& d : transport->Departures(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), ToMinute(from), most, live))
 			// The id of a trip in a timetable is where it stands there.
 			all.push_back({ static_cast<Vehicle>(d.by), to_hstring(d.line), to_hstring(d.toward), to_hstring(d.platform), ToTime(d.planned), ToTime(d.at), d.live, d.cancelled,
 				d.id.empty() ? L":" + to_hstring(d.trip) + L":" + to_hstring(d.stop) + L":" + to_hstring(d.day) : to_hstring(d.id), d.moved });
 		co_return single_threaded_vector(std::move(all)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> MapView::GetDeparturesAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most)
+	{
+		return Leaving(m_transport, stop, from, std::clamp(most, 1u, 60u), true);
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> MapView::GetTimetableAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most)
+	{
+		return Leaving(m_transport, stop, from, most, false);
 	}
 
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<StopPlatform>> MapView::GetPlatformsAsync(Spot stop)
