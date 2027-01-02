@@ -138,9 +138,10 @@ namespace carto
 			return std::any_of(it->second.begin(), it->second.end(), [&](Point o) { return std::hypot(o.x - p.x, o.y - p.y) < apart; });
 		};
 
-		// Places are dots with the name below. One rule for all of them: they begin at the same zoom, whatever their category and
-		// whoever they come from, or much further out when their category was chosen. Where they are too close together, the more
-		// prominent one stays. The name is there when it has room, the dot always.
+		// Places are dots with the name below. One rule for all of them, whoever they come from: what people travel to and find
+		// their way by, such as railway stations and hospitals, begins at one zoom, and everything else at a closer one. What was
+		// chosen begins much further out. Where they are too close together, the more prominent one stays; close up, all are there.
+		// The name is there when it has room, the dot always.
 		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; int grade{}; uint32_t mix{}; };
 		bool const some = highlight.category != Category::Other;
 		auto const& placeStyle = GetTextStyle(Text::Poi);
@@ -149,7 +150,8 @@ namespace carto
 		double const margin = 60 * dpi; // those just outside count, too
 		std::vector<Dot> dots;
 		auto const placeDots = [&] {
-			if (!some && camera.zoom < placeStyle.minZoom) return;
+			if (!some && camera.zoom < LandmarkZoom) return;
+			bool const all = some || camera.zoom >= placeStyle.minZoom;
 			std::vector<Dot> regional; // the region's stations, also those that are not shown
 			for (auto const& tile : tiles)
 			{
@@ -159,14 +161,17 @@ namespace carto
 				{
 					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent };
 					if (tile.mesh->fromRegion && IsStation(p.category)) regional.push_back({ tile.mesh.get(), &p, anchor, {} });
-					if (some ? !highlight.Has(p.category, p.energies) : !(layers & LayerOf(p.category)) || (IsStation(p.category) && !stations.Has(p.category, p.energies))) continue;
+					int const grade = Grade(tile.mesh->KindOf(p)) + !p.nameSize;
+					if (!all && grade) continue;
+					bool const urgent = !grade && p.category == Category::Health && (layers & Layers::Places); // a hospital, also where the layer with every doctor is off
+					if (some ? !highlight.Has(p.category, p.energies) : (!(layers & LayerOf(p.category)) && !urgent) || (IsStation(p.category) && !stations.Has(p.category, p.energies))) continue;
 					// Without a name, those that people look for anyway.
 					bool const plain = IsStation(p.category) || p.category == Category::Toilets || p.category == Category::Parking || p.category == Category::Money || p.category == Category::Leisure;
 					if (!p.nameSize && !some && !plain) continue;
 					Point const at = camera.ToScreen(world(anchor));
 					if (at.x < -margin || at.y < -margin || at.x > camera.width + margin || at.y > camera.height + margin) continue;
 					if (replaced && !tile.mesh->fromRegion && p.category == Category::Stops && replaced(tile, p)) continue;
-					dots.push_back({ tile.mesh.get(), &p, anchor, at, Grade(tile.mesh->KindOf(p)) + !p.nameSize, Mix(tile.mesh->NameOf(p)) });
+					dots.push_back({ tile.mesh.get(), &p, anchor, at, grade, Mix(tile.mesh->NameOf(p)) });
 				}
 			}
 			// What a region knows, too, is shown as the region has it, or not at all. Stations often have another name or are of another kind there.
@@ -193,7 +198,8 @@ namespace carto
 				dots = std::move(kept);
 			}
 			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) { return std::tuple(a.grade, a.mix, a.anchor.x, a.anchor.y) < std::tuple(b.grade, b.mix, b.anchor.x, b.anchor.y); });
-			dots = Thin(dots, some ? (highlight.category == Category::Stations || IsStation(highlight.category) ? 26 : 16) * dpi : 26 * dpi);
+			bool const wide = !some || highlight.category == Category::Stations || IsStation(highlight.category);
+			dots = Thin(dots, (camera.zoom >= 18 ? wide ? 19 : 12 : wide ? 26 : 16) * dpi);
 			std::erase_if(dots, [&](Dot const& d) {
 				double const half = sizeOf(d) / 2;
 				Box const spot{ d.at.x - half, d.at.y - half, d.at.x + half, d.at.y + half };
@@ -208,8 +214,8 @@ namespace carto
 				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::White, 0, 0, true);
 			}
 		};
-		// Railway stations and the like have their names before the roads do, and all other places after them.
-		auto const isMain = [](Dot const& d) { return d.poi->category == Category::Stops && !d.grade; };
+		// Those that people find their way by have their names before the roads do, and all other places after them.
+		auto const isMain = [](Dot const& d) { return !d.grade; };
 		auto const nameDots = [&](bool main) {
 			double const size = PixelSize(placeStyle, dpi);
 			for (auto const& d : dots)

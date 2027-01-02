@@ -481,8 +481,8 @@ int main(int argc, char** argv)
 			for (int i = 0; i < 1500; ++i)
 			{
 				auto& m = i % 2 ? *many : *more;
-				static constexpr std::pair<Category, std::string_view> kinds[]{ { Category::Food, "cafe" }, { Category::Charging, "charging_station" }, { Category::Stops, "bus_stop" }, { Category::Sights, "museum" } };
-				auto const& [category, kind] = kinds[i % 4];
+				static constexpr std::pair<Category, std::string_view> kinds[]{ { Category::Food, "cafe" }, { Category::Charging, "charging_station" }, { Category::Stops, "bus_stop" }, { Category::Sights, "museum" }, { Category::Health, "hospital" } };
+				auto const& [category, kind] = kinds[i % 50 ? i % 4 : 4];
 				place(m, 600 + next(800), category, "N" + std::to_string(i), kind, EnergiesOf(category));
 				m.pois.back().y = int16_t(600 + next(800));
 			}
@@ -507,9 +507,14 @@ int main(int argc, char** argv)
 						if (auto const p = then.ToScreen(s.at); p.x > 20 && p.y > 20 && p.x < then.width - 20 && p.y < then.height - 20)
 							CHECK(std::any_of(spots.begin(), spots.end(), [&](Spot const& o) { return o.name == s.name; }));
 				}
+				if (w.category != Category::Other) continue;
+				// Further out only what people find their way by, and it stays when the others come.
 				Camera out = c;
 				out.zoom = 14.9;
-				CHECK(w.category != Category::Other || PlaceLabels(out, all, shaper, w).spots.empty());
+				auto const far = PlaceLabels(out, all, shaper, w, Layers::Usual).spots, near = PlaceLabels(a, all, shaper, w, Layers::Usual).spots;
+				CHECK(!far.empty() && std::all_of(far.begin(), far.end(), [](Spot const& s) { return s.kind == "hospital"; }));
+				for (auto const& s : far)
+					if (auto const p = a.ToScreen(s.at); p.x > 20 && p.y > 20 && p.x < a.width - 20 && p.y < a.height - 20) CHECK(std::any_of(near.begin(), near.end(), [&](Spot const& o) { return o.name == s.name; }));
 			}
 		}
 		// Further out, a town keeps its name among the chosen places.

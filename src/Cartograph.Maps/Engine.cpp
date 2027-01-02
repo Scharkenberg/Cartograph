@@ -570,7 +570,7 @@ namespace carto
 				}
 				// A region knows more places than any tile, and more about its stations. What was chosen is shown from far out, too.
 				bool const chosen = highlight.category != Category::Other;
-				if (chosen ? camera.zoom >= 8 : (layers & Layers::Places) && camera.zoom >= GetTextStyle(Text::Poi).minZoom)
+				if (chosen ? camera.zoom >= 8 : (layers & Layers::Places) && camera.zoom >= LandmarkZoom)
 				{
 					// Names don't wait for the timetables. The stops come with them.
 					bool const hasStops = transport->IsOpen([self] { self->Post([self = self.get()] { self->m_namesStale = self->m_dirty = true; }); });
