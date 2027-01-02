@@ -41,7 +41,7 @@ jobs:
           g++ -std=c++20 -O2 regions/guide.cpp $core/Guide.cpp $core/Region.cpp $core/Index.cpp $core/Style.cpp $core/Roads.cpp -o guide -lz -lbz2 -lexpat -lwebp -lpthread
           for source in $(grep -v '^#' regions/regions.txt | cut -d'|' -f4 | sort -u); do
             /usr/bin/time -f '%e s, %M KB' ./guide osm/$(basename $source).osm.pbf regions/regions.txt $source out terrain=terrain 'frauenkirche' 'hauptstr 12' 'bahnhof' 'hauptbahnhof' 'bäckerei' 'markt 1 pirna' 'zwickau' 'str des 17 juni' car:51.0504,13.7373:51.0614,13.7800 car:51.0504,13.7373:51.1530,14.9880 car:51.0504,13.7373:51.3397,12.3731 car:50.4970,12.1370:51.1530,14.9880 bike:51.0504,13.7373:50.9180,14.0780 foot:51.0504,13.7373:51.0530,13.8120 \
-              car/motorways:51.0504,13.7373:51.3397,12.3731 car/up8/down8:51.0504,13.7373:50.9180,14.0780 bike:51.0504,13.7373:51.0530,13.8120 bike/up6:51.0504,13.7373:51.0530,13.8120 bike/unpaved/cobbles/busy:51.0504,13.7373:50.9180,14.0780 foot:50.9620,14.0790:50.9560,14.0830 foot/ferries:50.9620,14.0790:50.9560,14.0830 bike/unpaved:51.0504,13.7373:50.9320,14.2000 car/unpaved/up10:50.4970,12.1370:51.1530,14.9880
+              car/motorways:51.0504,13.7373:51.3397,12.3731 car/up8/down8:51.0504,13.7373:50.9180,14.0780 bike:51.0504,13.7373:51.0530,13.8120 bike/up6:51.0504,13.7373:51.0530,13.8120 bike/unpaved/cobbles/busy:51.0504,13.7373:50.9180,14.0780 foot:50.9545,14.0790:50.9600,14.0830 foot/ferries:50.9545,14.0790:50.9600,14.0830 bike/unpaved:51.0504,13.7373:50.9320,14.2000 car/unpaved/up10:50.4970,12.1370:51.1530,14.9880
             mv out/regions.json $(basename $source).json
           done
           [ $(ls terrain | wc -l) = $before ] || echo "new=1" >> $GITHUB_OUTPUT

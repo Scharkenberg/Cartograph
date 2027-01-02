@@ -79,7 +79,7 @@ namespace carto
 			}
 			if (flags & 8) for (uint32_t n = c.Count(); n; --n) { uint32_t const from = c.Small(); loaded->bans.push_back({ node << 8 | from, c.Small() }); }
 		}
-		if (m_nodes.size() > 400) m_nodes.clear(); // about 6 MB
+		if (m_nodes.size() > 1000) m_nodes.clear(); // about 15 MB
 		return m_nodes[index] = loaded;
 	}
 
@@ -116,13 +116,13 @@ namespace carto
 		Cursor c{ data };
 		auto const heights = std::make_shared<Heights>();
 		int64_t height = 0;
-		for (auto const& n : nodes->nodes)
-		{
-			height += c.Signed();
-			heights->nodes.push_back(int16_t(height));
-			for (uint32_t i = 0; i < n.count; ++i) { auto const up = uint8_t(c.Small()), down = uint8_t(c.Small()); heights->arcs.push_back({ up, down, uint8_t(c.Small()) }); }
-		}
-		if (m_heights.size() > 400) m_heights.clear();
+		for (size_t n = 0; n < nodes->nodes.size(); ++n) { height += c.Signed(); heights->nodes.push_back(int16_t(height)); }
+		size_t const drawn = size_t(std::count_if(nodes->arcs.begin(), nodes->arcs.end(), [](Arc const& a) { return !a.back; }));
+		if (data.size() - c.at != drawn * 2) Damaged();
+		heights->arcs.resize(nodes->arcs.size());
+		for (size_t i = 0, k = c.at; i < nodes->arcs.size(); ++i)
+			if (!nodes->arcs[i].back) { heights->arcs[i] = { Grades[std::min<size_t>(data[k] >> 4, Grades.size() - 1)], Grades[std::min<size_t>(data[k] & 15, Grades.size() - 1)], data[k + drawn] }; ++k; }
+		if (m_heights.size() > 1000) m_heights.clear();
 		return m_heights[index] = heights;
 	}
 
@@ -192,9 +192,14 @@ namespace carto
 			}
 			std::optional<Roads::Slope> SlopeOf(Way const& w)
 			{
-				auto const* const heights = HeightsOf(w.region, w.node);
+				auto const from = See(w.region, w.node);
+				bool const back = from.Arcs()[w.arc].back;
+				auto const drawn = back ? Reverse(w) : w;
+				auto const* const heights = drawn ? HeightsOf(drawn->region, drawn->node) : nullptr;
 				if (!heights) return {};
-				return heights->arcs.at(See(w.region, w.node).node.first + w.arc);
+				auto slope = heights->arcs.at(See(drawn->region, drawn->node).node.first + drawn->arc);
+				if (back) std::swap(slope.up, slope.down);
+				return slope;
 			}
 			double HeightOf(uint32_t region, uint32_t node)
 			{
@@ -217,7 +222,7 @@ namespace carto
 			// country for one.
 			static double Price(uint8_t against, double toEnd)
 			{
-				return !against ? 1 : toEnd < 300 && !(against & (Avoid::Tolls | Avoid::Motorways | Avoid::Ferries)) ? 5 : 100;
+				return !against ? 1 : against & (Avoid::Tolls | Avoid::Motorways | Avoid::Ferries) ? 1000 : toEnd < 300 ? 4 : 10;
 			}
 			// The same road, as seen from its other end.
 			std::optional<Way> Reverse(Way const& w)
@@ -843,8 +848,9 @@ namespace carto
 			for (auto const& w : leg.ways) all += finder.Seconds(w, finder.See(w.region, w.node).Arcs()[w.arc]);
 			for (auto const& w : leg.ways)
 			{
-				at += finder.Seconds(w, finder.See(w.region, w.node).Arcs()[w.arc]);
-				if (at > margin && at < all - margin) dear.ways.try_emplace(Pathfinder::Key(w), 1.f).first->second *= 1.4f;
+				auto const arc = finder.See(w.region, w.node).Arcs()[w.arc];
+				at += finder.Seconds(w, arc);
+				if (at > margin && at < all - margin && !finder.Against(w, arc)) dear.ways.try_emplace(Pathfinder::Key(w), 1.f).first->second *= 1.4f;
 			}
 			auto next = finder.Search(ends[0], ends[1], false);
 			if (!next) break;
