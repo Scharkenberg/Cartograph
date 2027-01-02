@@ -1595,6 +1595,16 @@ void Chrome::ShowChoices()
 		north = std::max(north, r.North());
 		east = std::max(east, r.East());
 	}
+	// The ends may lie far from any road.
+	for (auto const& end : { m_from, m_to })
+	{
+		if (!end || (IsHere(end) && !m_here)) continue;
+		auto const at = Placed(*end);
+		south = std::min(south, at.Latitude);
+		west = std::min(west, at.Longitude);
+		north = std::max(north, at.Latitude);
+		east = std::max(east, at.Longitude);
+	}
 	Show(south, west, north, east);
 }
 
