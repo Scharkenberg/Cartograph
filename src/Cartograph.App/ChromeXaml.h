@@ -329,6 +329,15 @@ LR"(
           <Button x:Name="SpotClose" ToolTipService.ToolTip="Close" Grid.Column="3" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
         </Grid>
 )" LR"(        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
+        <StackPanel x:Name="DepartTime" Visibility="Collapsed">
+          <Button x:Name="DepartWhen" Style="{StaticResource Row}" Height="40" AutomationProperties.Name="Time"><Grid>
+            <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE823;"/><TextBlock x:Name="DepartWhenText" FontSize="14" VerticalAlignment="Center" Margin="30,0,0,0"/></Grid></Button>
+          <StackPanel x:Name="DepartPanel" Visibility="Collapsed" Margin="14,0,14,12">
+            <CalendarDatePicker x:Name="DepartDay" HorizontalAlignment="Stretch" Margin="0,0,0,8" AutomationProperties.Name="Date"/>
+            <TimePicker x:Name="DepartClock" HorizontalAlignment="Stretch" MinWidth="0" Width="NaN" AutomationProperties.Name="Time"/>
+            <Button x:Name="DepartNow" Style="{StaticResource Action}" Height="40" Content="Now"/>
+          </StackPanel>
+        </StackPanel>
         <StackPanel x:Name="SpotDepartures"/>
         <StackPanel x:Name="SpotSells"/>
         <Grid x:Name="SpotHoursRow" Padding="14,4,14,8" Visibility="Collapsed">
@@ -392,7 +401,7 @@ LR"(
             <Button x:Name="AvoidKeep" Style="{StaticResource Row}" Height="40" Visibility="Collapsed"><Grid>
               <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE718;"/><TextBlock Text="Set as default" FontSize="14" VerticalAlignment="Center" Margin="30,0,0,0"/></Grid></Button>
           </StackPanel></Border>
-          <StackPanel x:Name="TripTime" Visibility="Collapsed" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+          <StackPanel x:Name="TripTime" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
             <Button x:Name="TripWhen" Style="{StaticResource Row}" Height="40" AutomationProperties.Name="Time"><Grid>
               <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE823;"/><TextBlock x:Name="TripWhenText" FontSize="14" VerticalAlignment="Center" Margin="30,0,0,0"/></Grid></Button>
             <StackPanel x:Name="TripPanel" Visibility="Collapsed" Margin="0,0,0,12">

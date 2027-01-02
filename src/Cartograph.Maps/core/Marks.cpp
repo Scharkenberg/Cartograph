@@ -89,10 +89,10 @@ namespace carto
 	std::optional<MarkShape> SymbolOf(Category category, std::string_view kind)
 	{
 		auto const any = [&](std::initializer_list<std::string_view> kinds) { return std::find(kinds.begin(), kinds.end(), kind) != kinds.end(); };
-		if (any({ "station", "halt", "railway", "railway_station", "subway", "train_station_entrance" })) return MarkShape::Train;
+		if (any({ "station", "halt", "railway", "subway", "train_station_entrance" })) return MarkShape::Train;
 		if (any({ "cafe", "bakery", "ice_cream", "confectionery", "coffee", "tea", "pastry" })) return MarkShape::Cup;
 		if (any({ "place_of_worship", "church", "cathedral", "chapel", "mosque", "synagogue", "temple", "monastery" })) return MarkShape::Church;
-		if (any({ "castle", "monument", "memorial", "ruins", "fort", "townhall", "town_hall", "courthouse", "archaeological_site", "museum" })) return MarkShape::Columns;
+		if (any({ "castle", "railway_station", "monument", "memorial", "ruins", "fort", "townhall", "town_hall", "courthouse", "archaeological_site", "museum" })) return MarkShape::Columns;
 		if (any({ "camp_site", "caravan_site" })) return MarkShape::Tree;
 		switch (category)
 		{

@@ -261,7 +261,7 @@ namespace carto
 		return { { at, stop, kind }, {} };
 	}
 
-	std::vector<Departure> Transport::Departures(Point at, std::string const& full, int64_t from, size_t most, bool live)
+	std::vector<Departure> Transport::Departures(Point at, std::string const& full, std::string const& kind, int64_t from, size_t most, bool live)
 	{
 		std::vector<Departure> all;
 		auto const name = StopOf(full);
@@ -302,13 +302,16 @@ namespace carto
 					d.id = TextOf(o, L"tripId");
 					auto const key = StopKey(call.stop);
 					auto const city = key.find(' ');
-					found.push_back({ std::move(d), call.stop, Meters(at, call.at), MatchStop(wanted, key, city == key.npos ? key : key.substr(city + 1)) });
+					int const match = MatchStop(wanted, key, city == key.npos ? key : key.substr(city + 1));
+					double const away = Meters(at, call.at);
+					if (one ? !match && away >= 3 : !Transit::IsSame(kind, match, away, 1u << int(d.by))) continue;
+					found.push_back({ std::move(d), call.stop, away, match });
 				}
 				// The same choice as in Transit::StationsAt.
 				int best = 0;
 				for (auto const& f : found) best = std::max(best, f.match);
-				auto const closest = std::min_element(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.away < b.away; });
-				for (auto& f : found) if (best ? f.match == best : f.stop == closest->stop) all.push_back(f.d);
+				auto const closest = std::min_element(found.begin(), found.end(), [](Found const& a, Found const& b) { return std::tuple(-a.match, a.away) < std::tuple(-b.match, b.away); });
+				for (auto& f : found) if (f.match == best && (best == 2 || f.stop == closest->stop)) all.push_back(f.d);
 			}
 		}
 		catch (hresult_error const& e) { Log(L"Transitous: an answer that makes no sense, 0x%08X", static_cast<uint32_t>(e.code())); }
@@ -317,12 +320,15 @@ namespace carto
 			if (all.empty()) for (auto const& t : Timetables())
 			{
 				if (!t->Knows(ToLocal(from))) continue;
-				for (auto const station : t->StationsAt(at, name))
+				for (auto const station : t->StationsAt(at, name, kind))
 				{
 					auto const places = one ? t->PlatformsOf(station) : std::vector<Platform>();
 					auto const* const only = closestOf(places);
 					if (one && !only) continue;
-					for (auto& d : t->Departures(station, ToLocal(from), most, only)) { d.at = d.planned = ToUtc(d.at); all.push_back(std::move(d)); }
+					// Where nothing leaves for a whole day, people want to know when the next one does.
+					std::vector<Departure> next;
+					for (int day = 0; next.empty() && day < (live ? 8 : 1); ++day) next = t->Departures(station, ToLocal(from) + day * 1440, most, only);
+					for (auto& d : next) { d.at = d.planned = ToUtc(d.at); all.push_back(std::move(d)); }
 				}
 			}
 		}
@@ -350,7 +356,8 @@ namespace carto
 		if (all.empty()) return;
 		double const side = std::exp2(-tile.z);
 		std::erase_if(places.pois, [&](Poi const& p) {
-			return p.category == Category::Stops && Find({ (tile.x + p.x / double(TileExtent)) * side, (tile.y + p.y / double(TileExtent)) * side }, std::string(places.NameOf(p)), std::string(places.KindOf(p)));
+			bool const old = places.KindOf(p) == "railway_station"; // its building may still be in use
+			return (p.category == Category::Stops || old) && Find({ (tile.x + p.x / double(TileExtent)) * side, (tile.y + p.y / double(TileExtent)) * side }, std::string(places.NameOf(p)), old ? "station" : std::string(places.KindOf(p)));
 		});
 		places.fromRegion = true;
 		for (auto const& t : all) t->AddStops(tile, places);

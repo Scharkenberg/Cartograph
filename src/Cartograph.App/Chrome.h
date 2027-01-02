@@ -72,6 +72,7 @@ struct Chrome
 	void Avoid(winrt::Cartograph::Maps::RouteOptions const& options); // on this route
 	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; SetTransit(false); } // of the next route
 	void SetTransit(bool on); // public transport instead
+	void SetTime(winrt::Windows::Foundation::DateTime time, bool arrive); // of the open route, or else of the open stop
 	void OpenTrip();
 	::Tracks& MyTracks() { return m_tracks; }
 	void OpenLink(std::wstring const& link); // "geo:51.05,13.74?q=..." or "ms-drive-to:?destination.latitude=51.05&..."
@@ -121,6 +122,9 @@ private:
 	void ListPlatforms(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
 	winrt::fire_and_forget ShowRide(winrt::Cartograph::Maps::Departure departure);
 	void WriteTripTime();
+	void SetTripTime(std::optional<winrt::Windows::Foundation::DateTime> time, bool arrive);
+	void WriteDepartTime();
+	void SetDepartTime(std::optional<winrt::Windows::Foundation::DateTime> time);
 	winrt::fire_and_forget FindTrips(int more);
 	winrt::fire_and_forget RenewTrips(); // with the delays of now
 	void ShowTrip();
@@ -252,7 +256,7 @@ private:
 	size_t m_trip{}; // the chosen one
 	winrt::Cartograph::Maps::Connection m_reminded{ nullptr }; // the one with notifications
 	uint64_t m_tripsAt{}; // when they were asked for, in milliseconds since Windows started
-	std::optional<winrt::Windows::Foundation::DateTime> m_tripTime; // none: now
+	std::optional<winrt::Windows::Foundation::DateTime> m_tripTime, m_departTime; // of the route, and of the departures at a stop; none: now
 	std::vector<winrt::Cartograph::Maps::Departure> m_departures;
 	winrt::Cartograph::Maps::Connection m_ride{ nullptr }; // of a departure
 	winrt::hstring m_rideOf;

@@ -128,7 +128,11 @@ namespace carto
 			{
 				auto by = Vehicle::Walk;
 				for (uint32_t v = m_visitsAt[stop]; v < m_visitsAt[stop + 1]; ++v)
-					if (auto const b = m_lines[m_patterns[m_visits[v].pattern].line].by; by == Vehicle::Walk || b < by) by = b;
+				{
+					auto const b = m_lines[m_patterns[m_visits[v].pattern].line].by;
+					s.vehicles |= 1u << int(b);
+					if (by == Vehicle::Walk || b < by) by = b;
+				}
 				if (by == Vehicle::Walk) continue;
 				if (s.by == Vehicle::Walk || by < s.by) { s.by = by; places.clear(); }
 				if (by == s.by) places.push_back(m_stops[stop].at);
@@ -297,7 +301,7 @@ namespace carto
 	std::optional<uint32_t> Transit::Find(Point at, std::string_view name, std::string_view kind) const
 	{
 		if (!IsStop(kind)) return {};
-		bool const rail = kind == "station" || kind == "halt" || kind == "railway_station" || kind == "railway";
+		bool const rail = kind == "station" || kind == "halt" || kind == "railway";
 		auto const wanted = StopKey(name);
 		std::optional<uint32_t> best;
 		double least = 1e9;
@@ -308,7 +312,7 @@ namespace carto
 			double const away = Meters(at, m_stops[n.stop].at);
 			int const match = MatchStop(wanted, StopKey(m_names[s.name]), StopKey(s.shortName));
 			bool const sameKind = rail == (s.by <= Vehicle::Subway);
-			if (!match && !(away < (rail ? 150 : 50) && (sameKind || !rail))) continue;
+			if (!IsSame(kind, match, away, s.vehicles)) continue;
 			if (double const cost = away + (match == 2 ? 0 : match ? 1000 : 2000) + (sameKind ? 0 : 200); cost < least) { least = cost; best = station; }
 		}
 		return best;
@@ -352,26 +356,33 @@ namespace carto
 		}
 	}
 
-	std::vector<uint32_t> Transit::StationsAt(Point at, std::string_view name) const
+	bool Transit::IsSame(std::string_view kind, int match, double away, uint32_t vehicles)
+	{
+		auto const any = [&](std::initializer_list<Vehicle> list) { return std::any_of(list.begin(), list.end(), [&](Vehicle v) { return (vehicles >> int(v) & 1) != 0; }); };
+		bool const ferry = kind == "ferry_terminal", rail = kind == "station" || kind == "halt" || kind == "railway";
+		bool const fits = kind.empty() || (ferry ? any({ Vehicle::Ferry }) : rail ? any({ Vehicle::Train, Vehicle::Suburban, Vehicle::Subway, Vehicle::Cable }) : any({ Vehicle::Tram, Vehicle::Bus, Vehicle::Cable }));
+		if (match == 2) return away <= 400 && (fits || !ferry); // trains and trams often share a name
+		return fits && away <= (match ? rail ? 400 : 150 : rail ? 150 : 30);
+	}
+
+	std::vector<uint32_t> Transit::StationsAt(Point at, std::string_view name, std::string_view kind) const
 	{
 		auto const wanted = StopKey(name);
 		std::vector<uint32_t> named;
-		int best = 1;
-		std::optional<uint32_t> closest;
-		double least = 250;
+		std::optional<uint32_t> other;
+		int best = 0;
+		double least = 1e9;
 		for (auto const& n : Around(at, 400, 0))
 		{
 			auto const station = m_stops[n.stop].station;
+			auto const& s = m_stations[station];
 			double const away = Meters(at, m_stops[n.stop].at);
-			if (away < least) { least = away; closest = station; }
-			if (std::find(named.begin(), named.end(), station) != named.end()) continue;
-			int const match = MatchStop(wanted, StopKey(m_names[m_stations[station].name]), StopKey(m_stations[station].shortName));
-			if (match < best) continue;
-			if (match > best) named.clear();
-			best = match;
-			named.push_back(station);
+			int const match = MatchStop(wanted, StopKey(m_names[s.name]), StopKey(s.shortName));
+			if (!IsSame(kind, match, away, s.vehicles)) continue;
+			if (match == 2) { if (std::find(named.begin(), named.end(), station) == named.end()) named.push_back(station); }
+			else if (match > best || (match == best && away < least)) { best = match; least = away; other = station; }
 		}
-		if (named.empty() && closest) named.push_back(*closest);
+		if (named.empty() && other) named.push_back(*other);
 		return named;
 	}
 

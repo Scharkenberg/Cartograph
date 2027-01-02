@@ -572,7 +572,7 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		co_await resume_background();
 		std::vector<Departure> all;
-		for (auto const& d : transport->Departures(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), ToMinute(from), most, live))
+		for (auto const& d : transport->Departures(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), to_string(stop.Kind), ToMinute(from), most, live))
 			// The id of a trip in a timetable is where it stands there.
 			all.push_back({ static_cast<Vehicle>(d.by), to_hstring(d.line), to_hstring(d.toward), to_hstring(d.platform), ToTime(d.planned), ToTime(d.at), d.live, d.cancelled,
 				d.id.empty() ? L":" + to_hstring(d.trip) + L":" + to_hstring(d.stop) + L":" + to_hstring(d.day) : to_hstring(d.id), d.moved });

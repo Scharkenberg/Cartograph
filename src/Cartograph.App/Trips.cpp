@@ -75,7 +75,49 @@ namespace
 		return badge;
 	}
 
+	TextBlock Notice(std::wstring const& text)
+	{
+		auto const block = Words(text, 14, false, 0.7);
+		block.Margin({ 14, 8, 14, 8 });
+		return block;
+	}
+
 	int MinutesBetween(DateTime from, DateTime to) { return static_cast<int>(std::chrono::floor<std::chrono::minutes>(to - from).count()); }
+
+	bool IsSameDay(DateTime a, DateTime b)
+	{
+		Windows::Globalization::DateTimeFormatting::DateTimeFormatter const day(L"shortdate");
+		return day.Format(a) == day.Format(b);
+	}
+
+	// "14:30", and the day when it is another one.
+	std::wstring ClockAndDay(DateTime time, DateTime today)
+	{
+		return Clock(time) + (IsSameDay(time, today) ? L"" : L", " + std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter(L"dayofweek.abbreviated day month.abbreviated").Format(time)));
+	}
+
+	DateTime Picked(CalendarDatePicker const& day, TimePicker const& clock)
+	{
+		auto const date = day.Date();
+		auto const time = std::chrono::duration_cast<std::chrono::minutes>(clock.Time()).count();
+		Windows::Globalization::Calendar calendar;
+		calendar.ChangeClock(L"24HourClock");
+		calendar.SetDateTime(date ? date.Value() : winrt::clock::now());
+		calendar.Hour(static_cast<int32_t>(time / 60));
+		calendar.Minute(static_cast<int32_t>(time % 60));
+		calendar.Second(0);
+		calendar.Nanosecond(0);
+		return calendar.GetDateTime();
+	}
+
+	void Pick(CalendarDatePicker const& day, TimePicker const& clock, DateTime time)
+	{
+		Windows::Globalization::Calendar calendar;
+		calendar.ChangeClock(L"24HourClock");
+		calendar.SetDateTime(time);
+		clock.Time(std::chrono::hours(calendar.Hour()) + std::chrono::minutes(calendar.Minute()));
+		day.Date(time);
+	}
 
 	// The planned time, and how late it is when that is known; on time it is green.
 	StackPanel Timed(DateTime planned, DateTime time, bool live, double size, bool strong = false)
@@ -254,35 +296,33 @@ void Chrome::StartTrips()
 		if (open) WriteTripTime();
 	});
 	for (auto const& [name, arrive] : { std::pair{ L"TripLeave", false }, { L"TripArrive", true } })
-		Find<Primitives::ToggleButton>(name).Click([this, arrive = arrive](auto&&, auto&&) {
-			m_tripArrive = arrive;
-			if (!m_tripTime) m_tripTime = winrt::clock::now();
-			FindRoute();
-		});
+		Find<Primitives::ToggleButton>(name).Click([this, arrive = arrive](auto&&, auto&&) { SetTripTime(m_tripTime.value_or(winrt::clock::now()), arrive); });
 	Find<Button>(L"TripNow").Click([this](auto&&, auto&&) {
-		m_tripTime.reset();
-		m_tripArrive = false;
 		Find(L"TripPanel").Visibility(Visibility::Collapsed);
-		FindRoute();
+		SetTripTime({}, false);
 	});
-	auto const clock = Find<TimePicker>(L"TripClock");
-	auto const day = Find<CalendarDatePicker>(L"TripDay");
+	Find<Button>(L"DepartWhen").Click([this](auto&&, auto&&) {
+		auto const panel = Find(L"DepartPanel");
+		bool const open = panel.Visibility() == Visibility::Collapsed;
+		panel.Visibility(Shown(open));
+		if (open) WriteDepartTime();
+	});
+	Find<Button>(L"DepartNow").Click([this](auto&&, auto&&) {
+		Find(L"DepartPanel").Visibility(Visibility::Collapsed);
+		SetDepartTime({});
+	});
 	auto const taken = [this] {
 		if (m_settingTrip) return;
-		auto const date = Find<CalendarDatePicker>(L"TripDay").Date();
-		auto const time = std::chrono::duration_cast<std::chrono::minutes>(Find<TimePicker>(L"TripClock").Time()).count();
-		Windows::Globalization::Calendar calendar;
-		calendar.ChangeClock(L"24HourClock");
-		calendar.SetDateTime(date ? date.Value() : winrt::clock::now());
-		calendar.Hour(static_cast<int32_t>(time / 60));
-		calendar.Minute(static_cast<int32_t>(time % 60));
-		calendar.Second(0);
-		if (m_tripTime == calendar.GetDateTime()) return;
-		m_tripTime = calendar.GetDateTime();
-		FindRoute();
+		if (auto const time = Picked(Find<CalendarDatePicker>(L"TripDay"), Find<TimePicker>(L"TripClock")); m_tripTime != time) SetTripTime(time, m_tripArrive);
 	};
-	clock.TimeChanged([taken](auto&&, auto&&) { taken(); });
-	day.DateChanged([taken](auto&&, auto&&) { taken(); });
+	auto const chosen = [this] {
+		if (m_settingTrip) return;
+		if (auto const time = Picked(Find<CalendarDatePicker>(L"DepartDay"), Find<TimePicker>(L"DepartClock")); m_departTime != time) SetDepartTime(time);
+	};
+	Find<TimePicker>(L"TripClock").TimeChanged([taken](auto&&, auto&&) { taken(); });
+	Find<CalendarDatePicker>(L"TripDay").DateChanged([taken](auto&&, auto&&) { taken(); });
+	Find<TimePicker>(L"DepartClock").TimeChanged([chosen](auto&&, auto&&) { chosen(); });
+	Find<CalendarDatePicker>(L"DepartDay").DateChanged([chosen](auto&&, auto&&) { chosen(); });
 }
 
 void Chrome::SetTransit(bool on)
@@ -314,10 +354,13 @@ void Chrome::BeginDepartures()
 	m_rideOf.clear();
 	m_allDepartures = m_departuresKnown = false;
 	// They stay when one goes from one to another.
-	if (!m_spot || std::none_of(m_platforms.begin(), m_platforms.end(), [&](StopPlatform const& p) { return IsSamePlace(p.Place, *m_spot); })) { m_platforms.clear(); m_platformsOpen = false; }
+	if (!m_spot || std::none_of(m_platforms.begin(), m_platforms.end(), [&](StopPlatform const& p) { return IsSamePlace(p.Place, *m_spot); })) { m_platforms.clear(); m_platformsOpen = false; m_departTime.reset(); Find(L"DepartPanel").Visibility(Visibility::Collapsed); }
 	ListDepartures();
 	DrawTrip();
-	if (!m_spot || MapView::CategoryOf(m_spot->Kind) != Cartograph::Maps::Highlight::Stops) return;
+	bool const isStop = m_spot && MapView::CategoryOf(m_spot->Kind) == Cartograph::Maps::Highlight::Stops;
+	Find(L"DepartTime").Visibility(Shown(isStop));
+	if (!isStop) return;
+	WriteDepartTime();
 	FindPlatforms();
 	FindLines();
 	FindDepartures();
@@ -330,7 +373,7 @@ fire_and_forget Chrome::FindDepartures()
 	int const mine = ++m_departs;
 	auto const spot = *m_spot;
 	std::vector<Departure> found;
-	try { for (auto const& d : co_await m_map.GetDeparturesAsync(spot, winrt::clock::now(), m_allDepartures ? 40 : 12)) found.push_back(d); }
+	try { for (auto const& d : co_await m_map.GetDeparturesAsync(spot, m_departTime.value_or(winrt::clock::now()), m_allDepartures ? 40 : 12)) found.push_back(d); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_departs || !m_spot || *m_spot != spot) co_return;
 	m_departuresKnown = true;
@@ -507,16 +550,14 @@ void Chrome::ListDepartures()
 {
 	auto const list = Find<StackPanel>(L"SpotDepartures");
 	list.Children().Clear();
-	auto const now = winrt::clock::now();
-	m_departures.erase(std::remove_if(m_departures.begin(), m_departures.end(), [&](Departure const& d) { return d.Time < now - std::chrono::minutes(1); }), m_departures.end());
+	auto const now = winrt::clock::now(), from = m_departTime.value_or(now);
+	if (!m_departTime) std::erase_if(m_departures, [&](Departure const& d) { return d.Time < now - std::chrono::minutes(1); });
 	if (!m_spot) return;
 	ListPlatforms(list);
 	if (m_departures.empty())
 	{
 		if (!m_departuresKnown) return;
-		auto const none = Words(L"No departures", 14, false, 0.7);
-		none.Margin({ 14, 8, 14, 12 });
-		list.Children().Append(none);
+		list.Children().Append(Notice(L"No departures"));
 		ListLines(list);
 		return;
 	}
@@ -528,7 +569,7 @@ void Chrome::ListDepartures()
 		text.erase(0, text.find_first_not_of(L" ,", town.size()));
 		return text.empty() || text.front() == L'(' ? std::wstring(name) : text;
 	};
-	Windows::Globalization::DateTimeFormatting::DateTimeFormatter const day(L"shortdate"), weekday(L"dayofweek.abbreviated");
+	auto day = from; // of what is listed
 	size_t const most = m_allDepartures ? m_departures.size() : 5;
 	for (size_t i = 0; i < m_departures.size() && i < most; ++i)
 	{
@@ -546,6 +587,16 @@ void Chrome::ListDepartures()
 		}
 		when.VerticalAlignment(VerticalAlignment::Center);
 		int const minutes = std::max(0, MinutesBetween(now, d.Time));
+		bool const soon = !m_departTime && minutes < 60; // tells how long it takes
+		if (!soon && !IsSameDay(d.Planned, day))
+		{
+			// What goes on another day must not look like the next ride.
+			if (!i) list.Children().Append(Notice(IsSameDay(from, now) ? L"No more departures today" : L"No more departures that day"));
+			auto const caption = Words(IsSameDay(d.Planned, now + std::chrono::hours(24)) ? L"Tomorrow" : std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter(L"dayofweek.full day month.full").Format(d.Planned)), 14, true);
+			caption.Margin({ 14, i ? 10.0 : 0.0, 14, 4 });
+			list.Children().Append(caption);
+			day = d.Planned;
+		}
 		if (d.IsCancelled)
 		{
 			auto const text = Words(L"Cancelled", 13);
@@ -554,19 +605,13 @@ void Chrome::ListDepartures()
 			when.Children().Append(text);
 			where.Opacity(0.5);
 		}
-		else if (minutes < 60)
+		else if (soon)
 		{
 			auto const text = Words(minutes ? std::to_wstring(minutes) + L" min" : L"Now", 14, true);
 			text.HorizontalAlignment(HorizontalAlignment::Right);
 			when.Children().Append(text);
 		}
-		else if (day.Format(d.Planned) != day.Format(now))
-		{
-			auto const text = Words(std::wstring(weekday.Format(d.Planned)), 12, false, 0.7);
-			text.HorizontalAlignment(HorizontalAlignment::Right);
-			when.Children().Append(text);
-		}
-		auto const clock = Timed(d.Planned, d.Time, d.IsLive && !d.IsCancelled, minutes < 60 || d.IsCancelled ? 12 : 14);
+		auto const clock = Timed(d.Planned, d.Time, d.IsLive && !d.IsCancelled, soon || d.IsCancelled ? 12 : 14);
 		clock.HorizontalAlignment(HorizontalAlignment::Right);
 		if (d.IsLive && !d.IsCancelled) // colors are hard to tell in the sun
 		{
@@ -652,27 +697,50 @@ void Chrome::OpenTrip()
 
 void Chrome::WriteTripTime()
 {
-	Find(L"TripTime").Visibility(Shown(m_transit));
-	if (!m_transit) return;
 	auto const time = m_tripTime.value_or(winrt::clock::now());
-	std::wstring text = L"Leave now";
-	if (m_tripTime)
-	{
-		using Windows::Globalization::DateTimeFormatting::DateTimeFormatter;
-		DateTimeFormatter const day(L"shortdate");
-		text = (m_tripArrive ? L"Arrive by " : L"Leave at ") + Clock(time);
-		if (day.Format(time) != day.Format(winrt::clock::now())) text += L", " + std::wstring(DateTimeFormatter(L"dayofweek.abbreviated day month.abbreviated").Format(time));
-	}
-	Find<TextBlock>(L"TripWhenText").Text(text);
+	Find<TextBlock>(L"TripWhenText").Text(m_tripTime ? (m_tripArrive ? L"Arrive by " : L"Leave at ") + ClockAndDay(time, winrt::clock::now()) : L"Leave now");
 	Find<Primitives::ToggleButton>(L"TripLeave").IsChecked(!m_tripArrive);
 	Find<Primitives::ToggleButton>(L"TripArrive").IsChecked(m_tripArrive);
 	m_settingTrip = true;
-	Windows::Globalization::Calendar calendar;
-	calendar.ChangeClock(L"24HourClock");
-	calendar.SetDateTime(time);
-	Find<TimePicker>(L"TripClock").Time(std::chrono::hours(calendar.Hour()) + std::chrono::minutes(calendar.Minute()));
-	Find<CalendarDatePicker>(L"TripDay").Date(time);
+	Pick(Find<CalendarDatePicker>(L"TripDay"), Find<TimePicker>(L"TripClock"), time);
 	m_settingTrip = false;
+}
+
+void Chrome::SetTripTime(std::optional<DateTime> time, bool arrive)
+{
+	m_tripTime = time;
+	m_tripArrive = arrive;
+	if (m_transit) { FindRoute(); return; }
+	WriteTripTime(); // the way stays the same, only its times change
+	ListRoutes();
+}
+
+void Chrome::WriteDepartTime()
+{
+	auto const time = m_departTime.value_or(winrt::clock::now());
+	Find<TextBlock>(L"DepartWhenText").Text(m_departTime ? L"From " + ClockAndDay(time, winrt::clock::now()) : L"Now");
+	m_settingTrip = true;
+	Pick(Find<CalendarDatePicker>(L"DepartDay"), Find<TimePicker>(L"DepartClock"), time);
+	m_settingTrip = false;
+}
+
+void Chrome::SetDepartTime(std::optional<DateTime> time)
+{
+	m_departTime = time;
+	WriteDepartTime();
+	m_departures.clear();
+	m_ride = nullptr;
+	m_rideOf.clear();
+	m_allDepartures = m_departuresKnown = false;
+	ListDepartures();
+	DrawTrip();
+	if (m_spot) FindDepartures();
+}
+
+void Chrome::SetTime(DateTime time, bool arrive)
+{
+	if (m_bar == Bar::Spot) SetDepartTime(time);
+	else SetTripTime(time, arrive);
 }
 
 // more: 1 for later ones, -1 for earlier ones, 0 for a new search.

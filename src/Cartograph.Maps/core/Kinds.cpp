@@ -29,7 +29,7 @@ namespace carto
 			{ Category::Fuel, "fuel" },
 			{ Category::Charging, "charging_station" },
 			{ Category::Hydrogen, "hydrogen_station" },
-			{ Category::Stops, "bus railway bus_stop tram_stop station railway_station halt bus_station ferry_terminal subway_entrance train_station_entrance aerialway_station aerodrome airport terminal" },
+			{ Category::Stops, "bus railway bus_stop tram_stop station halt bus_station ferry_terminal subway_entrance train_station_entrance aerialway_station aerodrome airport terminal" },
 			{ Category::Toilets, "toilets" },
 			{ Category::Parking, "parking parking_entrance parking_space bicycle_parking motorcycle_parking rest_area services" },
 			{ Category::Health, "hospital pharmacy doctors doctor clinic dentist veterinary chemist optician hearing_aids medical_supply nursing_home social_facility physiotherapist psychotherapist alternative laboratory midwife podiatrist "
@@ -40,7 +40,7 @@ namespace carto
 				"bowling_alley adult_gaming_centre amusement_arcade beach beach_resort sauna spa_resort picnic_site picnic_table bbq firepit dog_park nature_reserve bird_hide fishing escape_game trampoline_park disc_golf_course tanning_salon "
 				"bathing_place public_bath sports_hall resort leisure outdoor_seating shelter recreation_ground common hackerspace boat_rental casino gambling nightclub" },
 			{ Category::Culture, "museum theatre cinema arts_centre gallery art_gallery library planetarium community_centre events_venue concert_hall music_venue conference_centre exhibition_centre public_bookcase studio cultural_centre music_school" },
-			{ Category::Sights, "attraction castle monument memorial artwork viewpoint zoo theme_park aquarium place_of_worship church cathedral chapel mosque synagogue temple monastery ruins fort landmark archaeological_site manor tower "
+			{ Category::Sights, "attraction castle railway_station monument memorial artwork viewpoint zoo theme_park aquarium place_of_worship church cathedral chapel mosque synagogue temple monastery ruins fort landmark archaeological_site manor tower "
 				"wayside_cross wayside_shrine boundary_stone city_gate citywalls building battlefield tomb wreck mine mine_shaft aircraft locomotive tank ship stone pillory cannon historic peak volcano cave_entrance waterfall spring hot_spring "
 				"rock cliff arch geyser windmill watermill lighthouse obelisk bridge observatory water_tower tree_row fountain" },
 			{ Category::Shops, "shop grocery clothing_store alcohol_shop laundry music car supermarket convenience clothes fashion shoes books book butcher florist hairdresser beauty mobile_phone jewelry greengrocer newsagent stationery tobacco "
@@ -96,7 +96,7 @@ namespace carto
 	{
 		static auto const all = [] {
 			std::unordered_map<std::string_view, int> map;
-			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium peak", ' ')) map.emplace(word, 0);
+			for (auto const word : Split("station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium peak", ' ')) map.emplace(word, 0);
 			for (auto const word : Split("tourist_office castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
 			for (auto const word : Split("charging_station parking parking_entrance atm parcel_locker toilets playground pitch fitness_station bicycle_rental bicycle_repair_station picnic_site bbq garden", ' ')) map.emplace(word, 3);
 			for (auto const word : Split("rock climbing_rock stone cliff tree_row artwork memorial tomb cannon pillory wayside_cross wayside_shrine boundary_stone fountain information public_bookcase outdoor_seating shelter picnic_table firepit vending_machine post_box "
@@ -134,7 +134,7 @@ namespace carto
 
 	bool IsStop(std::string_view kind)
 	{
-		for (std::string_view const k : { "bus_stop", "tram_stop", "station", "halt", "bus_station", "railway_station", "bus", "railway", "ferry_terminal" }) if (kind == k) return true;
+		for (std::string_view const k : { "bus_stop", "tram_stop", "station", "halt", "bus_station", "bus", "railway", "ferry_terminal" }) if (kind == k) return true;
 		return false;
 	}
 

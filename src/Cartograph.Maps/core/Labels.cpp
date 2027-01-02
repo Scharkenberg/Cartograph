@@ -222,7 +222,7 @@ namespace carto
 					if (at.x < -margin || at.y < -margin || at.x > camera.width + margin || at.y > camera.height + margin) continue;
 					if (replaced && !tile.mesh->fromRegion && p.category == Category::Stops && replaced(tile, p)) continue;
 					// A railway station comes before the bus station next to it.
-					bool const rail = !own && (kind == "station" || kind == "railway_station" || kind == "halt" || kind == "railway");
+					bool const rail = !own && (kind == "station" || kind == "halt" || kind == "railway");
 					Dot dot{ tile.mesh.get(), &p, anchor, at, grade, rail ? 0 : Mix(tile.mesh->NameOf(p)) };
 					// What it is shows on its disc. Among chosen places that says nothing, and small things stay small.
 					if (IsStation(p.category) || isPlatform(p) || (!some && own < SmallThing))

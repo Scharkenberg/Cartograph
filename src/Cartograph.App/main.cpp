@@ -222,7 +222,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "everything" shows all kinds of places, "settings" and "area" open those,
 	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, "turning" turns the map for ten seconds, "blur" blurs below the panels even where it is slow, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// by "bike", on "foot" or by public "transit" ("timetable": without the network; "trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
+	// by "bike", on "foot" or by public "transit" ("timetable": without the network; "trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns. "later=hours" leaves then, or arrives by then ("arriveby").
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -326,6 +326,12 @@ struct App : ApplicationT<App>
 					if (aim) chrome->AimAt(spot);
 					else chrome->ShowSpot(spot);
 				}
+			if (auto const at = arguments.find(L"later="); at != arguments.npos) // hours from now; "arriveby" then
+			{
+				co_await resume_after(std::chrono::seconds(4));
+				co_await resume_foreground(dispatcher);
+				chrome->SetTime(winrt::clock::now() + std::chrono::hours(_wtoi(arguments.c_str() + at + 6)), Has(L"arriveby"));
+			}
 			if (Has(L"trip"))
 			{
 				co_await resume_after(std::chrono::seconds(8));

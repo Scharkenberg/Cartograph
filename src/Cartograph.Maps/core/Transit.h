@@ -104,8 +104,11 @@ namespace carto
 		static constexpr uint8_t PlatformRank = 21;
 		void AddStops(TileId tile, TileMesh& to) const;
 
-		// The stations that a stop on the map belongs to: those with its name around it, or else the closest one.
-		std::vector<uint32_t> StationsAt(Point at, std::string_view name) const;
+		// Whether what leaves from somewhere leaves from this stop: how well the names match (MatchStop), how many meters it is
+		// away, and a bit for each Vehicle there. Another stop close by is not it, so that nobody waits where nothing comes.
+		static bool IsSame(std::string_view kind, int match, double away, uint32_t vehicles);
+		// The stations that a stop on the map is: those with its very name, or else the closest one that IsSame.
+		std::vector<uint32_t> StationsAt(Point at, std::string_view name, std::string_view kind = {}) const;
 		std::string const& NameOf(uint32_t station) const { return m_names[m_stations[station].name]; }
 		Point PlaceOf(uint32_t station) const { return m_stations[station].at; }
 		std::vector<Departure> Departures(uint32_t station, int64_t from, size_t most, Platform const* only = nullptr) const;
@@ -117,7 +120,7 @@ namespace carto
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive, size_t most, std::function<bool()> const& stop = {}) const;
 
 	private:
-		struct Station { uint32_t name, first, count; Point at; Vehicle by{ Vehicle::Walk }; std::string shortName; }; // by: the greatest that stops there
+		struct Station { uint32_t name, first, count; Point at; Vehicle by{ Vehicle::Walk }; std::string shortName; uint32_t vehicles{}; }; // by: the greatest that stops there; vehicles: a bit for each
 		struct Stop { uint32_t station, platform; Point at; };
 		struct Line { uint32_t name, agency; Vehicle by; };
 		struct Pattern { uint32_t line, toward, first, count, times, trips, tripCount; }; // first: in m_calls; times: in m_times

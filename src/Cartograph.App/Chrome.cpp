@@ -2391,9 +2391,10 @@ void Chrome::ListRoutes()
 		length.Text(Length(route.Meters()) + (climbs ? L"  \u2191 " + Length(route.Climb()) + (chosen ? L"  \u2193 " + Length(route.Descent()) : L"") : L""));
 		length.FontSize(13);
 		length.Opacity(chosen ? 0.7 : 1); // the whole row is paler
-		auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::minutes(Minutes(route.Seconds())));
+		auto const takes = std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::minutes(Minutes(route.Seconds())));
+		auto const start = m_tripTime.value_or(winrt::clock::now()), end = m_tripArrive ? start - takes : start + takes;
 		int const more = Minutes(route.Seconds()) - Minutes(m_route.Seconds()); // as the times are shown
-		aside.Text(chosen ? hstring(Clock(arrival))
+		aside.Text(chosen ? hstring((!m_tripTime ? L"" : m_tripArrive ? L"Leave " : L"Arrive ") + Clock(end))
 			: hstring(more == 0 ? std::wstring() : (more > 0 ? L"+" : L"\u2212") + TimeText(std::abs(more) * 60)));
 		aside.FontSize(14);
 		aside.HorizontalAlignment(HorizontalAlignment::Right);
