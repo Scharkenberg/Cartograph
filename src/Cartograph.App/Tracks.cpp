@@ -451,7 +451,9 @@ void Tracks::Write()
 	auto const heights = HeightsOf(track->gpx, 160);
 	show(L"TrackHeights", heights.size() > 2);
 	show(L"TrackHere", heights.size() > 2 && !own && m_at && m_place.off <= 50);
-	Find(L"TrackHere").Margin({ m_place.done / std::max(1.0, sums.meters) * Find(L"TrackFacts").ActualWidth(), 8, 0, 0 });
+	auto const sides = Find<Grid>(L"TrackHere").ColumnDefinitions();
+	sides.GetAt(0).Width(GridLengthHelper::FromValueAndType(m_place.done, GridUnitType::Star));
+	sides.GetAt(1).Width(GridLengthHelper::FromValueAndType(std::max(1.0, sums.meters - m_place.done), GridUnitType::Star));
 	if (heights.size() <= 2) return;
 	auto const [low, high] = std::minmax_element(heights.begin(), heights.end());
 	double const bottom = std::max(20.0, *high - *low) * 1.15; // a flat way looks flat
