@@ -206,7 +206,10 @@ namespace carto
 	std::vector<std::shared_ptr<Transit const>> Transport::Timetables()
 	{
 		std::lock_guard const lock(m_lock);
-		std::vector<std::shared_ptr<Transit const>> all;
+		if (m_listed == m_changes + 1) return m_list;
+		auto& all = m_list;
+		all.clear();
+		m_listed = m_changes + 1;
 		WIN32_FIND_DATAW found;
 		HANDLE const search = FindFirstFileExW((m_folder + L"\\*.transit").c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, 0);
 		if (search == INVALID_HANDLE_VALUE) return all;
