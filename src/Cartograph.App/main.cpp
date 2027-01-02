@@ -313,18 +313,6 @@ struct App : ApplicationT<App>
 				co_await resume_foreground(dispatcher);
 				chrome->OpenTrip();
 			}
-			if (auto const at = arguments.find(L"press="); at != arguments.npos) // buttons by their names, as in "press=RouteTo,SearchClose"
-			{
-				std::wstringstream names(arguments.substr(at + 6, arguments.find(L' ', at) - at - 6));
-				for (std::wstring name; std::getline(names, name, L',');)
-				{
-					co_await resume_after(std::chrono::seconds(2));
-					co_await resume_foreground(dispatcher);
-					auto const named = chrome->Root().FindName(name);
-					auto const list = named.try_as<Controls::Panel>(); // the first one of a list
-					if (auto const button = (list && list.Children().Size() ? list.Children().GetAt(0) : named).try_as<Controls::Button>()) Automation::Peers::ButtonAutomationPeer(button).Invoke();
-				}
-			}
 			if (auto const go = arguments.find(L"drive="); go != arguments.npos && swscanf_s(arguments.c_str() + go, L"drive=%lf", &latitude) == 1)
 			{
 				co_await resume_after(std::chrono::milliseconds(1500));
@@ -347,6 +335,18 @@ struct App : ApplicationT<App>
 					co_await resume_after(std::chrono::seconds(2));
 					co_await resume_foreground(dispatcher);
 					chrome->Root().FindName(L"Detour").as<Controls::Slider>().Value(4);
+				}
+			}
+			if (auto const at = arguments.find(L"press="); at != arguments.npos) // buttons by their names, as in "press=RouteTo,SearchClose"
+			{
+				std::wstringstream names(arguments.substr(at + 6, arguments.find(L' ', at) - at - 6));
+				for (std::wstring name; std::getline(names, name, L',');)
+				{
+					co_await resume_after(std::chrono::seconds(2));
+					co_await resume_foreground(dispatcher);
+					auto const named = chrome->Root().FindName(name);
+					auto const list = named.try_as<Controls::Panel>(); // the first one of a list
+					if (auto const button = (list && list.Children().Size() ? list.Children().GetAt(0) : named).try_as<Controls::Button>()) Automation::Peers::ButtonAutomationPeer(button).Invoke();
 				}
 			}
 		}

@@ -21,7 +21,7 @@ namespace carto
 	struct Name { Text kind; int rank; std::string text; std::vector<TilePoint> line; }; // one point, or the way of a road
 
 	// A shop, a stop or the like. There are thousands in the middle of a city, so they stay small.
-	struct Poi { int16_t x, y; uint32_t text; Category category; uint8_t rank, nameSize, kindSize, energies; }; // energies: of a station
+	struct Poi { int16_t x, y; uint32_t text; Category category; uint8_t rank, nameSize, kindSize; uint16_t energies; }; // energies: of a station
 
 	struct HouseNumber { int16_t x, y; uint32_t text; uint8_t size; };
 

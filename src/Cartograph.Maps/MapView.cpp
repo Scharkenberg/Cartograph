@@ -304,7 +304,7 @@ namespace winrt::Cartograph::Maps::implementation
 
 	void MapView::CarRunsOn(Energies value)
 	{
-		m_settings.highlight.energies = static_cast<uint8_t>(value);
+		m_settings.highlight.energies = static_cast<uint16_t>(value);
 		if (m_engine) m_engine->SetHighlight(m_settings.highlight);
 	}
 

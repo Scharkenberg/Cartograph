@@ -13,7 +13,7 @@ std::wstring OpenText(std::wstring_view hours, bool& open, double ahead = 0); //
 // "Mo-Fr 08:00-18:00; PH off" as people would write it, a line for each part.
 std::wstring Hours(std::wstring_view text);
 // What someone who chooses between several places wants to know of each: "CCS 150 kW", "Italian" or "Free, 40 spaces". Often empty.
-std::wstring Gist(std::wstring_view kind, MoreDetails const& more);
+std::wstring Gist(std::wstring_view kind, MoreDetails const& more, uint32_t chosen); // of the chosen plugs the strongest
 // Fills the panels anew: what decides whether to go there, such as plugs, fees and heights, and the rest. `look` has the templates of ChromeXaml.h.
 void ShowMore(winrt::Windows::UI::Xaml::Controls::StackPanel const& sells, winrt::Windows::UI::Xaml::Controls::StackPanel const& panel, winrt::Windows::UI::Xaml::ResourceDictionary const& look, winrt::Cartograph::Maps::Spot const& spot, winrt::Cartograph::Maps::PlaceDetails const& details, MoreDetails const& more,
 	Station const* station, uint32_t chosen);

@@ -213,6 +213,7 @@ private:
 	::Drive m_drive;
 	::Tracks m_tracks;
 	bool m_goLive{}; // once the route is found
+	bool m_pausing{}; // the user looks for a place to stop at, and then the navigation goes on
 	bool m_rough{}; // the user's place is known only to some hundred meters
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
@@ -224,6 +225,8 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
 	std::wstring m_nearRows; // what their list shows
 	int m_nears{}; // searches for them so far
+	bool m_nearMost{}; // there are more than FindNearbyAsync gives
+	std::unordered_map<std::wstring, int> m_posts; // how many more chargers stand beside one, by point and name
 	struct Known { winrt::hstring hours; std::wstring gist; };
 	std::unordered_map<std::wstring, Known> m_hours; // by point and name; empty for most
 	bool m_folded{}; // without their list

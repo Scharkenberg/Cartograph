@@ -20,24 +20,26 @@ namespace carto
 	// What a station sells, as bits. The same values as Energies.
 	namespace Energy
 	{
-		enum : uint8_t { Petrol = 1, Diesel = 2, Lpg = 4, Cng = 8, Electric = 16, Hydrogen = 32 };
-		constexpr uint8_t Liquid = Petrol | Diesel | Lpg | Cng;
+		enum : uint16_t { Petrol = 1, Diesel = 2, Lpg = 4, Cng = 8, Electric = 16, Hydrogen = 32, Type2 = 64, Ccs = 128, Chademo = 256, OtherPlug = 512 }; // a plug that is none of these, as for bikes
+		constexpr uint16_t Liquid = Petrol | Diesel | Lpg | Cng, Plugs = Type2 | Ccs | Chademo | OtherPlug;
 	}
 	constexpr bool IsStation(Category c) { return c == Category::Fuel || c == Category::Charging || c == Category::Hydrogen; }
 	// When nothing more is known than what kind of station it is.
-	constexpr uint8_t EnergiesOf(Category c) { return c == Category::Fuel ? Energy::Petrol | Energy::Diesel : c == Category::Charging ? Energy::Electric : c == Category::Hydrogen ? Energy::Hydrogen : 0; }
+	constexpr uint16_t EnergiesOf(Category c) { return c == Category::Fuel ? Energy::Petrol | Energy::Diesel : c == Category::Charging ? Energy::Electric : c == Category::Hydrogen ? Energy::Hydrogen : 0; }
 
 	// Which places someone wants. The energies count for Stations only; none means all.
 	struct Wanted
 	{
 		Category category{};
-		uint8_t energies{};
-		Wanted(Category c = Category::Other, uint8_t e = 0) : category(c), energies(e) {}
-		bool Has(Category own, uint8_t sells) const
+		uint16_t energies{};
+		Wanted(Category c = Category::Other, uint16_t e = 0) : category(c), energies(e) {}
+		bool Has(Category own, uint16_t sells) const
 		{
-			if (category == Category::Stations) return IsStation(own) && (!energies || (sells & energies));
+			// A charger without the car's plug is none. Where nobody noted the plugs, it may have it.
+			if ((energies & Energy::Plugs) && (sells & Energy::Plugs) && !(sells & energies & Energy::Plugs)) sells = uint16_t(sells & ~Energy::Electric);
+			if (category == Category::Stations) return IsStation(own) && (!energies || (sells & energies & ~Energy::Plugs));
 			// A filling station can have a charger or hydrogen, too.
-			if (IsStation(category)) return IsStation(own) && (sells & (category == Category::Fuel ? uint8_t(Energy::Liquid) : EnergiesOf(category)));
+			if (IsStation(category)) return IsStation(own) && (sells & (category == Category::Fuel ? uint16_t(Energy::Liquid) : EnergiesOf(category)));
 			return own == category;
 		}
 	};
