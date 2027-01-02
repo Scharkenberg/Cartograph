@@ -4,6 +4,7 @@
 #include "Reminders.h"
 #include "Signs.h"
 #include <algorithm>
+#include <array>
 #include <cwctype>
 #include <functional>
 #include <limits>
@@ -25,7 +26,12 @@ using Windows::UI::Color;
 
 namespace
 {
-	constexpr Color Late{ 255, 214, 69, 58 }, OnTime{ 255, 46, 158, 91 };
+	// Small text, so they are darker on light and lighter on dark. All texts share them, so a new look needs no new list.
+	SolidColorBrush const& TimeBrush(bool late)
+	{
+		static auto const& brushes = *new std::array<SolidColorBrush, 2>; // never freed, as XAML is gone before statics are
+		return brushes[late];
+	}
 
 	// As on the map (Renderer.cpp).
 	Color LineColor(Vehicle by)
@@ -129,9 +135,9 @@ namespace
 		both.Children().Append(clock);
 		if (!live) return both;
 		int const late = MinutesBetween(planned, time);
-		if (!late) { clock.Foreground(SolidColorBrush(OnTime)); return both; }
+		if (!late) { clock.Foreground(TimeBrush(false)); return both; }
 		auto const more = Words((late < 0 ? L"\u2212" : L"+") + std::to_wstring(std::abs(late)), size);
-		more.Foreground(SolidColorBrush(late > 0 ? Late : OnTime));
+		more.Foreground(TimeBrush(late > 0));
 		more.Margin({ 4, 0, 0, 0 });
 		both.Children().Append(more);
 		return both;
@@ -235,7 +241,7 @@ namespace
 		if (!platform.empty() && end)
 		{
 			auto const text = Words(platform, 13);
-			if (stop.IsMoved) text.Foreground(SolidColorBrush(Late));
+			if (stop.IsMoved) text.Foreground(TimeBrush(true));
 			Put(row, text, 3);
 		}
 		Button button;
@@ -260,6 +266,12 @@ namespace
 	}
 
 	Visibility Shown(bool yes) { return yes ? Visibility::Visible : Visibility::Collapsed; }
+}
+
+void Chrome::ColorTimes(bool dark)
+{
+	TimeBrush(false).Color(dark ? Color{ 255, 79, 196, 130 } : Color{ 255, 20, 115, 62 });
+	TimeBrush(true).Color(dark ? Color{ 255, 255, 122, 110 } : Color{ 255, 190, 44, 34 });
 }
 
 void Chrome::StartTrips()
@@ -533,7 +545,18 @@ void Chrome::ListPlatforms(StackPanel const& list)
 		auto text = i ? detail(p) : L"All";
 		if (text.empty()) text = L"Arrivals"; // nothing leaves there
 		text[0] = static_cast<wchar_t>(std::towupper(text[0]));
-		auto const one = chip(text, i, 16);
+		// Without a number it is told by its place on the map and its direction.
+		auto const sign = Icon(L"\uE707", 16);
+		sign.Opacity(0.7);
+		auto const words = Words(text, 14);
+		words.Margin({ 14, 0, 0, 0 });
+		StackPanel both;
+		both.Orientation(Orientation::Horizontal);
+		both.Margin({ 14, 0, 14, 0 });
+		both.Children().Append(sign);
+		both.Children().Append(words);
+		auto const one = chip(text, i, 0);
+		one.Content(both);
 		one.HorizontalAlignment(HorizontalAlignment::Left);
 		list.Children().Append(one);
 	}
@@ -578,11 +601,14 @@ void Chrome::ListDepartures()
 		StackPanel where, when;
 		where.VerticalAlignment(VerticalAlignment::Center);
 		where.Margin({ 0, 0, 8, 0 });
-		where.Children().Append(Words(local(d.Toward), 14, open));
+		auto const goal = Words(local(d.Toward), 14, open);
+		goal.TextWrapping(TextWrapping::Wrap);
+		goal.MaxLines(2);
+		where.Children().Append(goal);
 		if (!d.Platform.empty())
 		{
 			auto const text = Words(PlatformText(d.By, d.Platform), 13);
-			if (d.IsMoved) text.Foreground(SolidColorBrush(Late));
+			if (d.IsMoved) text.Foreground(TimeBrush(true));
 			where.Children().Append(text);
 		}
 		when.VerticalAlignment(VerticalAlignment::Center);
@@ -600,7 +626,7 @@ void Chrome::ListDepartures()
 		if (d.IsCancelled)
 		{
 			auto const text = Words(L"Cancelled", 13);
-			text.Foreground(SolidColorBrush(Late));
+			text.Foreground(TimeBrush(true));
 			text.HorizontalAlignment(HorizontalAlignment::Right);
 			when.Children().Append(text);
 			where.Opacity(0.5);
@@ -632,7 +658,8 @@ void Chrome::ListDepartures()
 		Put(line, when, 2);
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(42);
+		row.Height(std::numeric_limits<double>::quiet_NaN());
+		row.MinHeight(42);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, std::wstring(Word(d.By)) + L" " + std::wstring(d.Line) + L", " + std::wstring(d.Toward) + L", " + Clock(d.Time) + (d.Platform.empty() ? L"" : L", " + PlatformText(d.By, d.Platform)) + (d.IsCancelled ? L", cancelled" : d.IsLive ? L", live" : L""));
 		row.Click([this, d](auto&&, auto&&) { ShowRide(d); });
@@ -874,7 +901,7 @@ void Chrome::ListTrips()
 			if (!leg.IsLive && !cancelled) break;
 			int const late = MinutesBetween(leg.From.PlannedDeparture, leg.From.Leaves);
 			auto const state = Words(cancelled ? L"Cancelled" : late > 0 ? L"+" + std::to_wstring(late) : L"On time", 12);
-			state.Foreground(SolidColorBrush(cancelled || late > 0 ? Late : OnTime));
+			state.Foreground(TimeBrush(cancelled || late > 0));
 			state.Margin({ 8, 0, 0, 0 });
 			top.Children().Append(state);
 			break;
@@ -1019,7 +1046,7 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 		if (leg.IsCancelled)
 		{
 			auto const text = Words(L"Cancelled", 13);
-			text.Foreground(SolidColorBrush(Late));
+			text.Foreground(TimeBrush(true));
 			Put(line, text, 4);
 		}
 		else if (leg.Stops > 1)

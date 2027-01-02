@@ -169,7 +169,7 @@ namespace carto
 		m_context->UpdateSubresource(m_constantBuffer.get(), 0, nullptr, &m_constants, 0, 0);
 	}
 
-	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers, bool walls, float fresh)
+	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, size_t below, uint32_t layers, bool walls, float fresh)
 	{
 		auto* const c = m_context.get();
 		if (!m_target)
@@ -274,7 +274,7 @@ namespace carto
 		// The kinds are bright on a dark map, where white would not stand out on them.
 		auto const& kind = theme.kinds[size_t(Category::Stops) - 1];
 		m_constants.palette[size_t(MarkColor::OnKind)] = kind.r * 0.3f + kind.g * 0.6f + kind.b * 0.1f > 0.5f ? Color{ 0.05f, 0.07f, 0.09f } : Color{ 1, 1, 1 };
-		auto const draw = [&](ID3D11Buffer* vertices, size_t count, Point center, double zoom, double bearing) {
+		auto const draw = [&](ID3D11Buffer* vertices, size_t first, size_t count, Point center, double zoom, double bearing) {
 			uint32_t const stride = sizeof(LabelVertex), offset = 0;
 			c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
 			m_constants.size[0] = float(std::exp2(camera.zoom - zoom));
@@ -284,15 +284,19 @@ namespace carto
 			m_constants.turn[0] = float(std::cos(camera.bearing - bearing));
 			m_constants.turn[1] = float(std::sin(camera.bearing - bearing));
 			Apply();
-			c->DrawIndexed(uint32_t(count / 4 * 6), 0, 0);
+			c->DrawIndexed(uint32_t(count / 4 * 6), 0, int32_t(first));
 			++m_drawCalls;
 		};
-		if (m_nameVertices) draw(m_nameVertices.get(), m_labels.vertices.size(), m_labels.center, m_labels.zoom, m_labels.bearing);
-		if (marks.empty()) return;
 		size_t const count = std::min(marks.size(), MostMarks);
-		D3D11_BOX const box{ 0, 0, 0, uint32_t(count * sizeof(LabelVertex)), 1, 1 };
-		c->UpdateSubresource(m_markVertices.get(), 0, &box, marks.data(), 0, 0);
-		draw(m_markVertices.get(), count, camera.center, camera.zoom, camera.bearing);
+		below = std::min(below, count);
+		if (count)
+		{
+			D3D11_BOX const box{ 0, 0, 0, uint32_t(count * sizeof(LabelVertex)), 1, 1 };
+			c->UpdateSubresource(m_markVertices.get(), 0, &box, marks.data(), 0, 0);
+		}
+		if (below) draw(m_markVertices.get(), 0, below, camera.center, camera.zoom, camera.bearing);
+		if (m_nameVertices) draw(m_nameVertices.get(), 0, m_labels.vertices.size(), m_labels.center, m_labels.zoom, m_labels.bearing);
+		if (count > below) draw(m_markVertices.get(), below, count - below, camera.center, camera.zoom, camera.bearing);
 	}
 
 	void Renderer::DrawWalls(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme)

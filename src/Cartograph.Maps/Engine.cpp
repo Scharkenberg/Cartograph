@@ -446,8 +446,8 @@ namespace carto
 		bool const first = m_frame <= 3; // the likeliest to fail
 		if (first) Log(L"frame %llu: drawing %zu tiles", static_cast<unsigned long long>(m_frame), tiles.size());
 		m_markVertices.clear();
-		m_marks.Build(m_camera, m_markVertices);
-		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, m_settings.layers, m_renderer->HasWalls() && !m_saving, float(m_fresh));
+		size_t const below = m_marks.Build(m_camera, m_markVertices);
+		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, below, m_settings.layers, m_renderer->HasWalls() && !m_saving, float(m_fresh));
 		double const work = Seconds(Clock::now() - start) * 1000;
 
 		if (start - m_powerChecked > 2s)
