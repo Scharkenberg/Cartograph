@@ -909,12 +909,12 @@ void Chrome::WriteFilters()
 		Find<Border>(tile).Child(KindTile(m_root, c.icon, c.color));
 		SetText(Find<TextBlock>(name), c.word);
 	};
-	auto const near = m_map.Highlighted();
-	head(near, L"NearTile", L"NearName");
+	auto const places = m_map.Highlighted();
+	head(places, L"NearTile", L"NearName");
 	head(m_along, L"KindTile", L"KindName");
-	show(L"Start", near == Highlight::None);
-	show(L"NearHead", near != Highlight::None);
-	show(L"NearScroll", near != Highlight::None && !m_folded);
+	show(L"Start", places == Highlight::None);
+	show(L"NearHead", places != Highlight::None);
+	show(L"NearScroll", places != Highlight::None && !m_folded);
 	show(L"KindHead", m_along != Highlight::None);
 	SetText(Find<TextBlock>(L"NearFoldSign"), m_folded ? L"\uE70E" : L"\uE70D");
 }
@@ -927,11 +927,11 @@ fire_and_forget Chrome::FindNear()
 	int const mine = ++m_nears;
 	auto const v = Now();
 	double const across = std::hypot(m_root.ActualWidth(), m_root.ActualHeight()) * 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom));
-	std::vector<Spot> near;
-	try { for (auto const& s : co_await m_map.FindNearbyAsync(kind, v.latitude, v.longitude, std::clamp(across / 2, 15000.0, 100000.0))) near.push_back(s); }
+	std::vector<Spot> places;
+	try { for (auto const& s : co_await m_map.FindNearbyAsync(kind, v.latitude, v.longitude, std::clamp(across / 2, 15000.0, 100000.0))) places.push_back(s); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_nears || m_bar != Bar::Home || m_map.Highlighted() != kind) co_return;
-	m_near = std::move(near);
+	m_near = std::move(places);
 	ListNear();
 }
 

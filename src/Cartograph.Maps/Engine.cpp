@@ -564,10 +564,10 @@ namespace carto
 					for (size_t i = 0, count = tiles.size(); i < count; ++i)
 					{
 						auto const id = tiles[i].id;
-						bool const far = chosen && id.z < 14;
-						if (!far && id.z < 14 && (camera.zoom < 13.5 || camera.zoom < id.z + 1 || regions->Depth(id) != id.z)) continue;
+						bool const distant = chosen && id.z < 14;
+						if (!distant && id.z < 14 && (camera.zoom < 13.5 || camera.zoom < id.z + 1 || regions->Depth(id) != id.z)) continue;
 						auto& known = nearby->places[id.Key()];
-						if (!known) known = regions->Places(id, far ? highlight : Wanted());
+						if (!known) known = regions->Places(id, distant ? highlight : Wanted());
 						if (!known->pois.empty()) tiles.push_back({ id, known });
 					}
 				}
