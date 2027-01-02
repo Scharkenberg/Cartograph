@@ -318,7 +318,7 @@ LR"(
 )" LR"(            <TextBlock x:Name="SpotAddress" FontSize="13" Margin="0,2,0,0" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
           <Button x:Name="SpotRename" Grid.Column="2" Style="{StaticResource Tool}" Visibility="Collapsed" VerticalAlignment="Top" AutomationProperties.Name="Rename" ToolTipService.ToolTip="Rename"><TextBlock Style="{StaticResource Glyph}" Text="&#xE70F;"/></Button>
-          <Button x:Name="SpotClose" Grid.Column="3" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+          <Button x:Name="SpotClose" ToolTipService.ToolTip="Close" Grid.Column="3" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
         </Grid>
 )" LR"(        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
         <StackPanel x:Name="SpotDepartures"/>
@@ -365,16 +365,16 @@ LR"(
             <ContentControl Template="{StaticResource TurnArrive}" IsTabStop="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-4,0,0,0"/>
             <TextBlock x:Name="RouteToText" FontSize="14" Margin="32,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></Grid></Button>
           <Button x:Name="RouteFromHere" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="My location" ToolTipService.ToolTip="My location"><Canvas Width="24" Height="24"><Path Data="M12,3 A9,9 0 1 1 11.99,3 Z" Stroke="{ThemeResource Ink}" StrokeThickness="2"/><Path Data="M12,7 A5,5 0 1 1 11.99,7 Z" Fill="{ThemeResource Ink}"/><Path x:Name="RouteFromDot" Fill="{ThemeResource Way}" Opacity="0" Data="M12,7 A5,5 0 1 1 11.99,7 Z"/></Canvas></Button>
-)" LR"(          <Button x:Name="RouteClose" Grid.Column="2" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+)" LR"(          <Button x:Name="RouteClose" ToolTipService.ToolTip="Close" Grid.Column="2" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
           <Button x:Name="RouteToHere" Grid.Row="2" Grid.Column="1" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="My location" ToolTipService.ToolTip="My location"><Canvas Width="24" Height="24"><Path Data="M12,3 A9,9 0 1 1 11.99,3 Z" Stroke="{ThemeResource Ink}" StrokeThickness="2"/><Path Data="M12,7 A5,5 0 1 1 11.99,7 Z" Fill="{ThemeResource Ink}"/><Path x:Name="RouteToDot" Fill="{ThemeResource Way}" Opacity="0" Data="M12,7 A5,5 0 1 1 11.99,7 Z"/></Canvas></Button>
-          <Button x:Name="RouteSwap" Grid.Row="2" Grid.Column="2" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Reverse"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
+          <Button x:Name="RouteSwap" ToolTipService.ToolTip="Reverse" Grid.Row="2" Grid.Column="2" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Reverse"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
         </Grid>
         <Grid Grid.Row="1" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ToggleButton x:Name="ByTransit" Grid.Column="3" Style="{StaticResource Filter}" AutomationProperties.Name="Public transport" ToolTipService.ToolTip="Public transport"><ContentControl Template="{StaticResource KindStop}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></ToggleButton>
-          <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
-          <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
-          <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
+          <ToggleButton x:Name="ByCar" ToolTipService.ToolTip="Car" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
+          <ToggleButton x:Name="ByBike" ToolTipService.ToolTip="Bike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
+          <ToggleButton x:Name="OnFoot" ToolTipService.ToolTip="Walk" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
           <ToggleButton x:Name="RouteAvoid" Grid.Column="4" Width="56" Style="{StaticResource Filter}" AutomationProperties.Name="Route options" ToolTipService.ToolTip="Route options"><Grid><ContentControl x:Name="AvoidNone" Template="{StaticResource Sliders}" Foreground="{ThemeResource Ink}" IsTabStop="False"/><ContentControl x:Name="AvoidSome" Template="{StaticResource Sliders}" Foreground="{ThemeResource Way}" IsTabStop="False" Visibility="Collapsed"/></Grid></ToggleButton>
         </Grid>
         <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
@@ -474,14 +474,14 @@ LR"(      <Grid x:Name="AlongBar" Visibility="Collapsed">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         </Grid></ScrollViewer>
-        <Button x:Name="LayersClose" Grid.Column="1" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+        <Button x:Name="LayersClose" ToolTipService.ToolTip="Close" Grid.Column="1" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
       </Grid>
 
       <Grid x:Name="AimBar" Visibility="Collapsed" MinHeight="64">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <ContentControl x:Name="AimSign" Margin="12,0,0,0" Foreground="{ThemeResource Ink}" IsTabStop="False" VerticalAlignment="Center"/>
         <StackPanel Grid.Column="1" Margin="12,8,0,8" VerticalAlignment="Center">
-          <TextBlock x:Name="AimName" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="AimName" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="AimAt" FontSize="12" Foreground="{ThemeResource Soft}" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
         <Button x:Name="AimCancel" Grid.Column="2" Style="{StaticResource Tool}" Height="64" AutomationProperties.Name="Cancel" ToolTipService.ToolTip="Cancel"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE711;"/></Button>
@@ -532,9 +532,9 @@ LR"(      <Grid x:Name="AlongBar" Visibility="Collapsed">
         <Border BorderBrush="{ThemeResource Line}" BorderThickness="1" Margin="0,0,0,8"><StackPanel>
           <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <ToggleButton x:Name="KeptCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
-            <ToggleButton x:Name="KeptBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
-            <ToggleButton x:Name="KeptFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
+            <ToggleButton x:Name="KeptCar" ToolTipService.ToolTip="Car" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
+            <ToggleButton x:Name="KeptBike" ToolTipService.ToolTip="Bike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
+            <ToggleButton x:Name="KeptFoot" ToolTipService.ToolTip="Walk" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
           </Grid>
           <StackPanel x:Name="KeptPanel"/>
         </StackPanel></Border>

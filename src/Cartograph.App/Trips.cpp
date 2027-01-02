@@ -80,15 +80,17 @@ namespace
 	std::wstring Clock(DateTime time) { return std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(time)); }
 	int MinutesBetween(DateTime from, DateTime to) { return static_cast<int>(std::chrono::floor<std::chrono::minutes>(to - from).count()); }
 
-	// The planned time, and how late it is when that is known.
+	// The planned time, and how late it is when that is known; on time it is green.
 	StackPanel Timed(DateTime planned, DateTime time, bool live, double size, bool strong = false)
 	{
 		StackPanel both;
 		both.Orientation(Orientation::Horizontal);
 		both.VerticalAlignment(VerticalAlignment::Center);
-		both.Children().Append(Words(Clock(planned), size, strong));
+		auto const clock = Words(Clock(planned), size, strong);
+		both.Children().Append(clock);
 		if (!live) return both;
 		int const late = MinutesBetween(planned, time);
+		if (!late) { clock.Foreground(SolidColorBrush(OnTime)); return both; }
 		auto const more = Words((late < 0 ? L"\u2212" : L"+") + std::to_wstring(std::abs(late)), size);
 		more.Foreground(SolidColorBrush(late > 0 ? Late : OnTime));
 		more.Margin({ 4, 0, 0, 0 });
@@ -182,7 +184,6 @@ namespace
 		return true;
 	}
 
-	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 	Visibility Shown(bool yes) { return yes ? Visibility::Visible : Visibility::Collapsed; }
 }
 
@@ -254,6 +255,7 @@ void Chrome::StartTrips()
 void Chrome::SetTransit(bool on)
 {
 	m_transit = on;
+	m_map.CancelRoutes(); // those of the other kind
 	if (on) return;
 	m_trips.clear();
 	DrawTrip();
@@ -262,7 +264,7 @@ void Chrome::SetTransit(bool on)
 // The ride of a departure, or the chosen connection; whichever belongs to what is open.
 void Chrome::DrawTrip()
 {
-	if (m_ride && m_spot) m_map.ShowConnection(m_ride);
+	if (m_ride && m_bar == Bar::Spot) m_map.ShowConnection(m_ride);
 	else if (m_transit && m_trip < m_trips.size()) m_map.ShowConnection(m_trips[m_trip]);
 	else m_map.ShowConnection(nullptr);
 }
@@ -369,7 +371,7 @@ void Chrome::ListDepartures()
 		line.ColumnDefinitions().GetAt(0).MinWidth(48);
 		auto const badge = Badge(d.By, d.Line);
 		badge.MaxWidth(88); // "FlixBus 1254"
-		badge.Margin({ 0, 0, 8, 0 });
+		badge.Margin({ 0, 0, 5, 0 });
 		Put(line, badge, 0);
 		Put(line, where, 1);
 		Put(line, when, 2);

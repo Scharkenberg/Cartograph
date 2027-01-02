@@ -572,7 +572,9 @@ namespace carto
 				bool const chosen = highlight.category != Category::Other;
 				if (chosen ? camera.zoom >= 8 : (layers & Layers::Places) && camera.zoom >= GetTextStyle(Text::Poi).minZoom)
 				{
-					uint32_t const changes = regions->GuideChanges() + transport->Changes();
+					// Names don't wait for the timetables. The stops come with them.
+					bool const hasStops = transport->IsOpen([self] { self->Post([self = self.get()] { self->m_namesStale = self->m_dirty = true; }); });
+					uint32_t const changes = (regions->GuideChanges() + transport->Changes()) * 2 + hasStops;
 					if (nearby->placeChanges != changes) nearby->replaced.clear();
 					if (nearby->placeChanges != changes || nearby->places.size() > 24 || nearby->wanted.category != highlight.category || nearby->wanted.energies != highlight.energies) nearby->places.clear();
 					nearby->wanted = highlight;
@@ -585,7 +587,8 @@ namespace carto
 						if (!known)
 						{
 							auto const all = std::make_shared<TileMesh>(*regions->Places(id, distant ? highlight : Wanted()));
-							if (!distant || highlight.category == Category::Stops) transport->ReplaceStops(id, *all);
+							if (!hasStops) std::erase_if(all->pois, [](Poi const& p) { return p.category == Category::Stops; });
+							else if (!distant || highlight.category == Category::Stops) transport->ReplaceStops(id, *all);
 							known = all;
 						}
 						if (!known->pois.empty()) tiles.push_back({ id, known });
@@ -593,6 +596,7 @@ namespace carto
 				}
 				static Numbers const none;
 				auto const replaced = [&](NamedTile const& tile, Poi const& p) {
+					if (!(nearby->placeChanges & 1)) return true;
 					auto const [it, isNew] = nearby->replaced.try_emplace(tile.id.Key() * 1000003 ^ p.text);
 					double const side = std::exp2(-tile.id.z);
 					if (isNew) it->second = transport->Find({ (tile.id.x + p.x / double(TileExtent)) * side, (tile.id.y + p.y / double(TileExtent)) * side }, std::string(tile.mesh->NameOf(p)), std::string(tile.mesh->KindOf(p))).has_value();

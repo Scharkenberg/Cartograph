@@ -4,7 +4,7 @@ LR"(
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Grid Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-          <StackPanel Height="56" Margin="16,8,0,0"><TextBlock x:Name="TrackName" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
+          <StackPanel VerticalAlignment="Center" Margin="16,0,0,0"><TextBlock x:Name="TrackName" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis"/>
             <TextBlock x:Name="TrackAbout" FontSize="12" Foreground="{ThemeResource Soft}" TextTrimming="CharacterEllipsis"/></StackPanel>
           <Button x:Name="TrackOpen" Grid.Column="1" Style="{StaticResource Tool}" Height="56" AutomationProperties.Name="Open file" ToolTipService.ToolTip="Open file"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8E5;"/></Button>
           <Button x:Name="TrackFold" Grid.Column="2" Style="{StaticResource Tool}" Height="56" AutomationProperties.Name="Details" ToolTipService.ToolTip="Details"><TextBlock x:Name="TrackFoldSign" Style="{StaticResource Glyph}" Text="&#xE70D;"/></Button>

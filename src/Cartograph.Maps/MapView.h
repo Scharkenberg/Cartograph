@@ -74,7 +74,7 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan(""), {}); }
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode, double heading, RouteOptions options);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);
-		void CancelRoutes() { m_regions->GiveUp(); }
+		void CancelRoutes() { m_regions->GiveUp(); m_transport->Cancel(); }
 		void ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen);
 		event_token RouteTapped(Windows::Foundation::EventHandler<uint32_t> const& handler) { return m_routeTapped.add(handler); }
 		void RouteTapped(event_token const& token) noexcept { m_routeTapped.remove(token); }

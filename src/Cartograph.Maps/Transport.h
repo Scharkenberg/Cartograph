@@ -25,11 +25,15 @@ namespace carto
 		std::optional<Connection> Ride(Departure const& departure); // from that stop on
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive); // a later call ends it with nothing
 
-		// Stops as the timetables on the device have them: one for each station, with one name.
+		void Cancel() { ++m_searches; } // what Connect is looking for
+
+	// Stops as the timetables on the device have them: one for each station, with one name.
 		struct Stop { Point at; std::string name, kind; };
 		std::optional<Stop> Find(Point at, std::string const& name, std::string const& kind); // none when it is in no timetable
 		void ReplaceStops(TileId tile, TileMesh& places); // all of them in the tile, instead of those that they are
 		uint32_t Changes() const { return m_changes; } // another number once there are others
+		// Whether the timetables are open, which takes a small phone a second. If not, that begins, and `then` is called after it.
+		bool IsOpen(std::function<void()> then);
 
 	private:
 		std::vector<std::shared_ptr<Transit const>> Timetables();
@@ -47,6 +51,7 @@ namespace carto
 		std::vector<std::shared_ptr<Transit const>> m_list; // of Timetables, as of m_listed
 		uint32_t m_listed{};
 		bool m_renewing{};
+		std::atomic<bool> m_opening{}, m_isOpen{};
 		std::atomic<uint32_t> m_changes{};
 		std::atomic<uint32_t> m_searches{};
 		winrt::Windows::Web::Http::HttpClient m_client{ nullptr };

@@ -17,7 +17,6 @@ using Windows::UI::Color;
 namespace
 {
 	auto Settings() { return Windows::Storage::ApplicationData::Current().LocalSettings().Values(); }
-	void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_view(block.Text()) != text) block.Text(hstring(text)); }
 	void Show(FrameworkElement const& e, bool shown) { e.Visibility(shown ? Visibility::Visible : Visibility::Collapsed); }
 
 	// As people round: 40, 250, 800 meters, then kilometers.

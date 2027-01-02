@@ -47,7 +47,7 @@ private:
 	winrt::fire_and_forget Open(std::wstring file);
 	void Remove();
 	void Write();
-	void Draw() const;
+	void Draw();
 	void Flush();
 	void Close(); // the open one
 
@@ -60,6 +60,8 @@ private:
 	int m_lists{};
 
 	Track m_own; // being recorded
+	std::vector<double> m_settled; // its line as it is drawn, up to the point m_from of its part m_part
+	size_t m_part{}, m_from{};
 	std::ofstream m_file;
 	std::string m_unwritten;
 	int m_waiting{}; // points in it

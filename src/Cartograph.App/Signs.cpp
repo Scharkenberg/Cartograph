@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -11,6 +12,17 @@ using namespace Windows::UI::Xaml;
 using namespace Windows::UI::Xaml::Controls;
 using namespace Windows::UI::Xaml::Media;
 using Windows::UI::Color;
+
+double Meters(double lat0, double lon0, double lat1, double lon1)
+{
+	constexpr double k = 3.14159265358979 / 180;
+	double const s = std::sin((lat1 - lat0) * k / 2), t = std::sin((lon1 - lon0) * k / 2);
+	return 2 * 6371008.8 * std::asin(std::min(1.0, std::sqrt(s * s + std::cos(lat0 * k) * std::cos(lat1 * k) * t * t)));
+}
+
+void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_view(block.Text()) != text) block.Text(hstring(text)); }
+
+Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 
 std::wstring Length(double meters)
 {
