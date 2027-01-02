@@ -81,7 +81,7 @@ namespace carto
 		struct Entry { GpuTile tile; bool ready{}, waiting{}; int attempts{}; std::chrono::steady_clock::time_point failed{}; uint32_t origin{}; uint64_t used{}; };
 		struct Finger { Point at; };
 		// Zooms around a point that stays in its place on the screen, or travels to another center.
-		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; };
+		struct Motion { bool on{}, travels{}; double t{}, length{}, zoom0{}, zoom1{}, bearing0{}, bearing1{}, pitch0{}, pitch1{}; Point world, screen, from, to; void Put(Camera& camera, double k) const; };
 
 		// From one position of someone who is guided to the next.
 		struct Glide { bool on{}; double t{}; Point from; double heading0{}, zoom0{}, bearing0{}, pitch0{}; GuideStep to; };

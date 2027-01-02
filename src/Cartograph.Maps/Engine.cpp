@@ -393,13 +393,16 @@ namespace carto
 		Advance(seconds);
 
 		++m_frame;
-		auto const cover = FindCover(m_camera, m_source->MaxZoom(), [this](TileId t) {
-			auto const it = m_tiles.find(t.Key());
-			return it != m_tiles.end() && it->second.ready;
-		}, [this](TileId t) { return m_regions->Depth(t); });
+		auto const cover = [this](Camera const& camera) {
+			return FindCover(camera, m_source->MaxZoom(), [this](TileId t) {
+				auto const it = m_tiles.find(t.Key());
+				return it != m_tiles.end() && it->second.ready;
+			}, [this](TileId t) { return m_regions->Depth(t); });
+		};
+		auto const [wanted, shown] = cover(m_camera);
 		std::vector<std::pair<TileId, GpuTile const*>> tiles;
 		uint32_t origin = 0;
-		for (auto const t : cover.shown)
+		for (auto const t : shown)
 		{
 			auto& entry = m_tiles[t.Key()];
 			entry.used = m_frame;
@@ -411,7 +414,13 @@ namespace carto
 			m_origin = origin;
 			if (originChanged) originChanged(origin);
 		}
-		AskForTiles(cover.wanted);
+		if (m_motion.on) // only what is needed where it ends, and that at once
+		{
+			auto end = m_camera;
+			m_motion.Put(end, 1);
+			AskForTiles(cover(end).wanted);
+		}
+		else AskForTiles(wanted);
 		DropOldTiles();
 
 		// Names are chosen again on another thread: a few times a second while the map moves, and once when it rests.
@@ -475,6 +484,16 @@ namespace carto
 		if (viewChanged) viewChanged();
 	}
 
+	void Engine::Motion::Put(Camera& camera, double k) const
+	{
+		camera.zoom = zoom0 + (zoom1 - zoom0) * k;
+		camera.bearing = bearing0 + (bearing1 - bearing0) * k;
+		camera.pitch = pitch0 + (pitch1 - pitch0) * k;
+		if (travels) camera.center = { from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k };
+		camera.Clamp();
+		if (!travels) camera.Hold(world, screen);
+	}
+
 	void Engine::Advance(double seconds)
 	{
 		if (m_glide.on)
@@ -500,13 +519,7 @@ namespace carto
 		if (m_motion.on)
 		{
 			m_motion.t = std::min(1.0, m_motion.t + seconds / m_motion.length);
-			double const k = 1 - std::pow(1 - m_motion.t, 3);
-			m_camera.zoom = m_motion.zoom0 + (m_motion.zoom1 - m_motion.zoom0) * k;
-			m_camera.bearing = m_motion.bearing0 + (m_motion.bearing1 - m_motion.bearing0) * k;
-			m_camera.pitch = m_motion.pitch0 + (m_motion.pitch1 - m_motion.pitch0) * k;
-			if (m_motion.travels) m_camera.center = { m_motion.from.x + (m_motion.to.x - m_motion.from.x) * k, m_motion.from.y + (m_motion.to.y - m_motion.from.y) * k };
-			m_camera.Clamp();
-			if (!m_motion.travels) m_camera.Hold(m_motion.world, m_motion.screen);
+			m_motion.Put(m_camera, 1 - std::pow(1 - m_motion.t, 3));
 			m_namesStale = true;
 			if (m_motion.t >= 1) m_motion.on = false;
 			m_dirty = true;
