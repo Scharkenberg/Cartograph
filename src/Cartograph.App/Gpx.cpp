@@ -3,6 +3,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
+#ifdef _MSC_VER
+#pragma warning(disable : 4996) // sscanf reads numbers only
+#endif
 
 namespace
 {

@@ -180,7 +180,7 @@ namespace
 	// How close a place wants to be seen.
 	double ZoomFor(std::wstring_view kind)
 	{
-		for (auto const& [name, zoom] : { std::pair{ L"country", 5.0 }, { L"state", 7.0 }, { L"county", 9.0 }, { L"city", 12.0 }, { L"town", 13.0 }, { L"village", 14.0 }, { L"suburb", 14.0 }, { L"neighborhood", 15.0 }, { L"water", 14.0 }, { L"road", 16.0 } })
+		for (auto const& [name, zoom] : { std::pair{ L"country", 5.0 }, { L"state", 7.0 }, { L"province", 9.0 }, { L"region", 8.0 }, { L"county", 9.0 }, { L"municipality", 12.0 }, { L"island", 11.0 }, { L"hamlet", 15.0 }, { L"city", 12.0 }, { L"town", 13.0 }, { L"village", 14.0 }, { L"suburb", 14.0 }, { L"neighborhood", 15.0 }, { L"water", 14.0 }, { L"road", 16.0 } })
 			if (kind == name) return zoom;
 		return 17;
 	}

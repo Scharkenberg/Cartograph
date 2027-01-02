@@ -50,9 +50,9 @@ Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorVi
 	// Photon knows these languages, and else gives names as they are in the country.
 	auto language = std::wstring(Windows::System::UserProfile::GlobalizationPreferences::Languages().GetAt(0)).substr(0, 2);
 	if (language != L"en" && language != L"de" && language != L"fr") language = L"default";
-	// The middle of the map only to some ten kilometers: enough to prefer what is near.
+	// The middle of the map only to some ten kilometers: enough to prefer what is near, though not to something famous.
 	wchar_t where[100];
-	swprintf_s(where, L"&limit=20&lat=%.1f&lon=%.1f&zoom=%d&lang=", latitude, longitude, std::clamp(int(zoom), 1, 12));
+	swprintf_s(where, L"&limit=20&lat=%.1f&lon=%.1f&zoom=%d&location_bias_scale=0.6&lang=", latitude, longitude, std::clamp(int(zoom), 1, 10));
 	auto const link = L"https://photon.komoot.io/api/?q=" + std::wstring(Windows::Foundation::Uri::EscapeComponent(text)) + where + language;
 	auto const answer = co_await client.GetBufferAsync(Windows::Foundation::Uri(link));
 	auto const all = JsonObject::Parse(to_hstring(std::string_view(reinterpret_cast<char const*>(answer.data()), answer.Length())));
