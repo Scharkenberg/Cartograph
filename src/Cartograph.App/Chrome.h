@@ -206,6 +206,7 @@ private:
 	void Tick();
 	void ApplyLook();
 	void CastShadows();
+	void ColorTimes(bool dark);
 	void PaintGlass();
 	void ColorBars(); // the clock and the window's buttons
 	void EndDrive();
@@ -294,7 +295,7 @@ private:
 	std::optional<bool> m_night; // while navigating: the look follows the sun
 	bool m_settingDetour{}, m_searched{}; // the slider is moved by the app; there is something to find along the way
 	size_t m_listed{}; // of m_found
-	struct Shadow { Element of; winrt::Windows::UI::Composition::SpriteVisual sprite, blur; winrt::Windows::Foundation::Rect box; float strength; };
+	struct Shadow { Element of; winrt::Windows::UI::Xaml::Controls::Grid rim{ nullptr }; winrt::Windows::UI::Composition::SpriteVisual blur{ nullptr }; winrt::Windows::Foundation::Rect box{}; };
 	std::vector<Shadow> m_shadows;
 	winrt::Windows::UI::Composition::ContainerVisual m_blurs{ nullptr }; // one below each panel
 	winrt::Windows::UI::Composition::CompositionBrush m_blur{ nullptr };

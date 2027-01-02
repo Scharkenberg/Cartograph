@@ -28,7 +28,7 @@ namespace
 		{
 			using Windows::Foundation::PropertyValue;
 			// How far in pixels, for speed, and with a hard edge, so that nothing dark comes in from outside.
-			auto const made = index == 0 ? PropertyValue::CreateSingle(12) : PropertyValue::CreateUInt32(index == 1 ? 0 : 1);
+			auto const made = index == 0 ? PropertyValue::CreateSingle(24) : PropertyValue::CreateUInt32(index == 1 ? 0 : 1);
 			*value = static_cast<ABI::Windows::Foundation::IPropertyValue*>(detach_abi(made.as<Windows::Foundation::IPropertyValue>()));
 			return S_OK;
 		}

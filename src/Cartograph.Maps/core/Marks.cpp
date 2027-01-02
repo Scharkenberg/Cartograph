@@ -164,7 +164,7 @@ namespace carto
 		return found;
 	}
 
-	void Marks::Build(Camera const& camera, std::vector<LabelVertex>& out) const
+	size_t Marks::Build(Camera const& camera, std::vector<LabelVertex>& out) const
 	{
 		double const scale = camera.Scale(), dpi = camera.dpi;
 		auto const plane = [&](Point p) { return Point{ (p.x - camera.center.x) * scale, (p.y - camera.center.y) * scale }; };
@@ -235,20 +235,23 @@ namespace carto
 				left -= l;
 			}
 		}
-		for (auto const& r : rides)
-		{
+		auto const calls = [&](Ride const& r, bool ends) {
 			auto const color = MarkColor(int(MarkColor::Rides) + r.vehicle);
 			Point last{ 1e9, 1e9 };
 			for (size_t i = 0; i < r.stops.size(); ++i)
 			{
-				bool const end = !i || i + 1 == r.stops.size(); // where someone gets on or off
+				bool const end = !i || i + 1 == r.stops.size();
 				Point const at = plane(r.stops[i]);
 				if (!end && (std::hypot(at.x - last.x, at.y - last.y) < 16 * dpi || !seen(r.stops[i], r.stops[i]))) continue;
 				last = at;
+				if (end != ends) continue;
 				AddMark(out, MarkShape::Disc, at, (end ? 14 : 8) * dpi / DiscShare, color, 0, 0, !end);
 				AddMark(out, MarkShape::Disc, at, (end ? 8 : 4) * dpi / DiscShare, MarkColor::White, 0, 0, true);
 			}
-		}
+		};
+		for (auto const& r : rides) calls(r, false);
+		size_t const below = out.size();
+		for (auto const& r : rides) calls(r, true); // where someone gets on or off
 		for (auto const& p : stops) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Text);
 		// The first ones matter most; what would lie upon them waits until the map is closer.
 		std::vector<Point> shown;
@@ -284,5 +287,6 @@ namespace carto
 		for (size_t i = 1; i < line.size(); ++i) stroke(plane(line[i - 1]), plane(line[i]), 3.2 * 1.5 * dpi, MarkColor::Accent);
 		for (auto const& p : line) AddMark(out, MarkShape::Disc, plane(p), 9 * dpi / DiscShare, MarkColor::Accent);
 		if (pin && !(platforms && camera.zoom >= PlatformsOpen)) AddMark(out, MarkShape::Pin, plane(*pin), 48 * dpi, MarkColor::Accent, -(PinTip - 32) / MarkCell * 48 * dpi);
+		return below;
 	}
 }

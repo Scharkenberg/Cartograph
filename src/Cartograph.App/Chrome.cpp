@@ -18,6 +18,7 @@
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Storage.Pickers.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
@@ -31,6 +32,8 @@
 #include <winrt/Windows.UI.Xaml.Input.h>
 #include <winrt/Windows.UI.Xaml.Markup.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
+#include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 
 using namespace winrt;
 using namespace Windows::UI::Xaml;
@@ -636,7 +639,11 @@ void Chrome::Arrange()
 	m_top = top;
 	m_right = right;
 	m_bottom = bottom;
-	Find(L"Shade").Height(top > 0 && !(drive && !m_wide) ? top + 16 : 0); // keeps the clock and the window's buttons readable
+	// Keeps the clock readable on a phone, and the window's buttons on a PC, where the map's names go on beside them.
+	bool const covered = drive && !m_wide;
+	Find(L"Shade").Height(top > 0 && bar.Height() == 0 && !covered ? top + 16 : 0);
+	Find(L"WindowButtons").Width(bar.SystemOverlayRightInset());
+	Find(L"WindowButtons").Height(covered ? 0 : bar.Height());
 	auto const tools = Find(L"Tools");
 	tools.Margin({ 0, (drive && !m_wide ? sign.ActualHeight() : top) + 8, right + 12, 0 });
 	tools.Visibility(whole ? Visibility::Collapsed : Visibility::Visible);
@@ -769,7 +776,7 @@ void Chrome::WriteSpot()
 	fill(L"SpotWebText", L"SpotWeb", web);
 	auto const where = Find<TextBlock>(L"SpotAddress");
 	SetText(where, address.empty() ? L" " : address); // its line is kept free until it is known
-	where.Visibility(large ? Visibility::Collapsed : Visibility::Visible);
+	where.Visibility(large || (address.empty() && stop && !name.empty()) ? Visibility::Collapsed : Visibility::Visible);
 	SetText(Find<TextBlock>(L"SpotAt"), Coordinates(m_spot->Latitude, m_spot->Longitude));
 }
 
@@ -3146,43 +3153,96 @@ void Chrome::SetLook(Look look, bool remember)
 	ApplyLook();
 }
 
+// The rim of a shadow, which fades out over Reach. It lies all around a panel and never below it, where it would darken the glass.
+namespace
+{
+	constexpr int Reach = 20;
+
+	Grid ShadowRim()
+	{
+		auto const ink = [](double away) { return static_cast<uint8_t>(std::lround(255 * 0.5 * std::erfc(away / 9) * (1 - away / Reach))); };
+		Media::Imaging::WriteableBitmap corner(Reach, Reach); // the lower right one
+		auto* pixel = reinterpret_cast<uint32_t*>(corner.PixelBuffer().data());
+		for (int y = 0; y < Reach; ++y) for (int x = 0; x < Reach; ++x) *pixel++ = uint32_t(ink(std::min<double>(Reach, std::hypot(x + 0.5, y + 0.5)))) << 24;
+		corner.Invalidate();
+		Grid rim;
+		for (int i = 0; i < 3; ++i)
+		{
+			auto const size = i == 1 ? GridLengthHelper::FromValueAndType(1, GridUnitType::Star) : GridLengthHelper::FromPixels(Reach);
+			ColumnDefinition column;
+			column.Width(size);
+			rim.ColumnDefinitions().Append(column);
+			RowDefinition row;
+			row.Height(size);
+			rim.RowDefinitions().Append(row);
+		}
+		for (int i = 0; i < 9; ++i)
+		{
+			int const x = i % 3, y = i / 3;
+			if (x == 1 && y == 1) continue;
+			Shapes::Rectangle part;
+			if (x != 1 && y != 1)
+			{
+				Media::ImageBrush brush;
+				brush.ImageSource(corner);
+				part.Fill(brush);
+				Media::ScaleTransform turned;
+				turned.ScaleX(x - 1);
+				turned.ScaleY(y - 1);
+				part.RenderTransformOrigin({ 0.5f, 0.5f });
+				part.RenderTransform(turned);
+			}
+			else
+			{
+				Media::LinearGradientBrush brush;
+				brush.StartPoint({ x ? 0.f : 1.f, y ? 0.f : 1.f });
+				brush.EndPoint({ x == 2 ? 1.f : 0.f, y == 2 ? 1.f : 0.f });
+				for (int k = 0; k <= 5; ++k)
+				{
+					Media::GradientStop stop;
+					stop.Offset(k / 5.0);
+					stop.Color({ ink(Reach * k / 5.0), 0, 0, 0 });
+					brush.GradientStops().Append(stop);
+				}
+				part.Fill(brush);
+			}
+			Grid::SetColumn(part, x);
+			Grid::SetRow(part, y);
+			rim.Children().Append(part);
+		}
+		return rim;
+	}
+}
+
 // A shadow below each thing above the map. Builds before 14393 have only the edges.
 void Chrome::CastShadows()
 {
-	using namespace Windows::UI::Composition;
 	using Windows::UI::Xaml::Hosting::ElementCompositionPreview;
-	static bool const can = Windows::Foundation::Metadata::ApiInformation::IsTypePresent(L"Windows.UI.Composition.DropShadow");
-	if (!can) return;
-	static constexpr wchar_t const* names[]{ L"Sheet", L"Compass", L"LocateBox", L"ToolBox", L"Zoom", L"DriveGround", L"CreditAll", L"Scale", L"CreditPlate" }; // the last two are labels and cast none
+	static constexpr wchar_t const* names[]{ L"Sheet", L"Compass", L"LocateBox", L"ToolBox", L"Zoom", L"DriveGround", L"CreditAll", L"Scale", L"CreditPlate", L"WindowButtons" }; // the last three cast none
+	auto const host = Find<Canvas>(L"Shadows");
 	if (m_shadows.empty())
 	{
-		auto const host = Find(L"Shadows");
-		auto const compositor = ElementCompositionPreview::GetElementVisual(host).Compositor();
-		auto const all = compositor.CreateContainerVisual();
-		auto const ring = compositor.CreateNineGridBrush(); // only the rim casts one, or it would darken what shows through a panel
-		ring.Source(compositor.CreateColorBrush(Windows::UI::Colors::Black()));
-		ring.SetInsets(14);
-		ring.IsCenterHollow(true);
-		m_blurs = compositor.CreateContainerVisual();
-		all.Children().InsertAtBottom(m_blurs);
+		static bool const can = Windows::Foundation::Metadata::ApiInformation::IsTypePresent(L"Windows.UI.Composition.CompositionCapabilities"); // blur, see GlassNow
+		if (can) m_blurs = ElementCompositionPreview::GetElementVisual(host).Compositor().CreateContainerVisual();
 		for (auto const name : names)
 		{
-			auto const blur = compositor.CreateSpriteVisual();
-			m_blurs.Children().InsertAtTop(blur);
-			auto const sprite = compositor.CreateSpriteVisual();
-			auto const shadow = compositor.CreateDropShadow();
-			shadow.BlurRadius(14);
-			shadow.Offset({ 0, 2, 0 });
-			shadow.Color(Windows::UI::Colors::Black());
-			shadow.Mask(ring);
-			if (m_shadows.size() < std::size(names) - 2) sprite.Shadow(shadow);
-			all.Children().InsertAtTop(sprite);
-			m_shadows.push_back({ Find(name), sprite, blur, {}, -1 });
+			Shadow s{ Find(name) };
+			if (m_shadows.size() < std::size(names) - 3)
+			{
+				s.rim = ShadowRim();
+				host.Children().Append(s.rim);
+			}
+			if (can)
+			{
+				s.blur = m_blurs.Compositor().CreateSpriteVisual();
+				m_blurs.Children().InsertAtTop(s.blur);
+			}
+			m_shadows.push_back(s);
 		}
-		ElementCompositionPreview::SetElementChildVisual(host, all);
+		if (can) ElementCompositionPreview::SetElementChildVisual(host, m_blurs);
 		PaintGlass();
 	}
-	float const strength = m_root.RequestedTheme() == ElementTheme::Dark ? 0.7f : 0.35f;
+	double const strength = m_root.RequestedTheme() == ElementTheme::Dark ? 0.8 : 0.4;
 	for (auto& s : m_shadows)
 	{
 		// Seen only if all that it lies in is.
@@ -3194,17 +3254,24 @@ void Chrome::CastShadows()
 			auto const at = s.of.TransformToVisual(m_root).TransformPoint({ 0, 0 });
 			box = { at.X, at.Y, static_cast<float>(s.of.ActualWidth()), static_cast<float>(s.of.ActualHeight()) };
 		}
-		if (box != s.box)
+		if (s.rim && s.rim.Opacity() != strength) s.rim.Opacity(strength);
+		if (box == s.box) continue;
+		s.box = box;
+		bool const any = box.Width > 0 && box.Height > 0;
+		if (s.rim)
 		{
-			s.box = box;
-			for (auto const& v : { s.sprite, s.blur })
-			{
-				v.IsVisible(box.Width > 0 && box.Height > 0);
-				v.Offset({ box.X, box.Y, 0 });
-				v.Size({ box.Width, box.Height });
-			}
+			s.rim.Visibility(any ? Visibility::Visible : Visibility::Collapsed);
+			Canvas::SetLeft(s.rim, box.X - Reach);
+			Canvas::SetTop(s.rim, box.Y - Reach);
+			s.rim.Width(box.Width + 2 * Reach);
+			s.rim.Height(box.Height + 2 * Reach);
 		}
-		if (s.strength != strength && s.sprite.Shadow()) s.sprite.Shadow().as<DropShadow>().Opacity(s.strength = strength);
+		if (s.blur)
+		{
+			s.blur.IsVisible(any);
+			s.blur.Offset({ box.X, box.Y, 0 });
+			s.blur.Size({ box.Width, box.Height });
+		}
 	}
 }
 
@@ -3228,8 +3295,8 @@ void Chrome::PaintGlass()
 		set(L"Light", { light, 255, 255, 255 });
 		set(L"Dark", m_black ? Color{ dark, 0, 0, 0 } : Color{ dark, 32, 38, 45 });
 	};
-	uint8_t const panel = solid ? 255 : black ? (glass == Glass::Clear ? 205 : 165) : glass == Glass::Clear ? 240 : 200;
-	uint8_t const button = glass == Glass::Solid ? 255 : black ? (glass == Glass::Clear ? 165 : 130) : glass == Glass::Clear ? 215 : 175;
+	uint8_t const panel = solid ? 255 : black ? (glass == Glass::Clear ? 205 : 165) : glass == Glass::Clear ? 240 : 220;
+	uint8_t const button = glass == Glass::Solid ? 255 : black ? (glass == Glass::Clear ? 165 : 130) : glass == Glass::Clear ? 215 : 195;
 	paint(L"Glass", panel, panel);
 	paint(L"Float", button, button);
 	std::wstring const now = std::wstring(L"panels: ") + (solid ? L"solid" : glass == Glass::Clear ? L"clear" : L"blurred") + L", buttons: " + (glass == Glass::Solid ? L"solid" : glass == Glass::Clear ? L"clear, no blur" : L"blurred");
@@ -3257,6 +3324,7 @@ void Chrome::ApplyLook()
 	bool const dark = m_look == Look::System && m_night ? *m_night : m_look == Look::System ? m_system.GetColorValue(Windows::UI::ViewManagement::UIColorType::Background).R < 128 : m_look == Look::Dark;
 	m_map.IsDark(dark);
 	m_root.RequestedTheme(dark ? ElementTheme::Dark : ElementTheme::Light);
+	ColorTimes(dark);
 	m_drive.Look(dark);
 	PaintGlass();
 	if (m_bar == Bar::Spot) OrderActions(); // in the colors of this look

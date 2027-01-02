@@ -55,7 +55,8 @@ namespace carto
 
 		bool Any() const { return pin || here || !line.empty() || !tracks.empty() || !route.empty() || !others.empty() || !rides.empty() || !dots.empty(); }
 		// Placed for this very view.
-		void Build(Camera const& camera, std::vector<LabelVertex>& out) const;
+		// The first ones, as many as it returns, belong below the names: the ways, which would strike them out.
+		size_t Build(Camera const& camera, std::vector<LabelVertex>& out) const;
 		// The route under a finger, unless the chosen one is as near.
 		std::optional<uint32_t> OtherAt(Point at, double within) const;
 	};

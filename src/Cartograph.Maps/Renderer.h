@@ -22,7 +22,7 @@ namespace carto
 		void SetAtlas(std::vector<uint8_t> const& rows, int top, int bottom); // full rows, from top on
 
 		void Resize(uint32_t width, uint32_t height, float scaleX, float scaleY);
-		void Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers, bool walls, float fresh); // fresh: how much of the new names is there
+		void Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, size_t below, uint32_t layers, bool walls, float fresh); // below: how many of the marks the names lie on; fresh: how much of the new names is there
 		HRESULT Present(uint32_t interval) { return m_chain->Present(interval, 0); }
 		void Trim();
 
