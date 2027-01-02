@@ -28,5 +28,8 @@ std::string Closed(std::string text); // with its end, when the app was ended wh
 struct TrackSums { double meters{}, seconds{}, climb{}, descent{}; bool hasHeights{}; double south{ 90 }, west{ 180 }, north{ -90 }, east{ -180 }; };
 TrackSums SumOf(Gpx const& track);
 double MetersBetween(TrackPoint const& a, TrackPoint const& b);
+struct TrackPlace { double off, done; }; // meters to the track, and along it up to there
+// Where someone is on it. A track can pass a place twice: then what is closer to where they last were counts.
+TrackPlace PlaceOn(Gpx const& track, TrackPoint const& here, double last);
 std::vector<double> HeightsOf(Gpx const& track, size_t count); // at even distances along it
 std::vector<TrackPoint> Thinned(std::vector<TrackPoint> const& part, double meters); // what the map needs of it

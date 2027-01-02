@@ -126,7 +126,9 @@ void Tracks::Record()
 
 void Tracks::Moved(double latitude, double longitude, double accuracy, double height)
 {
-	if (!m_recording || m_paused || accuracy > 50) return;
+	if (accuracy > 50) return;
+	if (m_open && m_shown && m_visible) Place(latitude, longitude);
+	if (!m_recording || m_paused) return;
 	TrackPoint const p{ latitude, longitude, height, Seconds() };
 	auto& parts = m_own.gpx.parts;
 	// A phone that lies still seems to move a little all the time.
@@ -174,6 +176,16 @@ void Tracks::Stop()
 	Draw();
 	if (m_shown) Show();
 	else Write();
+}
+
+// How much of the open track is left for the user, or how far away it is.
+void Tracks::Place(double latitude, double longitude)
+{
+	TrackPoint const here{ latitude, longitude };
+	if (m_at && MetersBetween(*m_at, here) < 10) return;
+	m_at = here;
+	m_place = PlaceOn(m_open->gpx, here, m_place.done);
+	Write();
 }
 
 void Tracks::SetVisible(bool visible)
@@ -302,6 +314,8 @@ fire_and_forget Tracks::Open(std::wstring file)
 		east = std::max(east, p.longitude);
 	}
 	m_open = std::move(track);
+	m_at.reset();
+	m_place = {};
 	m_folded = false;
 	m_map.IsFollowing(false);
 	entered();
@@ -420,7 +434,7 @@ void Tracks::Write()
 	auto sums = own ? SumOf(m_own.gpx) : track->sums;
 	if (own && !m_paused && !m_gap && !m_own.gpx.parts.empty()) sums.seconds += double(Seconds() - m_own.gpx.parts.back().back().time);
 	SetText(Find<TextBlock>(L"TrackName"), track->name);
-	SetText(Find<TextBlock>(L"TrackAbout"), own ? m_paused ? L"Paused" : m_own.gpx.parts.empty() ? L"Locating\u2026" : L"Recording" : m_folded ? Line(sums) : L"");
+	SetText(Find<TextBlock>(L"TrackAbout"), own ? m_paused ? L"Paused" : m_own.gpx.parts.empty() ? L"Locating\u2026" : L"Recording" : !m_at ? m_folded ? Line(sums) : L"" : m_place.off > 50 ? Length(m_place.off) + L" to the track" : Length(std::max(0.0, sums.meters - m_place.done)) + L" left");
 	show(L"TrackAbout", !Find<TextBlock>(L"TrackAbout").Text().empty());
 	SetText(Find<TextBlock>(L"TrackLength"), Length(sums.meters));
 	SetText(Find<TextBlock>(L"TrackTime"), sums.seconds > 0 ? TimeText(sums.seconds) : std::wstring());
@@ -430,6 +444,8 @@ void Tracks::Write()
 
 	auto const heights = HeightsOf(track->gpx, 160);
 	show(L"TrackHeights", heights.size() > 2);
+	show(L"TrackHere", heights.size() > 2 && !own && m_at && m_place.off <= 50);
+	Find(L"TrackHere").Margin({ m_place.done / std::max(1.0, sums.meters) * Find(L"TrackFacts").ActualWidth(), 8, 0, 0 });
 	if (heights.size() <= 2) return;
 	auto const [low, high] = std::minmax_element(heights.begin(), heights.end());
 	double const bottom = std::max(20.0, *high - *low) * 1.15; // a flat way looks flat

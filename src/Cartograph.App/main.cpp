@@ -302,7 +302,10 @@ struct App : ApplicationT<App>
 				{
 					co_await resume_after(std::chrono::seconds(3));
 					co_await resume_foreground(dispatcher);
-					Cartograph::Maps::Spot const spot{ L"", Has(L"stop") ? L"tram_stop" : L"", latitude, longitude };
+					std::wstring name; // "named=Postplatz,_Platform_1"
+					if (auto const from = arguments.find(L"named="); from != arguments.npos) name = arguments.substr(from + 6, arguments.find(L' ', from) - from - 6);
+					std::replace(name.begin(), name.end(), L'_', L' ');
+					Cartograph::Maps::Spot const spot{ hstring(name), Has(L"stop") ? L"tram_stop" : L"", latitude, longitude };
 					if (aim) chrome->AimAt(spot);
 					else chrome->ShowSpot(spot);
 				}
