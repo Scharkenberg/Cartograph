@@ -11,7 +11,7 @@ std::wstring Kind(std::wstring kind)
 	static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{
 		{ L"alcohol", L"Liquor store" }, { L"archaeological_site", L"Archaeological site" }, { L"arts_centre", L"Arts center" }, { L"artwork", L"Public art" }, { L"atm", L"ATM" },
 		{ L"attraction", L"Attraction" }, { L"bbq", L"Barbecue" }, { L"beauty", L"Beauty salon" }, { L"beer", L"Pub" }, { L"beverages", L"Beverage store" }, { L"biergarten", L"Beer garden" },
-		{ L"books", L"Bookstore" }, { L"bureau_de_change", L"Currency exchange" }, { L"butcher", L"Butcher" }, { L"camp_site", L"Campground" }, { L"car", L"Car dealer" },
+		{ L"books", L"Bookstore" }, { L"bureau_de_change", L"Currency exchange" }, { L"butcher", L"Butcher" }, { L"cafe", L"Caf\u00E9" }, { L"camp_site", L"Campground" }, { L"car", L"Car dealer" },
 		{ L"car_parts", L"Auto parts store" }, { L"car_repair", L"Auto repair" }, { L"caravan_site", L"RV park" }, { L"cemetery", L"Cemetery" }, { L"centre", L"Medical center" },
 		{ L"chemist", L"Drugstore" }, { L"common", L"Public space" }, { L"community_centre", L"Community center" }, { L"convenience", L"Convenience store" }, { L"copyshop", L"Copy shop" },
 		{ L"defibrillator", L"AED" }, { L"department_store", L"Department store" }, { L"doctors", L"Doctor" }, { L"doityourself", L"DIY store" }, { L"dry_cleaning", L"Dry cleaner" },

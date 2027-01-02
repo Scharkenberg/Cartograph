@@ -641,7 +641,7 @@ void Chrome::Clear()
 	double const sheet = m_wide ? 0 : m_sheet.ActualHeight();
 	if (!m_wide && m_bar == Bar::Search) return; // all is covered
 	// A low screen with a high sheet has no room for all buttons.
-	bool const layers = m_bar == Bar::Home || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Aim || m_bar == Bar::Tracks;
+	bool const layers = m_bar == Bar::Home || m_bar == Bar::Search || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Aim || m_bar == Bar::Tracks;
 	double const tools = 174 + (Find(L"Compass").Visibility() == Visibility::Visible ? 58 : 0); // all of them, one below the other
 	Find(L"LayersTool").Visibility(layers && m_root.ActualHeight() - sheet - m_top >= tools ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"Credit").Margin({ 0, 0, m_right, m_wide ? m_bottom : sheet });
@@ -995,14 +995,17 @@ void Chrome::ListNear(bool again)
 	// No more than 200 are told, and then those at the edges may be missing.
 	bool const more = m_near.size() >= 200 && Meters(Now().latitude, Now().longitude, m_near.back().Latitude, m_near.back().Longitude) < Across() / 2;
 	auto const line = Find<TextBlock>(L"NearCount");
-	SetText(line, m_near.empty() ? Now().zoom < 14 ? L"Zoom in" : L"None nearby" : !count ? L"None in view, nearest:" : std::to_wstring(count) + (more ? L"+ in view" : L" in view"));
+	SetText(line, m_near.empty() ? Now().zoom < 14 ? L"Zoom in" : L"None nearby" : !count ? L"None in view" : std::to_wstring(count) + (more ? L"+ in view" : L" in view"));
 	if (!count) shown.assign(m_near.begin(), m_near.begin() + std::min<size_t>(m_near.size(), 5));
-	auto const away = [this](Spot const& s) { return Meters(m_here->first, m_here->second, s.Latitude, s.Longitude); };
+	// From the user, or for places out of sight from the middle of the map.
+	auto const middle = std::pair(Now().latitude, Now().longitude);
+	auto const away = [from = m_here ? std::pair<double, double>(m_here->first, m_here->second) : middle](Spot const& s) { return Meters(from.first, from.second, s.Latitude, s.Longitude); };
+	bool const tell = m_here || !count;
 	if (m_here) std::stable_sort(shown.begin(), shown.end(), [&](Spot const& a, Spot const& b) { return away(a) < away(b); });
 	shown.resize(m_folded ? 0 : std::min<size_t>(shown.size(), 50)); // a longer list is a matter for the map
 	// Rows are slow to make, and a small move of the map often leaves them as they are.
 	std::wstring rows;
-	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + (m_here ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
+	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
 	if (rows == m_nearRows) return;
 	m_nearRows = std::move(rows);
 	auto const list = Find<StackPanel>(L"NearList");
@@ -1012,7 +1015,7 @@ void Chrome::ListNear(bool again)
 		std::wstring about = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
 		if (auto const price = s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring(); !price.empty()) about = price;
 		else if (about.empty()) about = s.Town;
-		auto const row = PlaceRow(s, about, m_here ? Length(away(s)) : L"");
+		auto const row = PlaceRow(s, about, tell ? Length(away(s)) : L"");
 		row.Click([this, s](auto&&, auto&&) {
 			bool const there = InSight(s);
 			Select(s, false);
@@ -1966,12 +1969,13 @@ void Chrome::ListVias()
 
 void Chrome::WriteEnds()
 {
-	for (auto const& [name, dot, empty, end] : { std::tuple{ L"RouteFromText", L"RouteFromDot", L"From", &m_from }, { L"RouteToText", L"RouteToDot", L"To", &m_to } })
+	for (auto const& [name, dot, here, empty, end] : { std::tuple{ L"RouteFromText", L"RouteFromDot", L"RouteFromHere", L"From", &m_from }, { L"RouteToText", L"RouteToDot", L"RouteToHere", L"To", &m_to } })
 	{
 		auto const text = Find<TextBlock>(name);
 		SetText(text, *end ? NameOf(**end) : empty);
 		text.Opacity(*end ? 1 : 0.6);
 		Find(dot).Opacity(IsHere(*end) ? 1 : 0);
+		Find(here).Visibility(!*end || IsHere(*end) ? Visibility::Visible : Visibility::Collapsed); // a filled field needs its width for the name
 	}
 	ListVias();
 }

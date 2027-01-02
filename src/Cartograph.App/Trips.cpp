@@ -80,15 +80,17 @@ namespace
 	std::wstring Clock(DateTime time) { return std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(time)); }
 	int MinutesBetween(DateTime from, DateTime to) { return static_cast<int>(std::chrono::floor<std::chrono::minutes>(to - from).count()); }
 
-	// The planned time, and how late it is when that is known.
+	// The planned time, and how late it is when that is known; on time it is green.
 	StackPanel Timed(DateTime planned, DateTime time, bool live, double size, bool strong = false)
 	{
 		StackPanel both;
 		both.Orientation(Orientation::Horizontal);
 		both.VerticalAlignment(VerticalAlignment::Center);
-		both.Children().Append(Words(Clock(planned), size, strong));
+		auto const clock = Words(Clock(planned), size, strong);
+		both.Children().Append(clock);
 		if (!live) return both;
 		int const late = MinutesBetween(planned, time);
+		if (!late) { clock.Foreground(SolidColorBrush(OnTime)); return both; }
 		auto const more = Words((late < 0 ? L"\u2212" : L"+") + std::to_wstring(std::abs(late)), size);
 		more.Foreground(SolidColorBrush(late > 0 ? Late : OnTime));
 		more.Margin({ 4, 0, 0, 0 });
@@ -369,7 +371,7 @@ void Chrome::ListDepartures()
 		line.ColumnDefinitions().GetAt(0).MinWidth(48);
 		auto const badge = Badge(d.By, d.Line);
 		badge.MaxWidth(88); // "FlixBus 1254"
-		badge.Margin({ 0, 0, 8, 0 });
+		badge.Margin({ 0, 0, 5, 0 });
 		Put(line, badge, 0);
 		Put(line, where, 1);
 		Put(line, when, 2);

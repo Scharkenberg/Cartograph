@@ -400,13 +400,15 @@ void Tracks::Write()
 	if (all)
 	{
 		SetText(Find<TextBlock>(L"TrackName"), L"Tracks");
-		SetText(Find<TextBlock>(L"TrackAbout"), m_known.empty() ? L"GPX" : std::to_wstring(m_known.size()));
+		SetText(Find<TextBlock>(L"TrackAbout"), m_known.empty() ? L"None yet" : std::to_wstring(m_known.size()));
+		show(L"TrackAbout", true);
 		return;
 	}
 	auto sums = own ? SumOf(m_own.gpx) : track->sums;
 	if (own && !m_paused && !m_gap && !m_own.gpx.parts.empty()) sums.seconds += double(Seconds() - m_own.gpx.parts.back().back().time);
 	SetText(Find<TextBlock>(L"TrackName"), track->name);
 	SetText(Find<TextBlock>(L"TrackAbout"), own ? m_paused ? L"Paused" : m_own.gpx.parts.empty() ? L"Locating\u2026" : L"Recording" : m_folded ? Line(sums) : L"");
+	show(L"TrackAbout", !Find<TextBlock>(L"TrackAbout").Text().empty());
 	SetText(Find<TextBlock>(L"TrackLength"), Length(sums.meters));
 	SetText(Find<TextBlock>(L"TrackTime"), sums.seconds > 0 ? TimeText(sums.seconds) : std::wstring());
 	SetText(Find<TextBlock>(L"TrackClimb"), Climbs(sums));
