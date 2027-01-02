@@ -11,6 +11,7 @@ struct LogPage
 {
 	LogPage(size_t run, bool dark, std::function<void()> close);
 	winrt::Windows::UI::Xaml::Controls::Grid Root() const { return m_root; }
+	void Renew(); // this run's log has grown
 
 private:
 	template <typename T> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }

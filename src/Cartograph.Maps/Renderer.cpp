@@ -38,7 +38,7 @@ namespace carto
 		uint32_t const level = m_device->GetFeatureLevel();
 		m_adapter = std::wstring(about.Description) + L", level " + std::to_wstring(level >> 12) + L"_" + std::to_wstring(level >> 8 & 15);
 
-		Log(L"graphics: %ls, %zu MB own memory, %zu MB shared", m_adapter.c_str(), about.DedicatedVideoMemory >> 20, about.SharedSystemMemory >> 20);
+		Log(L"graphics: %ls, id %04X:%04X, %zu MB own memory, %zu MB shared", m_adapter.c_str(), about.VendorId, about.DeviceId, about.DedicatedVideoMemory >> 20, about.SharedSystemMemory >> 20);
 
 		winrt::com_ptr<IDXGIFactory2> factory;
 		check_hresult(adapter->GetParent(IID_PPV_ARGS(factory.put())));

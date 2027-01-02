@@ -6,6 +6,7 @@
 // "size=width,height", "settings", "showlog", "area", "show=kind", "find=text", "pick" and "here=latitude,longitude,accuracy,heading" see PrepareTest.
 #include "Chrome.h"
 #include "CrashLog.h"
+#include "DeviceCheck.h"
 #include "Kinds.h"
 #include "LogPage.h"
 #include <unknwn.h>
@@ -175,6 +176,7 @@ struct App : ApplicationT<App>
 			else ShowMap();
 		});
 		Window::Current().Content(logPage->Root());
+		if (!run) CheckDevice([this, dispatcher = Window::Current().Dispatcher()] { dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Low, [this] { logPage->Renew(); }); });
 	}
 
 	void MakeMap()
