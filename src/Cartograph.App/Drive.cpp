@@ -55,6 +55,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 	});
 	Find<Button>(L"DriveBack").Click([this](auto&&, auto&&) { StepBy(-1); });
 	Find<Button>(L"DriveNext").Click([this](auto&&, auto&&) { StepBy(1); });
+	Find<Button>(L"DriveSearch").Click([this](auto&&, auto&&) { search(); });
 	Find<Button>(L"DriveLive").Click([this](auto&&, auto&&) { live(); });
 	Find(L"DriveSign").SizeChanged([this](auto&&, auto&&) { if (m_on) resized(); });
 }
@@ -86,7 +87,7 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, RouteOpt
 	crashlog::Write(kind == Kind::Live ? L"drive: begins" : kind == Kind::Preview ? L"drive: preview" : L"drive: simulated");
 	bool const preview = kind == Kind::Preview;
 	for (auto const name : { L"DriveBack", L"DriveNext", L"DriveLive" }) Show(Find(name), preview);
-	Show(Find(L"DriveSound"), !preview);
+	for (auto const name : { L"DriveSound", L"DriveSearch" }) Show(Find(name), !preview);
 
 	m_map.ShowRoutes(single_threaded_vector<Route>({ m_route }).GetView(), 0);
 	m_map.IsFollowing(true);
@@ -358,6 +359,7 @@ void Drive::WriteSign()
 	if (then) ShowTurn(Find<ContentControl>(L"DriveThenIcon"), m_root.Resources(), m_steps[next + 1]);
 	Show(Find(L"DriveThen"), then);
 	bool const lost = IsLost();
+	if (m_state.HasArrived) Show(Find(L"DriveSearch"), false);
 	Show(Find(L"DriveNote"), lost || m_kind == Kind::Simulated);
 	SetText(Find<TextBlock>(L"DriveNoteSign"), lost ? L"\uE81D" : L"\uE768");
 	SetText(Find<TextBlock>(L"DriveNoteText"), lost ? L"No GPS" : L"Simulation");

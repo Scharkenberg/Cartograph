@@ -144,12 +144,23 @@ static bool CountsUnnamed(string const& kind, osmium::TagList const& t)
 	return kinds.contains(kind) && !(kind == "swimming_pool" && !Network::Is(t["access"], { "yes", "customers", "permissive" }));
 }
 
-static uint8_t SoldAt(string const& kind, osmium::TagList const& t, bool& said)
+static uint16_t SoldAt(string const& kind, osmium::TagList const& t, bool& said)
 {
 	auto const yes = [&](std::initializer_list<char const*> keys) { for (auto const k : keys) if (auto const v = t[k]; v && std::strcmp(v, "no")) return true; return false; };
-	if (kind == "charging_station") { said = true; return Energy::Electric | (yes({ "fuel:h2", "fuel:hydrogen" }) ? uint8_t(Energy::Hydrogen) : uint8_t(0)); }
+	uint16_t e = 0;
+	if (yes({ "socket:type2", "socket:type2_cable", "socket:tesla_destination" })) e |= Energy::Type2;
+	if (yes({ "socket:type2_combo", "socket:tesla_supercharger_ccs" })) e |= Energy::Ccs;
+	if (yes({ "socket:chademo" })) e |= Energy::Chademo;
+	if (!e && (Network::Is(t["motorcar"], { "no" }) || std::any_of(t.begin(), t.end(), [](auto const& tag) { return !std::strncmp(tag.key(), "socket:", 7) && std::strcmp(tag.value(), "no"); }))) e = Energy::OtherPlug;
+	if (kind == "charging_station")
+	{
+		said = true;
+		if (yes({ "fuel:h2", "fuel:hydrogen" })) e |= Energy::Hydrogen;
+		return e | Energy::Electric;
+	}
 	if (kind != "fuel") return 0;
-	uint8_t e = 0;
+	uint16_t const plugs = e;
+	e = 0;
 	if (yes({ "fuel:octane_91", "fuel:octane_92", "fuel:octane_95", "fuel:octane_98", "fuel:octane_100", "fuel:octane_102", "fuel:e10", "fuel:e5", "fuel:e85", "fuel:gasoline", "fuel:petrol" })) e |= Energy::Petrol;
 	if (yes({ "fuel:diesel", "fuel:diesel_B7", "fuel:GTL_diesel", "fuel:HGV_diesel", "fuel:biodiesel", "fuel:HVO100", "fuel:diesel:class2" })) e |= Energy::Diesel;
 	if (yes({ "fuel:lpg" })) e |= Energy::Lpg;
@@ -158,7 +169,7 @@ static uint8_t SoldAt(string const& kind, osmium::TagList const& t, bool& said)
 	said = e;
 	// One that only names its gas still sells the rest, unless it says that it doesn't.
 	if (!(e & (Energy::Petrol | Energy::Diesel | Energy::Hydrogen)) && !Network::Is(t["fuel:diesel"], { "no" }) && !Network::Is(t["fuel:octane_95"], { "no" })) e |= Energy::Petrol | Energy::Diesel;
-	if (yes({ "fuel:electricity" })) e |= Energy::Electric;
+	if (plugs || yes({ "fuel:electricity" })) e |= Energy::Electric | plugs;
 	return e;
 }
 

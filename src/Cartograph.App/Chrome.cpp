@@ -375,6 +375,12 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	});
 	Find<Button>(L"RouteGo").Click([this](auto&&, auto&&) { StartDrive(); });
 	m_drive.ended = [this] { EndDrive(); };
+	m_drive.search = [this] {
+		EndDrive();
+		m_pausing = true;
+		Find<TextBox>(L"AlongQuery").Text(L"");
+		if (m_route) SearchAlong(Cartograph::Maps::Highlight::None); // else once the way from here is found
+	};
 	m_drive.live = [this] {
 		if (IsHere(m_to)) return;
 		EndDrive();
@@ -787,7 +793,7 @@ bool Chrome::Back()
 {
 	if (Find(L"Settings").Visibility() == Visibility::Visible) ShowSettings(false);
 	else if (m_bar == Bar::Search) EndSearch();
-	else if (m_bar == Bar::Along) { ++m_alongs; ShowBar(Bar::Route); }
+	else if (m_bar == Bar::Along) { ++m_alongs; ShowBar(Bar::Route); if (m_pausing) FindRoute(true); }
 	else if (Find(L"CreditAll").Visibility() == Visibility::Visible) ShowCredit(false);
 	else if (m_bar == Bar::Layers) ShowBar(m_before);
 	else if (m_bar == Bar::Drive) EndDrive();
@@ -866,7 +872,8 @@ void Chrome::MakeFilters()
 	for (size_t i = 0; i < Fuels().size(); ++i)
 	{
 		auto const& f = Fuels()[i];
-		auto const box = place(L"FuelGrid", i, f.icon, f.word);
+		bool const plug = f.is & Plugs;
+		auto const box = place(plug ? L"PlugGrid" : L"FuelGrid", plug ? i % 7 : i, f.icon, f.word);
 		box.Click([this, fuel = uint32_t(f.is)](auto&&, auto&&) { UseFuels(ChosenFuels() ^ fuel); });
 		m_fuels.push_back({ f.is, box });
 	}
@@ -877,6 +884,8 @@ void Chrome::UseFuels(uint32_t fuels)
 {
 	KeepFuels(fuels);
 	for (auto const& [fuel, box] : m_fuels) box.IsChecked((fuels & fuel) != 0);
+	Find(L"PlugBox").Visibility(fuels & Electric ? Visibility::Visible : Visibility::Collapsed);
+	m_hours.clear(); // they name the plug that fits
 	m_map.CarRunsOn(EnergiesOf(fuels));
 	MakeChips();
 	WriteFilters();
@@ -892,7 +901,7 @@ static Category KindWith(Cartograph::Maps::Highlight kind, Cartograph::Maps::Ene
 	auto const find = [](Highlight is) { return *std::find_if(Categories().begin(), Categories().end(), [is](Category const& c) { return c.is == is; }); };
 	auto own = find(kind);
 	if (kind != Highlight::Stations) return own;
-	auto const like = find(runs == Energies::Electric ? Highlight::Charging : runs == Energies::Hydrogen ? Highlight::Hydrogen : Highlight::Fuel);
+	auto const like = find((static_cast<uint32_t>(runs) & 63) == static_cast<uint32_t>(Energies::Electric) ? Highlight::Charging : runs == Energies::Hydrogen ? Highlight::Hydrogen : Highlight::Fuel);
 	own.icon = like.icon;
 	own.color = like.color;
 	return own;
@@ -1059,7 +1068,7 @@ Windows::Foundation::IAsyncAction Chrome::ReadHours(Spot spot)
 		{
 			MoreDetails more;
 			for (auto const& one : co_await m_map.GetMoreAsync(spot)) more.emplace(one.Key(), one.Value());
-			known.gist = Gist(spot.Kind, more);
+			known.gist = Gist(spot.Kind, more, ChosenFuels());
 		}
 	}
 	catch (hresult_error const&) {} // already in the log
@@ -1123,7 +1132,7 @@ void Chrome::WantPrices()
 	using Cartograph::Maps::Highlight;
 	using Cartograph::Maps::MapLayers;
 	uint32_t const fuels = ChosenFuels();
-	if (m_bar == Bar::Drive || (fuels && !(fuels & ~uint32_t(Electric | Hydrogen)))) return; // no register tells those
+	if (m_bar == Bar::Drive || !HavePrices(fuels)) return;
 	if (m_bar == Bar::Spot && m_spot && m_spot->Kind == L"fuel") { m_prices.Want(m_spot->Latitude, m_spot->Longitude); return; }
 	auto const kind = m_map.Highlighted();
 	bool const shown = kind == Highlight::Stations || kind == Highlight::Fuel || (kind == Highlight::None && (m_map.Layers() & MapLayers::Stations) != MapLayers::None);
@@ -1732,7 +1741,7 @@ void Chrome::Take(Pick what)
 	else (what == Pick::From ? m_from : m_to) = spot;
 	++m_alongs;
 	ShowBar(Bar::Route);
-	FindRoute();
+	FindRoute(m_pausing);
 }
 
 void Chrome::AddStop(Spot const& spot)
@@ -1983,6 +1992,7 @@ void Chrome::ShowKept(Cartograph::Maps::RouteMode mode)
 // Back to the place that it led to.
 void Chrome::EndRoute()
 {
+	m_pausing = false;
 	++m_routes; // what is still being searched comes too late
 	m_below.reset();
 	m_map.ShowDots({});
@@ -2159,6 +2169,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 	if (mine != m_routes) co_return;
 	if (!route)
 	{
+		m_pausing = false;
 		time.Text(L"No route found");
 		auto const regions = m_map.Regions();
 		for (auto const& e : ends)
@@ -2176,6 +2187,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 	Find<ScrollViewer>(L"RouteScroll").ChangeView(nullptr, 0.0, nullptr);
 	if (m_bar == Bar::Route) ShowChoices();
 	if (live && m_bar == Bar::Route) { StartDrive(); co_return; }
+	if (m_pausing && m_bar == Bar::Route) { SearchAlong(Cartograph::Maps::Highlight::None); co_return; }
 	// The others take longer, so they come after the first.
 	try { for (auto const& other : co_await m_map.FindAlternativesAsync(route)) if (mine == m_routes) m_choices.push_back(other); }
 	catch (hresult_error const&) {} // already in the log
@@ -2457,6 +2469,7 @@ void Chrome::Simulate(double skip)
 void Chrome::BeginDrive(Drive::Kind kind)
 {
 	if (!m_route || m_drive.IsOn()) return;
+	m_pausing = false;
 	++m_routes; // no other routes any more
 	m_map.CancelRoutes();
 	auto stops = m_vias;
@@ -2579,10 +2592,6 @@ fire_and_forget Chrome::FindAlong()
 	m_listed = 0;
 	ListFound();
 	Find<ScrollViewer>(L"AlongScroll").ChangeView(nullptr, 0.0, nullptr, true);
-	// Prices for those around the middle of the way: more would be too many requests.
-	std::vector<Spot> fuel;
-	for (auto const& f : m_found) if (f.Spot.Kind == L"fuel") fuel.push_back(f.Spot);
-	if (!fuel.empty() && (!ChosenFuels() || (ChosenFuels() & ~uint32_t(Electric | Hydrogen)))) m_prices.Want(fuel[fuel.size() / 2].Latitude, fuel[fuel.size() / 2].Longitude);
 	m_sheet.UpdateLayout();
 	Show(south, west, north, east);
 }
@@ -2596,12 +2605,16 @@ void Chrome::ListFound()
 	{
 		auto const f = m_found[m_listed];
 		auto const price = f.Spot.Kind == L"fuel" ? m_prices.Text(f.Spot) : std::wstring();
-		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + L" from start" + (price.empty() ? L"" : L", " + price), f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
+		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + (IsHere(m_from) ? L"" : L" from start") + (price.empty() ? L"" : L", " + price), f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
 		row.Click([this, spot = f.Spot](auto&&, auto&&) { ShowSpot(spot); }); // its first button adds the stop
 		list.Children().Append(row);
 		if (price.empty()) rows.emplace_back(row, f);
 	}
+	// Prices around the first of them that has none: the next station counts most, and more would be too many requests.
+	auto const without = std::find_if(rows.begin(), rows.end(), [](auto const& r) { return r.second.Spot.Kind == L"fuel"; });
+	auto const at = without == rows.end() ? std::nullopt : std::optional(without->second.Spot);
 	TellHours(std::move(rows));
+	if (at && HavePrices(ChosenFuels())) m_prices.Want(at->Latitude, at->Longitude);
 }
 
 // Whether they are open when the user gets there, if the trip began now.

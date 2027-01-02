@@ -21,7 +21,10 @@ namespace Cartograph.Maps
 		Lpg = 0x4,
 		Cng = 0x8,
 		Electric = 0x10,
-		Hydrogen = 0x20
+		Hydrogen = 0x20,
+		Type2 = 0x40, // the plugs: a charger with none of these in its data fits, too
+		Ccs = 0x80,
+		Chademo = 0x100
 	};
 
 	// What a region knows about a place. Any of them may be empty; the hours are as in OpenStreetMap: "Mo-Fr 08:00-18:00".

@@ -458,7 +458,7 @@ int main(int argc, char** argv)
 		Numbers const houses{ { "7", c.center }, { "7", c.center }, { "9", { c.center.x + 60 / c.Scale(), c.center.y } } };
 		CHECK(PlaceLabels(c, {}, shaper, Category::Other, Layers::Usual, houses).names == 2 && PlaceLabels(c, {}, shaper, Category::Other, Layers::Paths, houses).names == 0);
 		// Stations: a region's replace those of the tile, and only what fits to the car is there, with its price.
-		auto const place = [](TileMesh& m, int x, Category category, std::string_view name, std::string_view kind, uint8_t energies) {
+		auto const place = [](TileMesh& m, int x, Category category, std::string_view name, std::string_view kind, uint16_t energies) {
 			m.pois.push_back({ int16_t(x), 1000, uint32_t(m.poiText.size()), category, 20, uint8_t(name.size()), uint8_t(kind.size()), energies });
 			m.poiText.append(name).append(kind);
 		};
@@ -472,6 +472,9 @@ int main(int argc, char** argv)
 		CHECK(PlaceLabels(c, both, shaper, { Category::Other, Energy::Diesel }, Layers::Stations).spots.size() <= 1);
 		auto const electric = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Electric });
 		CHECK(electric.spots.size() == 1 && electric.spots[0].kind == "charging_station");
+		CHECK(Wanted(Category::Stations, Energy::Electric | Energy::Ccs).Has(Category::Charging, Energy::Electric)); // nobody noted its plugs
+		CHECK(!Wanted(Category::Charging, Energy::Electric | Energy::Ccs).Has(Category::Charging, Energy::Electric | Energy::Type2));
+		CHECK(Wanted(Category::Stations, Energy::Diesel | Energy::Electric | Energy::Ccs).Has(Category::Fuel, Energy::Diesel | Energy::Electric | Energy::Type2));
 		auto const gas = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }, Layers::All, {}, { { c.center, "0.99" } });
 		CHECK(gas.spots.size() == 1 && gas.spots[0].name == "Aral" && gas.vertices.size() > PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }).vertices.size());
 		// A place that is there stays there when the map is moved or zoomed in, whether it comes from a tile or a region.

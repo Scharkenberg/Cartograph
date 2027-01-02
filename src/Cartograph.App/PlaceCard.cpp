@@ -286,15 +286,19 @@ std::wstring Hours(std::wstring_view text)
 	return out;
 }
 
-std::wstring Gist(std::wstring_view kind, MoreDetails const& more)
+std::wstring Gist(std::wstring_view kind, MoreDetails const& more, uint32_t chosen)
 {
 	if (kind == L"charging_station")
 	{
 		auto const sockets = Sockets(more);
 		if (sockets.empty()) return Terms(kind, more);
 		wchar_t text[24]{};
-		if (sockets[0].kilowatts > 0) swprintf_s(text, L" %.4g kW", sockets[0].kilowatts);
-		return sockets[0].name + text;
+		auto const fits = std::find_if(sockets.begin(), sockets.end(), [&](Socket const& s) {
+			return ((chosen & Ccs) && (s.name == L"CCS" || s.name == L"Tesla CCS")) || ((chosen & Type2) && s.name.starts_with(L"Type 2")) || ((chosen & Chademo) && s.name == L"CHAdeMO");
+		});
+		auto const& best = fits == sockets.end() ? sockets[0] : *fits;
+		if (best.kilowatts > 0) swprintf_s(text, L" %.4g kW", best.kilowatts);
+		return best.name + text;
 	}
 	if (kind == L"parking" || kind == L"parking_entrance" || kind == L"toilets") return Terms(kind, more);
 	return Listed(Get(more, L"cuisine"));

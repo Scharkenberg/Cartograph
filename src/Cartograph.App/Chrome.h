@@ -210,6 +210,7 @@ private:
 	::Drive m_drive;
 	::Tracks m_tracks;
 	bool m_goLive{}; // once the route is found
+	bool m_pausing{}; // the user looks for a place to stop at, and then the navigation goes on
 	bool m_rough{}; // the user's place is known only to some hundred meters
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
