@@ -36,7 +36,7 @@ Recent::Recent()
 void Recent::Add(Spot const& spot)
 {
 	if (spot.Name.empty()) return; // a bare point says nothing in a list
-	std::erase_if(m_places, [&](Spot const& s) { return s.Name == spot.Name && std::abs(s.Latitude - spot.Latitude) < 1e-4 && std::abs(s.Longitude - spot.Longitude) < 1e-4; });
+	std::erase_if(m_places, [&](Spot const& s) { return s.Name == spot.Name && std::abs(s.Latitude - spot.Latitude) < 3e-6 && std::abs(s.Longitude - spot.Longitude) < 3e-6; }); // the platforms of a stop are places of their own
 	m_places.insert(m_places.begin(), spot);
 	m_places.front().HasAddresses = false;
 	if (m_places.size() > Most) m_places.resize(Most);

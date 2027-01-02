@@ -2290,7 +2290,9 @@ void Chrome::ListRoutes()
 		aside.HorizontalAlignment(HorizontalAlignment::Right);
 		aside.VerticalAlignment(VerticalAlignment::Center);
 		auto const profile = route.Profile();
-		bool const hills = chosen && climbs && profile.Size() > 2;
+		float low = 1e9f, high = -1e9f;
+		if (chosen && climbs) for (auto const& p : profile) { low = std::min(low, p.Y); high = std::max(high, p.Y); }
+		bool const hills = high - low >= 40; // the numbers say enough about a flat one
 		double const clear = hills ? 24 : band.empty() ? 0 : 8; // of the band, or of the profile
 		aside.Margin({ 0, 0, 0, clear });
 		StackPanel both;
@@ -2318,14 +2320,12 @@ void Chrome::ListRoutes()
 		line.Children().Append(stripes);
 		if (hills)
 		{
-			float low = profile.GetAt(0).Y, high = low;
-			for (auto const& p : profile) { low = std::min(low, p.Y); high = std::max(high, p.Y); }
 			Shapes::Polygon shape;
 			shape.Points().Append({ 0, high - low });
 			for (auto const& p : profile) shape.Points().Append({ p.X, high - p.Y });
 			shape.Points().Append({ profile.GetAt(profile.Size() - 1).X, high - low });
 			shape.Stretch(Stretch::Fill);
-			shape.Height(std::clamp((high - low) / 4., 2., 20.)); // a flat way looks flat
+			shape.Height(std::min((high - low) / 4., 20.));
 			shape.VerticalAlignment(VerticalAlignment::Bottom);
 			shape.Fill(Find<Button>(L"RouteGo").Background());
 			shape.Opacity(0.5);
