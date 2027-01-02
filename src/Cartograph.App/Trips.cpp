@@ -881,8 +881,12 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 	{
 		Grid line;
 		AddColumns(line, { 84, 20, 0 });
-		auto const sign = Icon(reminded ? L"\uE73E" : L"\uE823", 16);
-		sign.HorizontalAlignment(HorizontalAlignment::Center);
+		ContentControl sign;
+		sign.Template(m_root.Resources().Lookup(box_value(L"Bell")).as<ControlTemplate>());
+		sign.Foreground(reminded ? Find<Button>(L"RouteGo").Background() : Find<Button>(L"RouteGo").Foreground());
+		sign.IsTabStop(false);
+		sign.Margin({ -2, 0, -2, 0 });
+		sign.VerticalAlignment(VerticalAlignment::Center);
 		Put(line, sign, 1);
 		auto const text = Words(reminded ? L"Reminders on" : L"Remind me", 13, reminded);
 		text.Margin({ 12, 0, 0, 0 });
