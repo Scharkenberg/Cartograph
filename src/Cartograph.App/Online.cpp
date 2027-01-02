@@ -1,5 +1,6 @@
 #include "Online.h"
 #include "CrashLog.h"
+#include "Signs.h"
 #include <algorithm>
 #include <cwchar>
 #include <vector>
@@ -58,12 +59,23 @@ Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorVi
 	auto const all = JsonObject::Parse(to_hstring(std::string_view(reinterpret_cast<char const*>(answer.data()), answer.Length())));
 
 	std::vector<Spot> found;
+	std::vector<size_t> branches; // which of them may belong to a chain
 	for (auto const& feature : all.GetNamedArray(L"features"))
 	{
-		auto const s = Read(feature.GetObject());
+		auto const o = feature.GetObject();
+		auto const s = Read(o);
+		auto const key = o.GetNamedObject(L"properties").GetNamedString(L"osm_key", L"");
+		bool const branch = key == L"shop" || (key == L"amenity" && s.Kind != L"place_of_worship");
 		// A long street comes once for each of its parts.
-		if (std::none_of(found.begin(), found.end(), [&](Spot const& f) { return f.Name == s.Name && f.Kind == s.Kind && f.Town == s.Town; })) found.push_back(s);
+		if (!branch && std::any_of(found.begin(), found.end(), [&](Spot const& f) { return f.Name == s.Name && f.Kind == s.Kind && f.Town == s.Town; })) continue;
+		if (branch) branches.push_back(found.size());
+		found.push_back(s);
 	}
+	// Photon puts what is famous first. Of a chain nothing is, so its branches change places until the closest comes first.
+	auto const away = [&](Spot const& s) { return Meters(latitude, longitude, s.Latitude, s.Longitude); };
+	for (size_t i = 0; i < branches.size(); ++i)
+		for (size_t k = i + 1; k < branches.size(); ++k)
+			if (auto &a = found[branches[i]], &b = found[branches[k]]; a.Name == b.Name && away(b) < away(a)) std::swap(a, b);
 	crashlog::Write(L"app: found online: " + std::to_wstring(found.size()));
 	co_return single_threaded_vector(std::move(found)).GetView();
 }
