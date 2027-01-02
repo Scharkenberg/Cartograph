@@ -119,7 +119,8 @@ namespace carto
 			for (uint32_t i = 0; i < m_patterns[p].count; ++i) m_visits[next[m_calls[m_patterns[p].first + i].stop]++] = { p, uint16_t(i) };
 		for (uint32_t s = 0; s < m_stops.size(); ++s) if (m_visitsAt[s] != m_visitsAt[s + 1]) m_cells[CellOf(m_stops[s].at)].push_back(s);
 
-		// What stops at a station, and its place: the middle of its greatest platforms.
+		// What stops at a station, and its place: the one of its greatest platforms that is closest to
+		// their middle, as the middle itself may be in a building.
 		for (auto& s : m_stations)
 		{
 			std::vector<Point> places;
@@ -133,8 +134,8 @@ namespace carto
 				if (by == s.by) places.push_back(m_stops[stop].at);
 			}
 			if (places.empty()) continue;
-			s.at = {};
-			for (auto const& p : places) s.at = { s.at.x + p.x / double(places.size()), s.at.y + p.y / double(places.size()) };
+			auto const apart = [&](Point p) { double sum = 0; for (auto const& o : places) sum += std::hypot(o.x - p.x, o.y - p.y); return sum; };
+			s.at = *std::min_element(places.begin(), places.end(), [&](Point a, Point b) { return apart(a) < apart(b); });
 		}
 
 		// A city is what the names of many stations begin with.
@@ -295,20 +296,25 @@ namespace carto
 			auto const& s = m_stations[i];
 			if (s.by == Vehicle::Walk || std::hypot(s.at.x - x - side / 2, s.at.y - y - side / 2) > side + 1000 * WorldPerMeter(s.at)) continue; // nothing stops there, or far away
 			auto const platforms = PlatformsOf(i);
-			// Told apart when the closest two are as far from each other as their signs are wide. The map has 512 pixels at zoom 0.
-			double least = 1;
-			for (size_t a = 0; a < platforms.size(); ++a) for (size_t b = 0; b < a; ++b) least = std::min(least, std::hypot(platforms[a].at.x - platforms[b].at.x, platforms[a].at.y - platforms[b].at.y));
-			auto const from = uint8_t(std::ceil(std::clamp(std::log2(18 / least / 512), 16.0, 18.0) * 4));
-			auto const add = [&](Point at, std::string const& name, std::string_view kind, uint8_t rank, std::string const& toward) {
+			// Up to zoom 18, two signs need 18 of the map's 512 * 2^zoom pixels between them. The first ones come first.
+			std::vector<int> from(platforms.size());
+			for (int z = PlatformZoom * 4; z <= 72; ++z) for (size_t a = 0; a < platforms.size(); ++a)
+				if (!from[a] && (z == 72 || std::none_of(platforms.begin(), platforms.end(), [&](Platform const& o) {
+					return from[size_t(&o - platforms.data())] && std::hypot(o.at.x - platforms[a].at.x, o.at.y - platforms[a].at.y) * 512 * std::exp2(z / 4.0) < 18; }))) from[a] = z;
+			auto const add = [&](Point at, std::string const& name, std::string_view kind, uint8_t rank, std::string const& toward, int from) {
 				double const px = (at.x - x) / side * TileExtent, py = (at.y - y) / side * TileExtent;
 				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) return;
 				size_t const length = std::min<size_t>(name.size(), 200);
-				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), Category::Stops, rank, uint8_t(length), uint8_t(kind.size()), from });
+				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), Category::Stops, rank, uint8_t(length), uint8_t(kind.size()), uint8_t(from) });
 				to.poiText.append(name, 0, length).append(kind);
 				if (rank == PlatformRank) to.poiText.append(toward).push_back('\0');
 			};
-			if (tile.z >= 14) for (auto const& p : platforms) add(p.at, carto::NameOf(s.shortName, platforms.size() > 1 ? p : Platform{ p.at, p.code, {}, p.by }), KindOf(p.by), PlatformRank, p.toward);
-			add(s.at, s.shortName, KindOf(i), 20, {});
+			if (tile.z >= 14) for (size_t n = 0; n < platforms.size(); ++n)
+			{
+				auto const& p = platforms[n];
+				add(p.at, carto::NameOf(s.shortName, platforms.size() > 1 ? p : Platform{ p.at, p.code, {}, p.by }), KindOf(p.by), PlatformRank, p.toward, from[n]);
+			}
+			add(s.at, s.shortName, KindOf(i), 20, {}, PlatformZoom * 4);
 		}
 	}
 

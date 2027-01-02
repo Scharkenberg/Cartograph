@@ -1631,9 +1631,9 @@ Windows::Foundation::Point Chrome::OnScreen(Spot const& spot, View const& v) con
 	return { static_cast<float>(m_root.ActualWidth() / 2 + x * c + y * s), static_cast<float>(m_root.ActualHeight() / 2 + y * c - x * s) };
 }
 
-bool Chrome::InSight(Spot const& spot) const
+bool Chrome::InSight(Spot const& spot, bool soon) const // soon: once the map has come to rest
 {
-	auto const at = OnScreen(spot, Now());
+	auto const at = OnScreen(spot, soon ? Soon() : Now());
 	if (at.X < 0 || at.Y < m_top || at.X > m_root.ActualWidth() || at.Y > m_root.ActualHeight()) return false;
 	return m_wide ? at.X > m_sheet.ActualWidth() + 12 || at.Y > m_top + 8 + m_sheet.ActualHeight() : at.Y < m_root.ActualHeight() - m_sheet.ActualHeight();
 }

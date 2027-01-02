@@ -111,7 +111,8 @@ private:
 	void BeginDepartures(); // of the chosen place, if it is a stop
 	winrt::fire_and_forget FindDepartures();
 	void ListDepartures();
-	winrt::fire_and_forget FindPlatforms(); // and brings them into sight when the whole stop is chosen
+	winrt::fire_and_forget FindPlatforms();
+	void ShowPlatforms(); // brings them into sight when the whole stop is chosen
 	void ShowHalt(winrt::Cartograph::Maps::ConnectionStop const& stop);
 	void ListPlatforms(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
 	winrt::fire_and_forget ShowRide(winrt::Cartograph::Maps::Departure departure);
@@ -186,7 +187,7 @@ private:
 	std::wstring OpenOf(winrt::Cartograph::Maps::Spot const& spot, bool& open, double ahead = 0) const; // in so many seconds, as far as its hours are known
 	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot, View const& v) const; // leaves out the tilt
 	double Across() const; // the map from corner to corner, in meters
-	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map
+	bool InSight(winrt::Cartograph::Maps::Spot const& spot, bool soon = false) const; // on the free part of the map
 	void ZoomBy(double step);
 	void NorthUp();
 	void Key(winrt::Windows::UI::Core::KeyEventArgs const& e);

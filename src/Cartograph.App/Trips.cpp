@@ -342,7 +342,11 @@ fire_and_forget Chrome::FindDepartures()
 	bool const first = m_departures.empty();
 	m_departures = std::move(found);
 	ListDepartures();
-	if (first && m_bar == Bar::Spot) Uncover(spot);
+	if (!first || m_bar != Bar::Spot) co_return; // the panel has grown over the map
+	auto const v = Now();
+	bool const moved = std::abs(v.zoom - m_goal.zoom) > 0.01 || std::abs(v.latitude - m_goal.latitude) > 1e-5 || std::abs(v.longitude - m_goal.longitude) > 1e-5; // by the user
+	Uncover(spot);
+	if (!moved) ShowPlatforms();
 }
 
 fire_and_forget Chrome::FindPlatforms()
@@ -357,10 +361,15 @@ fire_and_forget Chrome::FindPlatforms()
 		m_platforms = std::move(found);
 		ListDepartures();
 	}
-	if (m_platforms.size() < 2 || spot.Name != m_platforms[0].Place.Name || m_bar != Bar::Spot) co_return;
+	ShowPlatforms();
+}
+
+void Chrome::ShowPlatforms()
+{
+	if (m_platforms.size() < 2 || !m_spot || m_spot->Name != m_platforms[0].Place.Name || m_bar != Bar::Spot) return;
 	// Where each of them is matters more than where the map was.
 	m_sheet.UpdateLayout();
-	if (Soon().zoom >= 16 && std::all_of(m_platforms.begin(), m_platforms.end(), [this](StopPlatform const& p) { return InSight(p.Place); })) co_return;
+	if (Soon().zoom >= 16 && std::all_of(m_platforms.begin(), m_platforms.end(), [this](StopPlatform const& p) { return InSight(p.Place, true); })) return;
 	double south = 90, west = 180, north = -90, east = -180;
 	for (auto const& p : m_platforms)
 	{
@@ -405,7 +414,7 @@ void Chrome::ListPlatforms(StackPanel const& list)
 		one.Click([this, index, place = m_platforms[index].Place](auto&&, auto&&) {
 			Select(place, false); // the whole stop shows all of its platforms by itself
 			m_sheet.UpdateLayout();
-			if (index && (!InSight(place) || Soon().zoom < 16)) Show(place.Latitude, place.Longitude, place.Latitude, place.Longitude, 17.5);
+			if (index && (!InSight(place, true) || Soon().zoom < 16)) Show(place.Latitude, place.Longitude, place.Latitude, place.Longitude, 17.5);
 		});
 		return one;
 	};
