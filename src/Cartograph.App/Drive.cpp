@@ -397,7 +397,7 @@ void Drive::Write()
 	}
 	auto const arrival = clock::now() + std::chrono::minutes(Minutes(m_state.SecondsLeft));
 	SetText(Find<TextBlock>(L"DriveArrival"), Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival));
-	SetText(Find<TextBlock>(L"DriveLeft"), m_state.HasArrived ? L"" : TimeText(m_state.SecondsLeft) + L"  \u00B7  " + Length(Rounded(m_state.MetersLeft)));
+	SetText(Find<TextBlock>(L"DriveLeft"), m_state.HasArrived ? L"" : TimeText(m_state.SecondsLeft) + L"\u2003" + Length(Rounded(m_state.MetersLeft)));
 	// On foot the speed says nothing.
 	Show(Find(L"DrivePace"), m_kind == Kind::Simulated || m_mode != RouteMode::Foot);
 	SetText(Find<TextBlock>(L"DriveSpeed"), m_kind == Kind::Simulated ? std::to_wstring(m_pace) + L"\u00D7" : IsLost() ? std::wstring(L"\u2013") : std::to_wstring(int(m_speed * 3.6 + 0.5)));

@@ -718,7 +718,7 @@ void Chrome::WriteSpot()
 	Find<ContentControl>(L"SpotSign").Template(m_root.Resources().Lookup(box_value(look.icon)).as<ControlTemplate>());
 	SetText(Find<TextBlock>(L"SpotName"), !name.empty() ? name : !kind.empty() ? Kind(kind) : Coordinates(m_spot->Latitude, m_spot->Longitude));
 	std::wstring about = name.empty() || kind == L"road" ? L"" : Kind(kind); // the icon tells a street and a house
-	if (m_here) about += (about.empty() ? L"" : L" \u00B7 ") + Length(Meters(m_here->first, m_here->second, m_spot->Latitude, m_spot->Longitude));
+	if (m_here) about += (about.empty() ? L"" : L", ") + Length(Meters(m_here->first, m_here->second, m_spot->Latitude, m_spot->Longitude));
 	auto const line = Find<TextBlock>(L"SpotAbout");
 	SetText(line, about);
 	line.Visibility(about.empty() ? Visibility::Collapsed : Visibility::Visible);
@@ -1026,7 +1026,11 @@ void Chrome::ListNear(bool again)
 	{
 		std::wstring about = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
 		if (auto const price = s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring(); !price.empty()) about = price;
-		else if (auto const open = OpenOf(s); !open.empty()) about += (about.empty() ? L"" : L" \u00B7 ") + open;
+		else if (auto open = OpenOf(s); !open.empty())
+		{
+			if (!about.empty()) { open[0] = static_cast<wchar_t>(std::towlower(open[0])); about += L", "; }
+			about += open;
+		}
 		else if (about.empty()) about = s.Town;
 		auto const row = PlaceRow(s, about, tell ? Length(away(s)) : L"");
 		row.Click([this, s](auto&&, auto&&) {
@@ -2541,7 +2545,7 @@ void Chrome::ListFound()
 	{
 		auto const f = m_found[m_listed];
 		auto const price = f.Spot.Kind == L"fuel" ? m_prices.Text(f.Spot) : std::wstring();
-		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + L" from start" + (price.empty() ? L"" : L" \u00B7 " + price), f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
+		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + L" from start" + (price.empty() ? L"" : L", " + price), f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
 		row.Click([this, spot = f.Spot](auto&&, auto&&) { ShowSpot(spot); }); // its first button adds the stop
 		list.Children().Append(row);
 	}
