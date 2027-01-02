@@ -174,6 +174,7 @@ void Tracks::Stop()
 		m_open = std::move(own);
 		m_at.reset();
 		m_place = { 0, m_open->sums.meters }; // at its end, perhaps about to go back
+		m_back = false;
 	}
 	Draw();
 	if (m_shown) Show();
