@@ -95,11 +95,7 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, RouteOpt
 	m_map.IsFollowing(true);
 	if (preview) { StepBy(1); return; }
 	m_map.AvoidsCarto(!unbox_value_or<bool>(Settings().TryLookup(L"keyGuides"), false));
-	if (unbox_value_or<bool>(Settings().TryLookup(L"awake"), true))
-	{
-		m_awake = Windows::System::Display::DisplayRequest();
-		m_awake.RequestActive();
-	}
+	KeepAwake(m_keepsAwake);
 	if (kind == Kind::Live)
 	{
 		m_location.Precise(true);
@@ -120,7 +116,7 @@ void Drive::Stop()
 	m_ticking.Stop();
 	m_voice.Stop();
 	m_location.Precise(false);
-	if (m_awake) { m_awake.RequestRelease(); m_awake = nullptr; }
+	KeepAwake(m_keepsAwake);
 	m_location.NeedInBackground(Location::Guidance, false);
 	m_map.EndGuide();
 	m_map.IsFollowing(false);
@@ -219,7 +215,7 @@ void Drive::Follow(double latitude, double longitude, double accuracy, double he
 	if (m_state.HasArrived)
 	{
 		crashlog::Write(L"drive: arrived");
-		if (m_awake) { m_awake.RequestRelease(); m_awake = nullptr; }
+		KeepAwake(m_keepsAwake);
 		m_location.Precise(false);
 		Finish();
 	}
@@ -447,6 +443,15 @@ void Drive::Mute(bool mute)
 	if (mute) m_voice.Stop();
 }
 
+void Drive::KeepAwake(bool keep)
+{
+	m_keepsAwake = keep;
+	bool const now = keep && m_on && m_kind != Kind::Preview && !m_state.HasArrived;
+	if (now == bool(m_awake)) return;
+	if (now) { m_awake = Windows::System::Display::DisplayRequest(); m_awake.RequestActive(); }
+	else { m_awake.RequestRelease(); m_awake = nullptr; }
+}
+
 void Drive::Black(bool black)
 {
 	m_black = black;
@@ -457,7 +462,7 @@ void Drive::SetVisible(bool visible)
 {
 	m_visible = visible;
 	m_voice.InBackground(!visible && m_on);
-	if (m_on) crashlog::Write(visible ? L"drive: on the screen again" : L"drive: off the screen, which was asked to stay on");
+	if (m_on) crashlog::Write(visible ? L"drive: on the screen again" : m_awake ? L"drive: off the screen, which was asked to stay on" : L"drive: off the screen");
 	m_location.UseCompass(visible);
 	if (!visible || !m_on) return;
 	m_shown = UINT32_MAX;

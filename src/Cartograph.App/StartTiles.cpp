@@ -5,6 +5,7 @@
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
+#include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.Notifications.h>
 
 using namespace winrt;
@@ -14,6 +15,8 @@ using Windows::Foundation::DateTime;
 
 namespace
 {
+	auto Settings() { return Windows::Storage::ApplicationData::Current().LocalSettings().Values(); }
+
 	std::wstring Line(std::wstring_view text, wchar_t const* style)
 	{
 		std::wstring line = std::wstring(L"<text hint-style=\"") + style + L"\">";
@@ -50,7 +53,7 @@ namespace
 		auto const clock = Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime();
 		DateTime const now = winrt::clock::now();
 		int pages = 0;
-		for (DateTime at = now; at < now + std::chrono::hours(12); ++pages)
+		for (DateTime at = now; at < now + std::chrono::hours(24); ++pages)
 		{
 			auto const first = std::find_if(all.begin(), all.end(), [&](Departure const& d) { return d.Planned >= at; });
 			if (first == all.end()) break;
@@ -80,6 +83,11 @@ namespace
 	}
 }
 
+bool TilesAreOld()
+{
+	return winrt::clock::now() - unbox_value_or<DateTime>(Settings().TryLookup(L"tiled"), DateTime{}) > std::chrono::hours(2);
+}
+
 fire_and_forget UpdateTiles(Cartograph::Maps::MapView map, std::vector<StopTile> stops, std::wstring car)
 {
 	static int runs;
@@ -92,10 +100,11 @@ fire_and_forget UpdateTiles(Cartograph::Maps::MapView map, std::vector<StopTile>
 	{
 		if (mine != runs) co_return;
 		if (id.empty() && told) continue;
-		std::vector<Departure> all;
-		try { for (auto const& d : co_await map.GetTimetableAsync(stop, winrt::clock::now(), 1000)) all.push_back(d); }
-		catch (hresult_error const&) {} // already in the log
+		auto const asked = map.GetTimetableAsync(stop, winrt::clock::now(), 2000);
 		co_await resume_background();
+		std::vector<Departure> all;
+		try { for (auto const& d : co_await asked) all.push_back(d); }
+		catch (hresult_error const&) {} // already in the log
 		try
 		{
 			auto const tile = id.empty() ? TileUpdateManager::CreateTileUpdaterForApplication() : TileUpdateManager::CreateTileUpdaterForSecondaryTile(id);
@@ -107,7 +116,9 @@ fire_and_forget UpdateTiles(Cartograph::Maps::MapView map, std::vector<StopTile>
 		catch (hresult_error const& e) { Refused(e); }
 		co_await ui;
 	}
-	if (told || mine != runs) co_return;
+	if (mine != runs) co_return;
+	if (told) { Settings().Insert(L"tiled", box_value(winrt::clock::now())); co_return; }
+	Settings().Remove(L"tiled");
 	try
 	{
 		auto const tile = TileUpdateManager::CreateTileUpdaterForApplication();

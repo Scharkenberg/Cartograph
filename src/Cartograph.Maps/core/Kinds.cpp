@@ -96,8 +96,8 @@ namespace carto
 	{
 		static auto const all = [] {
 			std::unordered_map<std::string_view, int> map;
-			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium", ' ')) map.emplace(word, 0);
-			for (auto const word : Split("tourist_office peak castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
+			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium peak", ' ')) map.emplace(word, 0);
+			for (auto const word : Split("tourist_office castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
 			for (auto const word : Split("charging_station parking parking_entrance atm parcel_locker toilets playground pitch fitness_station bicycle_rental bicycle_repair_station picnic_site bbq garden", ' ')) map.emplace(word, 3);
 			for (auto const word : Split("rock climbing_rock stone cliff tree_row artwork memorial tomb cannon pillory wayside_cross wayside_shrine boundary_stone fountain information public_bookcase outdoor_seating shelter picnic_table firepit vending_machine post_box "
 				"recycling defibrillator drinking_water water_point parking_space bicycle_parking motorcycle_parking", ' ')) map.emplace(word, SmallThing);

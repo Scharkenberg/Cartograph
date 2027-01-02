@@ -500,7 +500,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (!e.Visible()) return;
 		if (m_departing.IsEnabled()) FindDepartures(); // what it shows is from before
 		RenewTrips();
-		if (std::chrono::steady_clock::now() - m_tiled > std::chrono::hours(2)) WriteTiles();
+		if (TilesAreOld()) WriteTiles();
 	});
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<Primitives::ToggleButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
@@ -548,7 +548,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	for (int32_t i = 0; i < 3; ++i) Find<Primitives::ToggleButton>(sizes[i].first).Click([size, i](auto&&, auto&&) { Settings().Insert(L"mapText", box_value(i)); size(i); });
 	// A mouse's wheel or two fingers do the same, so a phone has them only when asked.
 	keep(L"ZoomRow", L"zoomButtons", Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() != L"Windows.Mobile", [this](bool on) { m_zooms = on; Arrange(); });
-	keep(L"AwakeRow", L"awake", true, {});
+	keep(L"AwakeRow", L"awake", true, [this](bool on) { m_drive.KeepAwake(on); });
 	Find<ToggleSwitch>(L"VoiceRow").Toggled([this](Windows::Foundation::IInspectable const& sender, auto&&) { m_drive.Mute(!sender.as<ToggleSwitch>().IsOn()); });
 	Windows::System::Power::PowerManager::EnergySaverStatusChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
 		dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [this] { PaintGlass(); });
@@ -577,7 +577,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<TextBlock>(L"About").Text(about);
 	ShowSource();
 	LoadPlaces();
-	WriteTiles();
+	if (TilesAreOld()) WriteTiles();
 	TurnCompass();
 	Write();
 	if (Find<ToggleSwitch>(L"StartHere").IsOn()) LocateClick();
@@ -3071,7 +3071,6 @@ void Chrome::SavePlaces()
 
 void Chrome::WriteTiles()
 {
-	m_tiled = std::chrono::steady_clock::now();
 	std::vector<StopTile> stops;
 	std::wstring car;
 	for (auto const& p : m_places)

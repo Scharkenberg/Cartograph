@@ -239,7 +239,6 @@ private:
 	std::unordered_map<std::wstring, int> m_posts; // how many more chargers stand beside one, by point and name
 	struct Known { winrt::hstring hours; std::wstring gist; };
 	std::unordered_map<std::wstring, Known> m_hours; // by point and name; empty for most
-	std::chrono::steady_clock::time_point m_tiled{};
 	bool m_folded{}; // without their list
 	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings
 	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place
