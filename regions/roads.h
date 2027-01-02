@@ -92,9 +92,20 @@ struct Network
 		// For bikes: a big road where they have no part of their own.
 		if ((p.kind <= RoadKind::Secondary || Is(highway, { "trunk_link", "primary_link", "secondary_link" })) && !Has({ "cycleway", "cycleway:both", "cycleway:right" }, { "lane", "track", "share_busway", "shared_lane" }) && !Has({ "bicycle_road", "cyclestreet" }, { "yes" })) p.is |= Avoid::Busy;
 
-		// What the signs say, unless it changes with the traffic or the hour.
-		char const* const conditional = t["maxspeed:conditional"];
-		if (p.car && !ferry && !(conditional && std::strchr(conditional, ':')) && !Is(t["maxspeed:variable"], { "yes", "obstruction", "peak_traffic", "weather", "environment" }))
+		// What the signs say, unless it changes with the traffic, the hour, the day or the weather. What only heavier vehicles must keep to is no matter here.
+		auto const Changes = [&](char const* key) {
+			std::string const all = t[key] ? t[key] : "";
+			for (size_t at = 0; at < all.size();)
+			{
+				size_t const end = std::min(all.find(';', at), all.size());
+				auto const one = std::string_view(all).substr(at, end - at);
+				auto const Names = [&](char const* word) { return one.find(word) != one.npos; };
+				if (one.find_first_not_of(' ') != one.npos && !(Names("weight") || Names("hgv") || Names("trailer") || Names("bus") || Names("goods"))) return true;
+				at = end + 1;
+			}
+			return false;
+		};
+		if (p.car && !ferry && !Changes("maxspeed:conditional") && !Changes("maxspeed:forward:conditional") && !Changes("maxspeed:backward:conditional") && !Is(t["maxspeed:variable"], { "yes", "obstruction", "peak_traffic", "weather", "environment" }))
 		{
 			auto const Limit = [&](char const* key, uint8_t otherwise) {
 				auto const v = t[key];
