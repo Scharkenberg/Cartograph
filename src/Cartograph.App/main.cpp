@@ -199,7 +199,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// by "bike", on "foot" or by public "transit" ("trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
+	// by "bike", on "foot" or by public "transit" ("timetable": without the network; "trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -214,6 +214,7 @@ struct App : ApplicationT<App>
 		}
 		if (!chrome) co_return;
 		if (Has(L"settings")) chrome->ShowSettings(true);
+		if (Has(L"timetable")) map.UsesLiveTransport(false);
 		if (Has(L"opened")) chrome->OpenRegion(1);
 		if (Has(L"showlog")) ShowLog(0);
 		if (Has(L"layers")) chrome->ShowLayers();
