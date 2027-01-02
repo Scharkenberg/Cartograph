@@ -236,6 +236,12 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_nearing.Interval(std::chrono::milliseconds(300));
 	m_nearing.Tick([this](auto&&, auto&&) { m_nearing.Stop(); FindNear(); });
 	m_prices.changed = [this] { WritePrices(); };
+	Find<ScrollViewer>(L"NearScroll").ViewChanged([this](IInspectable const& sender, auto&&) {
+		auto const scroll = sender.as<ScrollViewer>();
+		if (m_nearRowsMost >= m_near.size() || Find<StackPanel>(L"NearList").Children().Size() < m_nearRowsMost || scroll.VerticalOffset() < scroll.ScrollableHeight() - 120) return;
+		m_nearRowsMost += 50;
+		ListNear(false);
+	});
 	m_ticking.Interval(std::chrono::seconds(1));
 	m_ticking.Tick([this](auto&&, auto&&) { Tick(); });
 
@@ -988,6 +994,7 @@ fire_and_forget Chrome::FindNear()
 	if (mine != m_nears || m_bar != Bar::Home || m_map.Highlighted() != kind) co_return;
 	// The posts of one charging park are one row. The map has each of them.
 	m_nearMost = places.size() >= 200;
+	m_nearRowsMost = 50;
 	m_near.clear();
 	m_posts.clear();
 	for (auto& s : places)
@@ -1020,7 +1027,7 @@ void Chrome::ListNear(bool again)
 	auto const away = [from = m_here ? std::pair<double, double>(m_here->first, m_here->second) : middle](Spot const& s) { return Meters(from.first, from.second, s.Latitude, s.Longitude); };
 	bool const tell = m_here || !count;
 	if (m_here) std::stable_sort(shown.begin(), shown.end(), [&](Spot const& a, Spot const& b) { return away(a) < away(b); });
-	shown.resize(m_folded ? 0 : std::min<size_t>(shown.size(), 50)); // a longer list is a matter for the map
+	shown.resize(m_folded ? 0 : std::min(shown.size(), m_nearRowsMost));
 	// Rows are slow to make, and a small move of the map often leaves them as they are.
 	std::wstring rows;
 	bool open = true;
