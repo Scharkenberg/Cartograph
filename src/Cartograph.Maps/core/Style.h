@@ -39,7 +39,11 @@ namespace carto
 			if ((energies & Energy::Plugs) && (sells & Energy::Plugs) && !(sells & energies & Energy::Plugs)) sells = uint16_t(sells & ~Energy::Electric);
 			if (category == Category::Stations) return IsStation(own) && (!energies || (sells & energies & ~Energy::Plugs));
 			// A filling station can have a charger or hydrogen, too.
-			if (IsStation(category)) return IsStation(own) && (sells & (category == Category::Fuel ? uint16_t(Energy::Liquid) : EnergiesOf(category)));
+			if (IsStation(category))
+			{
+				unsigned const all = category == Category::Fuel ? unsigned(Energy::Liquid) : EnergiesOf(category);
+				return IsStation(own) && (sells & (all & energies ? all & energies : all)); // the car's fuel, if it is one of these
+			}
 			return own == category;
 		}
 	};

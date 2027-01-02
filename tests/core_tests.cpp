@@ -480,6 +480,7 @@ int main(int argc, char** argv)
 		CHECK(Wanted(Category::Stations, Energy::Electric | Energy::Ccs).Has(Category::Charging, Energy::Electric)); // nobody noted its plugs
 		CHECK(!Wanted(Category::Charging, Energy::Electric | Energy::Ccs).Has(Category::Charging, Energy::Electric | Energy::Type2));
 		CHECK(Wanted(Category::Stations, Energy::Diesel | Energy::Electric | Energy::Ccs).Has(Category::Fuel, Energy::Diesel | Energy::Electric | Energy::Type2));
+		CHECK(!Wanted(Category::Fuel, Energy::Lpg).Has(Category::Fuel, Energy::Petrol) && Wanted(Category::Fuel, Energy::Electric).Has(Category::Fuel, Energy::Petrol));
 		auto const gas = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }, Layers::All, {}, { { c.center, "0.99" } });
 		CHECK(gas.spots.size() == 1 && gas.spots[0].name == "Aral" && gas.vertices.size() > PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }).vertices.size());
 		// A place that is there stays there when the map is moved or zoomed in, whether it comes from a tile or a region.
