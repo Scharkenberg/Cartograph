@@ -41,6 +41,7 @@ fire_and_forget Location::Run()
 	{
 		m_locator = Geolocator();
 		m_since = GetTickCount64();
+		m_last = 0;
 		m_locator.DesiredAccuracy(PositionAccuracy::High);
 		if (m_precise) m_locator.ReportInterval(1000);
 		else m_locator.MovementThreshold(4); // no news from a phone that lies still, so the map rests
@@ -51,6 +52,8 @@ fire_and_forget Location::Run()
 			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy(), source = static_cast<int>(c.PositionSource()), altitude = c.AltitudeAccuracy() ? p.Altitude : NAN, speed = speed ? speed.Value() : NAN, course = course ? course.Value() : NAN] {
 				if (!m_locator) return;
 				if (m_since) crashlog::Write(L"location: first position after " + std::to_wstring((GetTickCount64() - std::exchange(m_since, 0)) / 1000) + L" s, to " + std::to_wstring(std::lround(accuracy)) + L" m, source " + std::to_wstring(source) + L" (0 mobile, 1 satellite, 2 Wi-Fi, 3 internet address, 4 unknown, 5 set by hand)");
+				auto const now = GetTickCount64(), before = std::exchange(m_last, now);
+				if (m_precise && before && now - before > 20000) crashlog::Write(L"location: positions missing for " + std::to_wstring((now - before) / 1000) + (m_visible ? L" s" : L" s, in the background")); // one a second was asked for
 				m_speed = speed;
 				m_course = course;
 				m_altitude = altitude;

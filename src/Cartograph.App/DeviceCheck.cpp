@@ -1,5 +1,6 @@
 #include "DeviceCheck.h"
 #include "CrashLog.h"
+#include <winrt/Windows.ApplicationModel.Background.h>
 #include <winrt/Windows.Devices.Enumeration.h>
 #include <winrt/Windows.Devices.Input.h>
 #include <winrt/Windows.Devices.Sensors.h>
@@ -11,6 +12,7 @@
 #include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.System.Power.h>
+#include <winrt/Windows.UI.Notifications.h>
 #include <winrt/Windows.UI.Xaml.h>
 
 using namespace winrt;
@@ -64,6 +66,16 @@ namespace
 			using namespace Windows::System::Power;
 			return PowerManager::BatteryStatus() == BatteryStatus::NotPresent ? std::wstring(L"missing")
 				: std::to_wstring(PowerManager::RemainingChargePercent()) + L" %, battery saver " + std::to_wstring(static_cast<int>(PowerManager::EnergySaverStatus())) + L" (0 never, 1 off, 2 on)";
+		});
+		Check(L"memory", [] {
+			using Windows::System::MemoryManager;
+			return std::to_wstring(MemoryManager::AppMemoryUsage() >> 20) + L" of " + std::to_wstring(MemoryManager::AppMemoryUsageLimit() >> 20) + L" MB, level " + std::to_wstring(static_cast<int>(MemoryManager::AppMemoryUsageLevel())) + L" (0 low, 1 medium, 2 high)";
+		});
+		Check(L"work in the background", [] {
+			return std::to_wstring(static_cast<int>(Windows::ApplicationModel::Background::BackgroundExecutionManager::GetAccessStatus())) + L" (0 not asked yet, 1, 2, 4 and 5 allowed, 3, 6 and 7 denied)";
+		});
+		Check(L"notifications", [] {
+			return std::to_wstring(static_cast<int>(Windows::UI::Notifications::ToastNotificationManager::CreateToastNotifier().Setting())) + L" (0 on, 1 to 4 off)";
 		});
 		Check(L"sound", [] {
 			using namespace Windows::Media::Devices;

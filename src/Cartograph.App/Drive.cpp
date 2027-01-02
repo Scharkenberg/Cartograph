@@ -435,6 +435,7 @@ void Drive::SetVisible(bool visible)
 {
 	m_visible = visible;
 	m_voice.InBackground(!visible && m_on);
+	if (m_on) crashlog::Write(visible ? L"drive: on the screen again" : L"drive: off the screen, which was asked to stay on");
 	m_location.UseCompass(visible);
 	if (!visible || !m_on) return;
 	m_shown = UINT32_MAX;
