@@ -334,6 +334,8 @@ namespace Cartograph.Maps
 		// Known a moment after the pin is shown and its surroundings are loaded; ViewChanged tells.
 		Address PinAddress{ get; };
 		void ShowLine(Double[] places);
+		// Where someone went, in the same form. A place that is not a number ends a piece; what comes after it begins another.
+		void ShowTracks(Double[] places);
 
 		// Where the user is, which the app has to find out. The accuracy is in meters; the heading is in degrees from north,
 		// or not a number when it is unknown. A map that follows stops doing so when it is dragged.

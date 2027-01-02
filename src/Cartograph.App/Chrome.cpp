@@ -226,7 +226,7 @@ namespace
 	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 }
 
-Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(map)), m_root(Markup::XamlReader::Load(ChromeXaml).as<Grid>()), m_drive(m_map, m_root, m_location), m_logStats(logStats)
+Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(map)), m_root(Markup::XamlReader::Load(ChromeXaml).as<Grid>()), m_drive(m_map, m_root, m_location), m_tracks(m_map, m_root, m_location), m_logStats(logStats)
 {
 	m_sheet = Find(L"Sheet");
 	Find<Grid>(L"MapHost").Children().Append(m_map);
@@ -439,6 +439,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	});
 	Find<Button>(L"MeasureDone").Click([this](auto&&, auto&&) { Deselect(); });
 	Windows::ApplicationModel::DataTransfer::DataTransferManager::GetForCurrentView().DataRequested([this](auto&&, Windows::ApplicationModel::DataTransfer::DataRequestedEventArgs const& e) {
+		if (m_bar == Bar::Tracks) { m_tracks.Share(e.Request()); return; }
 		if (!m_spot) return;
 		wchar_t links[200];
 		swprintf_s(links, L"https://www.openstreetmap.org/?mlat=%.5f&mlon=%.5f#map=17/%.5f/%.5f\ngeo:%.5f,%.5f", m_spot->Latitude, m_spot->Longitude, m_spot->Latitude, m_spot->Longitude, m_spot->Latitude, m_spot->Longitude);
@@ -447,11 +448,23 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		data.SetText(NameOf(*m_spot) + L"\n" + links);
 	});
 
+	Find<Button>(L"TracksOpen").Click([this](auto&&, auto&&) { m_tracks.entered(); });
+	m_tracks.entered = [this] {
+		if (m_drive.IsOn()) EndDrive();
+		ShowSettings(false);
+		m_pick = Pick::Nothing;
+		if (m_bar == Bar::Route || m_bar == Bar::Along || m_below) { m_spot.reset(); EndRoute(); }
+		else if (m_spot || m_bar == Bar::Measure) Deselect();
+		ShowBar(Bar::Tracks);
+	};
+	m_tracks.left = [this] { ShowBar(Bar::Home); };
+	m_tracks.fit = [this](double south, double west, double north, double east) { m_sheet.UpdateLayout(); Show(south, west, north, east); };
 	Find<Button>(L"Locate").Click([this](auto&&, auto&&) { LocateClick(); });
 	m_location.moved = [this](double latitude, double longitude, double accuracy) {
 		bool const first = !m_here || (m_rough && accuracy <= 150); // a radio mast comes before the satellites
 		m_here = { latitude, longitude };
 		m_rough = accuracy > 150;
+		m_tracks.Moved(latitude, longitude, accuracy, m_location.Altitude());
 		if (m_drive.IsOn()) { m_drive.Moved(latitude, longitude, accuracy); return; }
 		m_map.ShowLocation(latitude, longitude, accuracy);
 		Write();
@@ -460,6 +473,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_location.turned = [this](double degrees) { if (m_drive.IsOn()) m_drive.Turned(degrees); else m_map.Heading(degrees); };
 	m_location.refused = [this] {
 		if (m_drive.IsOn()) EndDrive();
+		m_tracks.Stop();
 		m_here.reset();
 		m_map.IsFollowing(false);
 		m_map.HideLocation();
@@ -469,10 +483,10 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (m_bar == Bar::Route) FindRoute();
 		TellRefused();
 	};
-	// A dark screen needs no satellites.
 	Window::Current().VisibilityChanged([this](auto&&, Windows::UI::Core::VisibilityChangedEventArgs const& e) {
-		m_location.Pause(!e.Visible() && !m_drive.KeepsGoing()); // unless someone is being guided
+		m_location.SetVisible(e.Visible());
 		m_drive.SetVisible(e.Visible());
+		m_tracks.SetVisible(e.Visible());
 	});
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<Primitives::ToggleButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
@@ -565,7 +579,7 @@ void Chrome::Arrange()
 	// On a phone the search takes the whole screen, and the keyboard needs half of it.
 	bool const whole = !m_wide && m_bar == Bar::Search;
 	// A place leaves the middle of the map free, where its pin is.
-	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.6), 200.0) + bottom : whole ? height : height - top - (m_wide ? bottom + 20 : 56));
+	double const most = std::max(100.0, !m_wide && (m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Tracks) ? std::max((height - m_keyboard) * (m_bar == Bar::Spot ? 0.46 : 0.6), 200.0) + bottom : whole ? height : height - top - (m_wide ? bottom + 20 : 56));
 	m_sheet.HorizontalAlignment(m_wide ? HorizontalAlignment::Left : HorizontalAlignment::Stretch);
 	m_sheet.VerticalAlignment(m_wide ? VerticalAlignment::Top : VerticalAlignment::Bottom);
 	m_sheet.Width(m_wide ? std::min(std::clamp(width * 0.28, 340.0, 440.0), width * 0.56) : std::nan(""));
@@ -623,7 +637,7 @@ void Chrome::Clear()
 	double const sheet = m_wide ? 0 : m_sheet.ActualHeight();
 	if (!m_wide && m_bar == Bar::Search) return; // all is covered
 	// A low screen with a high sheet has no room for all buttons.
-	bool const layers = m_bar == Bar::Home || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Aim;
+	bool const layers = m_bar == Bar::Home || m_bar == Bar::Spot || m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Layers || m_bar == Bar::Aim || m_bar == Bar::Tracks;
 	double const tools = 174 + (Find(L"Compass").Visibility() == Visibility::Visible ? 58 : 0); // all of them, one below the other
 	Find(L"LayersTool").Visibility(layers && m_root.ActualHeight() - sheet - m_top >= tools ? Visibility::Visible : Visibility::Collapsed);
 	Find(L"Credit").Margin({ 0, 0, m_right, m_wide ? m_bottom : sheet });
@@ -783,6 +797,7 @@ bool Chrome::Back()
 	else if (m_bar == Bar::Drive) EndDrive();
 	else if (m_bar == Bar::Aim) { m_typing.Stop(); m_pick = Pick::Nothing; ShowBar(Bar::Route); ShowEnd(); }
 	else if (m_bar == Bar::Route) EndRoute();
+	else if (m_bar == Bar::Tracks) m_tracks.Back();
 	else if (m_bar == Bar::Area) { ShowBar(m_before); ShowSettings(true); }
 	else if (m_bar == Bar::Measure || m_spot) Deselect();
 	else if (m_map.Highlighted() != Cartograph::Maps::Highlight::None) Highlight(Cartograph::Maps::Highlight::None);
@@ -1138,13 +1153,16 @@ void Chrome::ShowBar(Bar bar)
 	show(L"Aim", bar == Bar::Aim);
 	if (bar == Bar::Spot) OrderActions();
 	show(L"RouteBar", bar == Bar::Route);
+	show(L"TracksBar", bar == Bar::Tracks);
+	if (bar == Bar::Tracks) m_tracks.Show();
+	else m_tracks.Hide();
 	show(L"AlongBar", bar == Bar::Along);
 	show(L"LayersBar", bar == Bar::Layers);
 	show(L"Frame", bar == Bar::Area);
 	show(L"DriveBar", bar == Bar::Drive);
 	show(L"DriveSign", bar == Bar::Drive);
 	show(L"Scale", bar != Bar::Area && bar != Bar::Drive); // the frame lies there
-	static constexpr wchar_t const* panels[]{ L"HomeBar", L"SearchBar", L"SpotBar", L"MeasureBar", L"AreaBar", L"AimBar", L"RouteBar", L"AlongBar", L"LayersBar", L"DriveBar" };
+	static constexpr wchar_t const* panels[]{ L"HomeBar", L"SearchBar", L"SpotBar", L"MeasureBar", L"AreaBar", L"AimBar", L"RouteBar", L"TracksBar", L"AlongBar", L"LayersBar", L"DriveBar" };
 	if (other) for (auto const name : panels) if (Find(name).Visibility() == Visibility::Visible) Appear(Find(name));
 	Arrange();
 	if (bar == Bar::Home && other) FindNear(); // the map may have moved meanwhile
@@ -1536,7 +1554,7 @@ void Chrome::Deselect()
 	m_spot.reset();
 	BeginDepartures();
 	m_map.HidePin();
-	ShowBar(Bar::Home);
+	ShowBar(m_tracks.IsOpen() ? Bar::Tracks : Bar::Home); // the place lay above it
 	Write();
 }
 
@@ -2647,7 +2665,7 @@ fire_and_forget Chrome::Install(hstring id)
 void Chrome::LocateClick()
 {
 	if (m_bar == Bar::Drive) { m_drive.Recenter(); ShowLocating(); return; }
-	if (m_location.IsOn() && m_map.IsFollowing())
+	if (m_location.IsOn() && m_map.IsFollowing() && !m_tracks.IsRecording())
 	{
 		m_location.Stop();
 		m_here.reset();

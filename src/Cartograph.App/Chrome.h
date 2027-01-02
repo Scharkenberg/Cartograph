@@ -10,6 +10,7 @@
 #include "PlaceCard.h"
 #include "Recent.h"
 #include "RouteOptions.h"
+#include "Tracks.h"
 #include <array>
 #include <functional>
 #include <optional>
@@ -69,6 +70,7 @@ struct Chrome
 	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; SetTransit(false); } // of the next route
 	void SetTransit(bool on); // public transport instead
 	void OpenTrip();
+	::Tracks& MyTracks() { return m_tracks; }
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
@@ -81,7 +83,7 @@ private:
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
 
-	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive, Aim };
+	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive, Aim, Tracks };
 	void ShowBar(Bar bar);
 	void EndSearch();
 	winrt::fire_and_forget AddNumber(winrt::Cartograph::Maps::Spot street); // goes on with its house numbers
@@ -195,6 +197,7 @@ private:
 	Recent m_recent;
 	Location m_location;
 	::Drive m_drive;
+	::Tracks m_tracks;
 	bool m_goLive{}; // once the route is found
 	bool m_rough{}; // the user's place is known only to some hundred meters
 	std::optional<std::pair<double, double>> m_here;

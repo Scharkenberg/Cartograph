@@ -12,7 +12,6 @@ using namespace Windows::UI::Xaml;
 using namespace Windows::UI::Xaml::Controls;
 using namespace Windows::UI::Xaml::Media;
 using namespace Cartograph::Maps;
-using namespace Windows::ApplicationModel::ExtendedExecution;
 using Windows::UI::Color;
 
 namespace
@@ -100,7 +99,7 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, RouteOpt
 	{
 		m_location.Precise(true);
 		if (!m_location.IsOn()) m_location.Start();
-		KeepRunning();
+		m_location.NeedInBackground(Location::Guidance, true); // the voice goes on with the screen off
 	}
 	auto const at = m_guidance.At(0);
 	Follow(at.Latitude, at.Longitude, 5, std::nan(""), 0);
@@ -116,46 +115,10 @@ void Drive::Stop()
 	m_voice.Stop();
 	m_location.Precise(false);
 	if (m_awake) { m_awake.RequestRelease(); m_awake = nullptr; }
-	Release();
+	m_location.NeedInBackground(Location::Guidance, false);
 	m_map.EndGuide();
 	m_map.IsFollowing(false);
 	m_map.AvoidsCarto(false);
-}
-
-// So that the voice goes on while the screen is off or another app is in front.
-fire_and_forget Drive::KeepRunning()
-{
-	if (m_session || m_extending) co_return; // Windows allows one
-	m_extending = true;
-	uint32_t const mine = ++m_extension;
-	try
-	{
-		ExtendedExecutionSession session;
-		session.Reason(ExtendedExecutionReason::LocationTracking);
-		session.Description(L"Navigation");
-		session.Revoked([this, mine, dispatcher = m_root.Dispatcher()](auto&&, ExtendedExecutionRevokedEventArgs const& e) {
-			crashlog::Write(L"drive: no longer in the background, reason " + std::to_wstring(static_cast<int>(e.Reason())));
-			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [this, mine, resumed = e.Reason() == ExtendedExecutionRevokedReason::Resumed] {
-				if (mine != m_extension) return;
-				Release();
-				if (resumed && m_visible && m_on && m_kind == Kind::Live && !m_state.HasArrived) KeepRunning(); // for the next time
-			});
-		});
-		bool const allowed = co_await session.RequestExtensionAsync() == ExtendedExecutionResult::Allowed;
-		crashlog::Write(allowed ? L"drive: may go on in the background" : L"drive: only on the screen");
-		if (!allowed || !m_on || m_kind != Kind::Live || m_session) session.Close();
-		else m_session = session;
-	}
-	catch (hresult_error const&) {} // already in the log
-	m_extending = false;
-}
-
-void Drive::Release()
-{
-	if (!m_session) return;
-	m_session.Close();
-	m_session = nullptr;
-	if (!m_visible) m_location.Pause(true); // until the app is back
 }
 
 // The last words are still to be heard when the screen is off.
@@ -165,7 +128,7 @@ fire_and_forget Drive::Finish()
 	apartment_context const ui;
 	co_await resume_after(std::chrono::seconds(15));
 	co_await ui;
-	if (mine == m_drive) Release();
+	if (mine == m_drive) m_location.NeedInBackground(Location::Guidance, false);
 }
 
 void Drive::Tick()
@@ -462,7 +425,6 @@ void Drive::SetVisible(bool visible)
 	m_voice.InBackground(!visible && m_on);
 	m_location.UseCompass(visible);
 	if (!visible || !m_on) return;
-	if (m_kind == Kind::Live && !m_state.HasArrived) KeepRunning();
 	m_shown = UINT32_MAX;
 	Move(0.1);
 	Write();

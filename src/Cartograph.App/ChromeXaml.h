@@ -272,11 +272,12 @@ LR"(
     <Grid>
       <StackPanel x:Name="HomeBar">
         <StackPanel x:Name="Start"><Grid>
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Button x:Name="SearchOpen" Style="{StaticResource Flat}" Height="48" HorizontalContentAlignment="Left" AutomationProperties.Name="Search"><StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource Glyph}" Width="48" TextAlignment="Center" Text="&#xE721;"/>
             <TextBlock Text="Search" FontSize="15" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="RouteOpen" Grid.Column="1" Style="{StaticResource Tool}" AutomationProperties.Name="Route" ToolTipService.ToolTip="Route"><ContentControl Template="{StaticResource WayTo}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
+          <Button x:Name="TracksOpen" Grid.Column="2" Style="{StaticResource Tool}" AutomationProperties.Name="Tracks" ToolTipService.ToolTip="Tracks"><Canvas Width="24" Height="24"><Path Data="M5,16 C5,9 10,8 12,12 C14,16 19,15 19,8" Stroke="{ThemeResource Ink}" StrokeThickness="2"/><Path Data="M5,16 A2.5,2.5 0 1 1 4.99,16 Z M19,3 A2.5,2.5 0 1 1 18.99,3 Z" Fill="{ThemeResource Ink}"/><Ellipse x:Name="TracksOn" Width="9" Height="9" Canvas.Left="16" Canvas.Top="15" Fill="{ThemeResource Accent}" Opacity="0"/></Canvas></Button>
         </Grid>
         <Grid Margin="4,0" Height="56"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Grid x:Name="Chips"/>
@@ -429,7 +430,9 @@ LR"(
         <Button x:Name="DriveLive" Grid.Column="4" Style="{StaticResource Flat}" Width="64" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Background="{ThemeResource Way}" AutomationProperties.Name="Start from here" ToolTipService.ToolTip="Start from here"><Path Width="22" Height="22" Stretch="Uniform" Fill="White" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/></Button>
       </Grid>
 
-      <Grid x:Name="AlongBar" Visibility="Collapsed">
+)"
+#include "TracksXaml.h"
+LR"(      <Grid x:Name="AlongBar" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Grid Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>

@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 #include <winrt/Cartograph.Maps.h>
-#include <winrt/Windows.ApplicationModel.ExtendedExecution.h>
 #include <winrt/Windows.System.Display.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -30,7 +29,6 @@ struct Drive
 	void Start(winrt::Cartograph::Maps::Route route, std::vector<winrt::Cartograph::Maps::Spot> stops, winrt::Cartograph::Maps::RouteMode mode, winrt::Cartograph::Maps::RouteOptions const& options, Kind kind);
 	void Stop();
 	bool IsOn() const { return m_on; }
-	bool KeepsGoing() const { return m_on && m_session; } // with the screen off
 	void Skip(double meters) { m_along += meters; } // when simulated
 
 	void Moved(double latitude, double longitude, double accuracy);
@@ -48,9 +46,7 @@ struct Drive
 private:
 	using Element = winrt::Windows::UI::Xaml::FrameworkElement;
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
-	winrt::fire_and_forget KeepRunning();
 	winrt::fire_and_forget Finish();
-	void Release(); // the background
 	void Tick();
 	bool IsLost() const { return m_kind == Kind::Live && !m_state.HasArrived && m_silent > 6; }
 	void StepBy(int by); // at another turn of the preview
@@ -69,7 +65,6 @@ private:
 	Voice m_voice;
 	winrt::Windows::UI::Xaml::DispatcherTimer m_ticking;
 	winrt::Windows::System::Display::DisplayRequest m_awake{ nullptr };
-	winrt::Windows::ApplicationModel::ExtendedExecution::ExtendedExecutionSession m_session{ nullptr };
 
 	winrt::Cartograph::Maps::Route m_route{ nullptr };
 	winrt::Cartograph::Maps::Guidance m_guidance{ nullptr };
@@ -79,9 +74,8 @@ private:
 	winrt::Cartograph::Maps::GuidanceState m_state{};
 	std::vector<winrt::Cartograph::Maps::RouteStep> m_steps;
 	Kind m_kind{};
-	uint32_t m_drive{}, m_extension{}; // count them, for what ends later
+	uint32_t m_drive{}; // counts them, for what ends later
 	uint64_t m_lastAt{}, m_nextSearch{}; // milliseconds since Windows started
-	bool m_extending{};
 	bool m_on{}, m_visible{ true }, m_north{}, m_mute{}, m_german{}, m_searching{}, m_wide{}, m_darkInk{}, m_dark{}, m_black{}, m_day{}, m_lit{};
 	double m_lastLatitude{}, m_lastLongitude{}; // where the last position was that counted
 	size_t m_turn{}; // in the preview
