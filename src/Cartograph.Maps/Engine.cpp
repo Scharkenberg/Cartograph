@@ -19,7 +19,6 @@ namespace carto
 	{
 		double Seconds(std::chrono::steady_clock::duration d) { return std::chrono::duration<double>(d).count(); }
 		constexpr auto DoubleTap = 300ms;
-		constexpr UINT GlideOnBattery = 2; // while guiding without a charger every second frame is drawn; 1 draws all
 		double Length(Point p) { return std::hypot(p.x, p.y); }
 	}
 
@@ -293,8 +292,18 @@ namespace carto
 			m_marks.here = g.from;
 			m_glide = g;
 			if (m_follows && m_fingers.empty()) { m_motion.on = false; m_speed = {}; }
+			if (GlidePixels() < 0.5) m_glide.t = 1; // at a red light one frame is enough
 			m_dirty = true;
 		});
+	}
+
+	// How far the glide moves the picture in all.
+	double Engine::GlidePixels() const
+	{
+		auto const& g = m_glide;
+		double const moved = std::hypot(g.to.at.x - g.from.x, g.to.at.y - g.from.y) * m_camera.Scale() + std::abs(std::remainder(g.to.heading - g.heading0, 2 * Pi)) * 20 * m_camera.dpi;
+		if (!m_follows) return moved;
+		return moved + (std::abs(std::remainder(g.to.bearing - g.bearing0, 2 * Pi)) + std::abs(g.to.pitch - g.pitch0) + std::abs(g.to.zoom - g.zoom0)) * m_camera.height;
 	}
 
 	void Engine::EndGuide()
@@ -450,7 +459,10 @@ namespace carto
 		}
 		if (first) Log(L"frame %llu: presenting", static_cast<unsigned long long>(m_frame));
 		bool const glides = m_glide.on && m_fingers.empty() && !m_motion.on;
-		HRESULT const hr = m_renderer->Present(m_saving ? 2 : glides && m_onBattery ? GlideOnBattery : 1);
+		UINT every = m_saving || (glides && m_onBattery) ? 2 : 1;
+		// Who walks moves the map by a few pixels a second. Frames closer than a pixel look the same.
+		if (glides) every = std::clamp(UINT(60 * std::max(0.05, m_glide.to.seconds) / std::max(1.0, GlidePixels())), every, 4u);
+		HRESULT const hr = m_renderer->Present(every);
 		if (first || FAILED(hr)) Log(L"frame %llu: presented, 0x%08X", static_cast<unsigned long long>(m_frame), static_cast<uint32_t>(hr));
 		check_hresult(hr); // see Recover
 

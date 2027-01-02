@@ -97,6 +97,7 @@ namespace carto
 		void TellView(bool rests);
 		void Travel(Point center, double zoom, double bearing, double pitch);
 		void StopFollowing();
+		double GlidePixels() const;
 		void ChangeSource();
 		Spot SpotAt(Point screen) const;
 		bool Moving() const { return m_motion.on || m_glide.on || std::hypot(m_speed.x, m_speed.y) > 0; }
