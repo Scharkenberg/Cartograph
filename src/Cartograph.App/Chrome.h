@@ -7,6 +7,8 @@
 #include <inspectable.h>
 #include "Drive.h"
 #include "Location.h"
+#include "RouteOptions.h"
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -50,9 +52,13 @@ struct Chrome
 	void ShowTurns(bool show); // of the route
 	// Either end can be left open, and is then asked for.
 	void StartRoute(std::optional<winrt::Cartograph::Maps::Spot> from, std::optional<winrt::Cartograph::Maps::Spot> to);
+	void AimAt(winrt::Cartograph::Maps::Spot const& spot); // for the destination
+	void ShowSpot(winrt::Cartograph::Maps::Spot const& spot); // above the route, which stays
 	std::optional<winrt::Cartograph::Maps::Spot> const& Chosen() const { return m_spot; }
 	void StartDrive(); // along the route: live from where the user is, else a preview of its turns
 	void Simulate(double skip = 0); // a made-up drive, for tests
+	void ShowAvoid(bool show); // the options of this route
+	void Avoid(winrt::Cartograph::Maps::RouteOptions const& options); // on this route
 	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; } // of the next route
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
@@ -66,7 +72,7 @@ private:
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
 	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
 
-	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive };
+	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive, Aim };
 	void ShowBar(Bar bar);
 	void EndSearch();
 	winrt::fire_and_forget AddNumber(winrt::Cartograph::Maps::Spot street); // goes on with its house numbers
@@ -79,9 +85,21 @@ private:
 
 	enum class Pick { Nothing, From, To, Via };
 	void EndRoute();
+	winrt::Cartograph::Maps::RouteOptions& Options() { return m_options[size_t(m_mode)]; }
+	void WriteAvoid();
+	void ShowKept(winrt::Cartograph::Maps::RouteMode mode); // the defaults, in the settings
 	winrt::fire_and_forget FindRoute(bool live = false); // and then begins to navigate
 	void BeginDrive(Drive::Kind kind);
 	void FindWhere(Pick what); // searches for an end of the route or a stop
+	void Aim(std::optional<winrt::Cartograph::Maps::Spot> const& at); // chooses it on the map, which moves under a fixed pin
+	void WriteAim();
+	winrt::fire_and_forget NameAim();
+	void Take(Pick what); // the chosen place, for the route that it was opened from
+	void LeaveSpot(); // back to that route
+	void AddStop(winrt::Cartograph::Maps::Spot const& spot); // where it is the least detour
+	void ShowEnd(); // the pin at the route's destination, or else at its start
+	bool HasDots(Bar bar) const; // of the search along the route
+	void OrderActions();
 	void WriteEnds();
 	void UseHere(Pick what); // the user's place, for that end or stop
 	winrt::Cartograph::Maps::Spot Placed(winrt::Cartograph::Maps::Spot const& end) const; // with where the user is now, if it is that
@@ -150,11 +168,16 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
+	std::array<winrt::Cartograph::Maps::RouteOptions, 3> m_options{}; // of this route, for each way of travel
+	winrt::Windows::UI::Xaml::DispatcherTimer m_avoiding; // until the finger rests
 	int m_routes{}, m_alongs{}; // searches so far
 	winrt::Cartograph::Maps::Highlight m_along{}; // the kind to find along the way
 	std::vector<winrt::Cartograph::Maps::AlongSpot> m_found; // along the way
 	std::vector<winrt::Cartograph::Maps::Spot> m_vias;
 	Pick m_pick{}; // what the search is for
+	std::optional<winrt::Cartograph::Maps::Spot> m_aimed; // the place that the pin was sent to
+	std::optional<Bar> m_below; // the route's panel that the place lies above
+	std::optional<winrt::Cartograph::Maps::Spot> m_under; // the place before that
 	std::vector<double> m_line; // latitude, longitude, latitude...
 	std::vector<winrt::Cartograph::Maps::Spot> m_results;
 	std::optional<winrt::Cartograph::Maps::Spot> m_street; // whose number is being typed

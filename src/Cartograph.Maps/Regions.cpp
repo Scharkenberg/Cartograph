@@ -502,14 +502,14 @@ namespace carto
 		}
 		auto const start = std::chrono::steady_clock::now();
 		std::vector<Detour> found;
-		try { found = FindAlong(OpenRoads(), guides, route.through, route.by, category, query, most, [&] { return now != m_alongs; }); }
+		try { found = FindAlong(OpenRoads(), guides, route.through, route.by, category, query, most, [&] { return now != m_alongs; }, route.avoid); }
 		catch (std::exception const& e) { Log(L"along the route: %hs", e.what()); }
 		Log(L"along the route: %ls%zu found within %.1f km, %lld ms", now != m_alongs ? L"given up, " : L"", found.size(), most / 1000,
 			static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
 		return found;
 	}
 
-	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by, double heading)
+	std::optional<Route> Regions::Way(std::vector<Point> const& through, Travel by, double heading, Avoid avoid)
 	{
 		uint32_t const now = ++m_ways;
 		auto const start = std::chrono::steady_clock::now();
@@ -519,7 +519,7 @@ namespace carto
 		{
 			auto const roads = OpenRoads();
 			count = roads.size();
-			if (count) route = FindRoute(roads, through, by, [&] { return now != m_ways; }, heading);
+			if (count) route = FindRoute(roads, through, by, [&] { return now != m_ways; }, heading, avoid);
 		}
 		catch (std::exception const& e) { Log(L"route: %hs", e.what()); }
 		Log(L"route: %ls in %zu regions, %.0f km, %lld ms", route ? L"found" : now != m_ways ? L"given up" : L"none", count, route ? route->meters / 1000 : 0,
