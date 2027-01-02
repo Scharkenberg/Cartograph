@@ -205,6 +205,7 @@ private:
 	winrt::Windows::UI::Xaml::DispatcherTimer m_pricing, m_nearing; // until the map has come to rest
 	size_t m_chips{}; // that fit into the row
 	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
+	std::wstring m_nearRows; // what their list shows
 	int m_nears{}; // searches for them so far
 	bool m_folded{}; // without their list
 	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings

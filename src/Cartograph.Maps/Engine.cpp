@@ -330,12 +330,14 @@ namespace carto
 
 	std::vector<Found> Engine::Near(Wanted category, Point center, double meters, size_t most)
 	{
+		auto const begin = Clock::now();
 		auto found = m_regions->Near(category, center, meters, most);
 		size_t const known = found.size();
 		for (auto& f : m_store->Near(category, center, meters, most))
 			if (std::none_of(found.begin(), found.begin() + std::ptrdiff_t(known), [&](Found const& k) { return Meters(k.at, f.at) < (k.name == f.name ? 200 : k.kind == f.kind && IsStation(CategoryOf(f.kind)) ? 60 : 0); })) found.push_back(std::move(f));
 		std::stable_sort(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.score < b.score; });
 		if (found.size() > most) found.resize(most);
+		Log(L"nearby: %zu found, %zu of them in regions, %.0f ms", found.size(), known, Seconds(Clock::now() - begin) * 1000);
 		return found;
 	}
 

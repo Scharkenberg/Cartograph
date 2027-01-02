@@ -125,7 +125,7 @@ namespace carto
 
 	std::vector<uint8_t> Guide::Block(uint64_t at, uint32_t size) const { return Unzip(m_read(at, size)); }
 
-	std::vector<Guide::Item> Guide::Items(size_t index) const
+	std::vector<Guide::Item> Guide::Items(size_t index, bool numbers) const
 	{
 		auto const& block = m_items.at(index);
 		auto const data = Block(block.at, block.size);
@@ -144,10 +144,10 @@ namespace carto
 				item.details.postcode = c.Text();
 				for (uint32_t n = c.Count(); n; --n)
 				{
-					std::string number(c.Text());
+					auto const number = c.Text();
 					x += c.Signed();
 					y += c.Signed();
-					item.numbers.push_back({ std::move(number), { double(x) / Steps, double(y) / Steps } });
+					if (numbers) item.numbers.push_back({ std::string(number), { double(x) / Steps, double(y) / Steps } });
 				}
 				continue;
 			}
@@ -307,6 +307,28 @@ namespace carto
 		return kept;
 	}
 
+	std::shared_ptr<std::vector<Guide::Place> const> Guide::PlacesOf(Category category, size_t block) const
+	{
+		if (std::lock_guard const lock(m_lock); category != Category::Other)
+		{
+			if (category != m_keptOf || m_kept.empty()) { m_keptOf = category; m_kept.assign(m_items.size(), nullptr); }
+			if (m_kept[block]) return m_kept[block];
+		}
+		auto places = std::make_shared<std::vector<Place>>();
+		size_t index = block * PerBlock;
+		for (auto& item : Items(block, false))
+		{
+			size_t const place = index++;
+			if (!item.kind) continue;
+			auto const own = CategoryOf(StationKind(m_kinds[item.kind], item.name));
+			auto const energies = Sells(place, own);
+			if (own == Category::Other || (category != Category::Other && !Wanted(category).Has(own, energies))) continue; // the map names towns and their parts itself
+			places->push_back({ item.at, item.kind, item.town, own, energies, std::move(item.name) });
+		}
+		if (std::lock_guard const lock(m_lock); category != Category::Other && category == m_keptOf) m_kept[block] = places;
+		return places;
+	}
+
 	void Guide::AddPlaces(TileId tile, TileMesh& to, Wanted only) const
 	{
 		to.fromRegion = true;
@@ -315,22 +337,17 @@ namespace carto
 		{
 			auto const& b = m_items[i];
 			if ((x + side) * Steps < b.x || (y + side) * Steps < b.y || x * Steps > double(b.x) + b.width || y * Steps > double(b.y) + b.height) continue;
-			size_t index = i * PerBlock;
-			for (auto const& item : Items(i))
+			for (auto const places = PlacesOf(only.category, i); auto const& p : *places)
 			{
-				size_t const own = index++;
-				if (!item.kind) continue;
-				auto const kind = StationKind(m_kinds[item.kind], item.name);
-				auto const category = CategoryOf(kind);
-				if (category == Category::Other) continue; // the map names towns and their parts itself
-				if (only.category != Category::Other && !only.Has(category, Sells(own, category))) continue;
-				double const px = (item.at.x - x) / side * TileExtent, py = (item.at.y - y) / side * TileExtent;
+				if (only.category != Category::Other && !only.Has(p.category, p.energies)) continue;
+				double const px = (p.at.x - x) / side * TileExtent, py = (p.at.y - y) / side * TileExtent;
 				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) continue;
-				size_t name = std::min<size_t>(item.name.size(), 120);
-				while (name < item.name.size() && name && (item.name[name] & 0xC0) == 0x80) --name; // not through the middle of a letter
+				auto const kind = StationKind(m_kinds[p.kind], p.name);
+				size_t name = std::min<size_t>(p.name.size(), 120);
+				while (name < p.name.size() && name && (p.name[name] & 0xC0) == 0x80) --name; // not through the middle of a letter
 				size_t const word = std::min<size_t>(kind.size(), 60);
-				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), category, 20, uint8_t(name), uint8_t(word), Sells(own, category) });
-				to.poiText.append(item.name, 0, name).append(kind, 0, word);
+				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), p.category, 20, uint8_t(name), uint8_t(word), p.energies });
+				to.poiText.append(p.name, 0, name).append(kind, 0, word);
 			}
 		}
 	}
@@ -349,7 +366,7 @@ namespace carto
 			auto const& b = m_items[i];
 			if (!corridor.Touches(b.x / Steps, b.y / Steps, (double(b.x) + b.width) / Steps, (double(b.y) + b.height) / Steps)) continue;
 			size_t index = i * PerBlock;
-			for (auto& item : Items(i))
+			for (auto& item : Items(i, false))
 			{
 				size_t const place = index++;
 				if (!item.kind) continue;
@@ -370,31 +387,25 @@ namespace carto
 
 	std::vector<Found> Guide::Near(Point center, double meters, std::vector<std::string_view> const& kinds, Wanted category, size_t most) const
 	{
-		std::vector<char> wanted(m_kinds.size());
-		bool any = false;
-		for (size_t i = 1; i < m_kinds.size(); ++i) if (std::find(kinds.begin(), kinds.end(), m_kinds[i]) != kinds.end()) wanted[i] = any = true;
-		std::vector<Found> found;
-		bool const all = category.category != Category::Other;
-		if (!any && !all) return found;
+		if (kinds.empty() && category.category == Category::Other) return {};
+		std::vector<std::shared_ptr<std::vector<Place> const>> blocks;
+		std::vector<std::pair<double, Place const*>> hits;
 		double const margin = meters / 40'075'017 / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * center.y))) * Steps;
 		for (size_t i = 0; i < m_items.size(); ++i)
 		{
 			auto const& b = m_items[i];
 			double const x = center.x * Steps - b.x, y = center.y * Steps - b.y;
 			if (x < -margin || y < -margin || x > b.width + margin || y > b.height + margin) continue;
-			size_t index = i * PerBlock;
-			for (auto& item : Items(i))
+			for (auto const& p : *blocks.emplace_back(PlacesOf(kinds.empty() ? category.category : Category::Other, i)))
 			{
-				size_t const place = index++;
-				if (!item.kind) continue;
-				auto const kind = StationKind(m_kinds[item.kind], item.name);
-				if (!wanted[item.kind])
-					if (auto const own = CategoryOf(kind); !all || !category.Has(own, Sells(place, own))) continue;
-				if (double const away = Meters(item.at, center); away <= meters) { std::string is(kind); found.push_back({ item.at, std::move(item.name), std::move(is), away, true, item.town ? m_towns[item.town - 1].name : std::string() }); }
+				if (kinds.empty() ? !category.Has(p.category, p.energies) : std::find(kinds.begin(), kinds.end(), m_kinds[p.kind]) == kinds.end()) continue;
+				if (double const away = Meters(p.at, center); away <= meters) hits.push_back({ away, &p });
 			}
 		}
-		std::sort(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.score < b.score; });
-		if (found.size() > most) found.resize(most);
+		std::sort(hits.begin(), hits.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+		if (hits.size() > most) hits.resize(most);
+		std::vector<Found> found;
+		for (auto const& [away, p] : hits) found.push_back({ p->at, p->name, std::string(StationKind(m_kinds[p->kind], p->name)), away, true, p->town ? m_towns[p->town - 1].name : std::string() });
 		return found;
 	}
 
@@ -416,7 +427,7 @@ namespace carto
 			double const x = at.x * Steps - b.x, y = at.y * Steps - b.y;
 			if (x < -margin || y < -margin || x > b.width + margin || y > b.height + margin) continue;
 			size_t index = i * PerBlock;
-			for (auto& item : Items(i))
+			for (auto& item : Items(i, false))
 			{
 				size_t const own = index++;
 				if (!item.kind) continue;

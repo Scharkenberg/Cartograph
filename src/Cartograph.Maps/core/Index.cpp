@@ -117,6 +117,13 @@ namespace carto
 	void Finder::Scan(TileId id, std::span<uint8_t const> names)
 	{
 		double const side = std::exp2(-id.z);
+		bool const nearby = m_wanted.category != Category::Other;
+		if (nearby)
+		{
+			// Most tiles are too far away as a whole.
+			Point const closest{ std::clamp(m_center.x, id.x * side, (id.x + 1) * side), std::clamp(m_center.y, id.y * side, (id.y + 1) * side) };
+			if (Meters(closest, m_center) > m_reach * 1.1) return;
+		}
 		for (size_t at = 0; at + sizeof(Entry) <= names.size();)
 		{
 			Entry e;
@@ -126,11 +133,12 @@ namespace carto
 			std::string_view const text(reinterpret_cast<char const*>(names.data()) + at, size_t(e.nameSize) + e.kindSize);
 			at += text.size();
 			auto const name = text.substr(0, e.nameSize), kind = text.substr(e.nameSize);
-			if (m_wanted.category != Category::Other)
+			if (nearby)
 			{
+				if (e.weight) continue;
 				auto const is = StationKind(kind, name);
 				auto const own = CategoryOf(is);
-				if (e.weight || !m_wanted.Has(own, EnergiesOf(own))) continue;
+				if (!m_wanted.Has(own, EnergiesOf(own))) continue;
 				Point const p{ (id.x + double(e.x) / TileExtent) * side, (id.y + double(e.y) / TileExtent) * side };
 				if (double const away = Meters(p, m_center); away <= m_reach) m_found.push_back({ p, std::string(name), std::string(is), away, false, {} });
 				if (m_found.size() > 2000) Tidy(500);

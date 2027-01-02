@@ -22,6 +22,8 @@
 #include "Index.h"
 #include "Region.h"
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 
 namespace carto
@@ -75,7 +77,7 @@ namespace carto
 		// The places along a line, of a category or with all these words in their name or kind.
 		std::vector<Found> Along(Corridor const& corridor, Wanted wanted, std::string_view query) const;
 		// The closest places of these kinds, at most so many meters away.
-		std::vector<Found> Near(Point center, double meters, std::vector<std::string_view> const& kinds, Wanted category, size_t most) const; // of one of these kinds or this category
+		std::vector<Found> Near(Point center, double meters, std::vector<std::string_view> const& kinds, Wanted category, size_t most) const; // of one of these kinds, or else of this category
 
 	private:
 		struct Town { std::string name; std::vector<std::string> words; Point at; };
@@ -83,9 +85,13 @@ namespace carto
 		struct WordBlock { uint64_t at; uint32_t size; std::string first; };
 		struct Hit { uint32_t item; float score; };
 		struct Item;
+		struct Place { Point at; uint32_t kind, town; Category category; uint8_t energies; std::string name; };
 
+		// The places of a category in a block of items. Those of the last category stay in memory: a map that moves asks for
+		// the same ones again and again.
+		std::shared_ptr<std::vector<Place> const> PlacesOf(Category category, size_t block) const;
 		std::vector<uint8_t> Block(uint64_t at, uint32_t size) const;
-		std::vector<Item> Items(size_t block) const;
+		std::vector<Item> Items(size_t block, bool numbers = true) const; // numbers: also those of the houses
 		void OpenPlaces();
 		uint8_t Sells(size_t item, Category own) const;
 		std::vector<Hit> Having(std::string const& word) const; // by item, each once
@@ -102,6 +108,9 @@ namespace carto
 		std::vector<std::string> m_keys; // of the section "places"
 		std::vector<std::pair<uint32_t, uint8_t>> m_sells; // by item
 		std::vector<std::pair<uint64_t, uint32_t>> m_more; // place and size, for each block of items
+		mutable std::mutex m_lock;
+		mutable Category m_keptOf{};
+		mutable std::vector<std::shared_ptr<std::vector<Place> const>> m_kept; // by block
 	};
 
 	// The words of a folded text: letters and digits.

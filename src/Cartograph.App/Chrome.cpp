@@ -818,7 +818,7 @@ void Chrome::MakeFilters()
 	Find<Button>(L"ChipsAll").Click([this](auto&&, auto&&) { Search(L"", false); });
 	Find<Button>(L"NearClose").Click([this](auto&&, auto&&) { this->Highlight(Highlight::None); });
 	Find<Button>(L"KindClose").Click([this](auto&&, auto&&) { m_along = Highlight::None; FindAlong(); });
-	Find<Button>(L"NearFold").Click([this](auto&&, auto&&) { m_folded = !m_folded; WriteFilters(); });
+	Find<Button>(L"NearFold").Click([this](auto&&, auto&&) { m_folded = !m_folded; WriteFilters(); ListNear(); });
 
 	// Stations came later than the others, so a choice from before doesn't say anything about them.
 	auto const settings = Settings();
@@ -963,8 +963,6 @@ fire_and_forget Chrome::FindNear()
 // Those in sight, or else where the nearest ones are.
 void Chrome::ListNear()
 {
-	auto const list = Find<StackPanel>(L"NearList");
-	list.Children().Clear();
 	std::vector<Spot> shown;
 	for (auto const& s : m_near) if (InSight(s)) shown.push_back(s);
 	size_t const count = shown.size();
@@ -975,7 +973,14 @@ void Chrome::ListNear()
 	if (!count) shown.assign(m_near.begin(), m_near.begin() + std::min<size_t>(m_near.size(), 5));
 	auto const away = [this](Spot const& s) { return Meters(m_here->first, m_here->second, s.Latitude, s.Longitude); };
 	if (m_here) std::stable_sort(shown.begin(), shown.end(), [&](Spot const& a, Spot const& b) { return away(a) < away(b); });
-	if (shown.size() > 50) shown.resize(50); // a longer list is a matter for the map
+	shown.resize(m_folded ? 0 : std::min<size_t>(shown.size(), 50)); // a longer list is a matter for the map
+	// Rows are slow to make, and a small move of the map often leaves them as they are.
+	std::wstring rows;
+	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + (m_here ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
+	if (rows == m_nearRows) return;
+	m_nearRows = std::move(rows);
+	auto const list = Find<StackPanel>(L"NearList");
+	list.Children().Clear();
 	for (auto const& s : shown)
 	{
 		std::wstring about = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
@@ -1151,6 +1156,7 @@ void Chrome::Highlight(Cartograph::Maps::Highlight kind)
 	m_map.Highlighted(kind);
 	m_near.clear();
 	Find<StackPanel>(L"NearList").Children().Clear();
+	m_nearRows.clear();
 	SetText(Find<TextBlock>(L"NearCount"), kind == Highlight::None ? L"" : L"Searching\u2026");
 	WriteFilters();
 	WantPrices();

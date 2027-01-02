@@ -17,7 +17,7 @@ namespace crashlog
 		constexpr LONGLONG Limit = 1 << 20; // bytes of one run
 		constexpr size_t Kept = 8;          // runs
 
-		HANDLE g_file = INVALID_HANDLE_VALUE, g_touched = nullptr;
+		HANDLE g_file = INVALID_HANDLE_VALUE;
 		std::wstring g_folder;
 		std::vector<std::wstring> g_runs;
 		LONGLONG g_written{};
@@ -48,14 +48,6 @@ namespace crashlog
 			for (wchar_t const* library : { L"ntdll.dll", L"kernelbase.dll", L"kernel32.dll" })
 				if (HMODULE const m = Library(library))
 					if ((f = reinterpret_cast<F>(reinterpret_cast<void*>(GetProcAddress(m, name)))) != nullptr) return;
-		}
-
-		// Windows keeps the end of a file in memory for a while, and loses it when it goes down itself. So every touch sends
-		// the log to the disk, on a thread and a handle of its own: a touch must not wait for that.
-		DWORD WINAPI Keep(void* file) noexcept
-		{
-			while (WaitForSingleObjectEx(g_touched, INFINITE, FALSE) == WAIT_OBJECT_0) FlushFileBuffers(file);
-			return 0;
 		}
 
 		// "Cartograph.Maps.dll+1A2B0"
@@ -169,10 +161,6 @@ namespace crashlog
 		for (; g_runs.size() > Kept; g_runs.pop_back()) DeleteFileW((g_folder + g_runs.back() + L".txt").c_str());
 		std::wstring const path = g_folder + name + L".txt";
 		g_file = CreateFile2(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, CREATE_ALWAYS, nullptr);
-		HANDLE const same = CreateFile2(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, nullptr);
-		g_touched = CreateEventExW(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE);
-		if (same != INVALID_HANDLE_VALUE && g_touched)
-			if (HANDLE const thread = CreateThread(nullptr, 0, Keep, same, 0, nullptr)) CloseHandle(thread);
 
 		Find(g_capture, "RtlCaptureStackBackTrace");
 		Find(g_header, "RtlPcToFileHeader");
@@ -204,7 +192,6 @@ namespace crashlog
 			g_written += done;
 		}
 		ReleaseSRWLockExclusive(&g_lock);
-		if (g_touched && line.starts_with(L"touch")) SetEvent(g_touched);
 	}
 
 	uint64_t InstalledMemory() noexcept
