@@ -2,9 +2,11 @@
 #include "OpenHours.h"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cwchar>
 #include <cwctype>
 #include <ctime>
+#include <vector>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Text.h>
@@ -45,6 +47,7 @@ namespace
 	// "Cash, cards", but "Toilets, ATM, Wi-Fi".
 	void AddWord(std::wstring& all, std::wstring word)
 	{
+		if (word.empty()) return;
 		if (!all.empty() && word.size() > 1 && std::iswlower(word[1]) && word != L"Wi-Fi") word[0] = static_cast<wchar_t>(std::towlower(word[0]));
 		Add(all, word);
 	}
@@ -161,21 +164,65 @@ namespace
 		return Listed(key);
 	}
 
-	std::wstring Features(MoreDetails const& more)
+	// "150 kW", "150000" and "22 kW;50 kW": the strongest one in kilowatts, 0 when it is not told.
+	double Kilowatts(std::wstring const& power)
+	{
+		double most = 0;
+		for (size_t at = 0; at < power.size(); at = std::min(power.find(L';', at), power.size() - 1) + 1)
+			if (double const one = std::wcstod(power.c_str() + at, nullptr); std::isfinite(one)) most = std::max(most, one > 1000 ? one / 1000 : one);
+		return most;
+	}
+
+	struct Socket { std::wstring name, count, power; double kilowatts; };
+
+	// The strongest first.
+	std::vector<Socket> Sockets(MoreDetails const& more)
+	{
+		std::vector<Socket> all;
+		for (auto const& [key, count] : more)
+		{
+			if (!key.starts_with(L"socket:") || key.find(L':', 7) != key.npos || count == L"no" || count == L"0") continue;
+			auto power = Get(more, (key + L":output").c_str());
+			double const kilowatts = Kilowatts(power);
+			if (!power.empty() && power.find_first_not_of(L"0123456789.") == power.npos) power += kilowatts < std::wcstod(power.c_str(), nullptr) ? L" W" : L" kW";
+			all.push_back({ Plug(key.substr(7)), count.find_first_not_of(L"0123456789") == count.npos ? count : L"", Listed(power), kilowatts });
+		}
+		std::stable_sort(all.begin(), all.end(), [](Socket const& a, Socket const& b) { return a.kilowatts > b.kilowatts; });
+		return all;
+	}
+
+	// What can stop someone from using a place: what it costs, who may, whether the car fits, and where in the building it is.
+	std::wstring Terms(std::wstring_view kind, MoreDetails const& more)
 	{
 		std::wstring all;
+		if (auto const emergency = Get(more, L"emergency"); kind == L"hospital" && emergency == L"yes") AddWord(all, L"Emergency room");
+		else if (kind == L"hospital" && emergency == L"no") AddWord(all, L"No emergency room");
 		auto const fee = Get(more, L"fee");
 		if (fee == L"no") AddWord(all, L"Free");
+		else if (!fee.empty() && fee != L"yes") AddWord(all, L"Fee " + Hours(fee)); // "Mo-Fr 08:00-18:00"
 		else if (fee == L"yes" && Get(more, L"charge").empty()) AddWord(all, L"Fee");
 		auto const access = Get(more, L"access");
 		if (access == L"customers") AddWord(all, L"Customers only");
 		else if (access == L"private" || access == L"permit") AddWord(all, L"Private");
+		if (kind == L"parking" || kind == L"parking_entrance")
+		{
+			auto const built = Get(more, L"parking");
+			AddWord(all, built == L"underground" ? L"Underground" : built == L"multi-storey" ? L"Parking garage" : built == L"rooftop" ? L"Rooftop" : L"");
+			if (Is(more, L"park_ride")) AddWord(all, L"Park and ride");
+		}
+		if (auto const height = Get(more, L"maxheight"); !height.empty() && height[0] >= L'0' && height[0] <= L'9') AddWord(all, L"Up to " + height + (height.find_first_not_of(L"0123456789.") == height.npos ? L" m high" : L" high"));
+		if (auto const stay = Get(more, L"maxstay"); !stay.empty() && stay != L"no" && stay != L"none") AddWord(all, L"Up to " + stay);
+		if (auto const spaces = Get(more, L"capacity"); !spaces.empty() && spaces.find_first_not_of(L"0123456789") == spaces.npos) AddWord(all, spaces + (spaces == L"1" ? L" space" : L" spaces"));
+		if (auto const spaces = Get(more, L"capacity:disabled"); !spaces.empty() && spaces != L"no" && spaces != L"0") AddWord(all, spaces == L"yes" ? L"Accessible spaces" : spaces + L" accessible spaces");
+		if (auto const level = Listed(Get(more, L"level")); !level.empty() && level != L"0") AddWord(all, L"Level " + level);
+		return all;
+	}
+
+	std::wstring Features(MoreDetails const& more)
+	{
+		std::wstring all;
 		if (auto const stars = Get(more, L"stars"); !stars.empty()) AddWord(all, stars + L" stars");
 		if (auto const rooms = Get(more, L"rooms"); !rooms.empty()) AddWord(all, rooms + L" rooms");
-		if (auto const spaces = Get(more, L"capacity"); !spaces.empty() && spaces.find_first_not_of(L"0123456789") == spaces.npos) AddWord(all, spaces + L" spaces");
-		if (auto const spaces = Get(more, L"capacity:disabled"); !spaces.empty() && spaces != L"no" && spaces != L"0") AddWord(all, spaces == L"yes" ? L"Accessible spaces" : spaces + L" accessible spaces");
-		if (auto const stay = Get(more, L"maxstay"); !stay.empty() && stay != L"no" && stay != L"none") AddWord(all, L"Up to " + stay);
-		if (auto const height = Get(more, L"maxheight"); !height.empty() && height[0] >= L'0' && height[0] <= L'9') AddWord(all, L"Up to " + height + (height.find_first_not_of(L"0123456789.") == height.npos ? L" m high" : L" high"));
 		auto const wheels = Get(more, L"wheelchair");
 		if (wheels == L"yes" || wheels == L"designated") AddWord(all, L"Wheelchair accessible");
 		else if (wheels == L"limited") AddWord(all, L"Partly wheelchair accessible");
@@ -209,6 +256,50 @@ namespace
 	}
 }
 
+std::wstring Hours(std::wstring_view text)
+{
+	if (text == L"24/7") return L"Open 24 hours";
+	static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{ { L"Mo", L"Mon" }, { L"Tu", L"Tue" }, { L"We", L"Wed" }, { L"Th", L"Thu" }, { L"Fr", L"Fri" }, { L"Sa", L"Sat" }, { L"Su", L"Sun" },
+		{ L"PH", L"Public holidays" }, { L"SH", L"School holidays" }, { L"off", L"closed" } };
+	std::wstring out;
+	for (size_t at = 0; at < text.size();)
+	{
+		size_t end = at;
+		while (end < text.size() && std::iswalpha(text[end])) ++end;
+		if (end > at)
+		{
+			std::wstring word(text.substr(at, end - at));
+			for (auto const& [from, to] : words) if (word == from) { word = to; break; }
+			out += word;
+			at = end;
+			continue;
+		}
+		if (text[at] == L';')
+		{
+			out += L'\n';
+			while (at + 1 < text.size() && text[at + 1] == L' ') ++at;
+		}
+		else if (text[at] == L',' && at + 1 < text.size() && text[at + 1] != L' ') out += L", ";
+		else out += text[at] == L'-' ? L'\u2013' : text[at];
+		++at;
+	}
+	return out;
+}
+
+std::wstring Gist(std::wstring_view kind, MoreDetails const& more)
+{
+	if (kind == L"charging_station")
+	{
+		auto const sockets = Sockets(more);
+		if (sockets.empty()) return Terms(kind, more);
+		wchar_t text[24]{};
+		if (sockets[0].kilowatts > 0) swprintf_s(text, L" %.4g kW", sockets[0].kilowatts);
+		return sockets[0].name + text;
+	}
+	if (kind == L"parking" || kind == L"parking_entrance" || kind == L"toilets") return Terms(kind, more);
+	return Listed(Get(more, L"cuisine"));
+}
+
 std::wstring OpenText(std::wstring_view hours, bool& open, double ahead)
 {
 	std::time_t const then = std::time(nullptr) + static_cast<int32_t>(ahead);
@@ -224,7 +315,7 @@ std::wstring OpenText(std::wstring_view hours, bool& open, double ahead)
 	return (open ? L"Open until " : L"Closed until ") + when;
 }
 
-void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictionary const& look, Spot const& spot, MoreDetails const& more, Station const* station, uint32_t chosen)
+void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictionary const& look, Spot const& spot, Cartograph::Maps::PlaceDetails const& details, MoreDetails const& more, Station const* station, uint32_t chosen)
 {
 	sells.Children().Clear();
 	panel.Children().Clear();
@@ -262,36 +353,38 @@ void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictiona
 
 	// Plugs: how many, and how strong.
 	StackPanel plugs;
-	for (auto const& [key, count] : more)
-	{
-		if (!key.starts_with(L"socket:") || key.find(L':', 7) != key.npos || count == L"no" || count == L"0") continue;
-		auto power = Get(more, (key + L":output").c_str());
-		if (!power.empty() && power.find_first_not_of(L"0123456789.") == power.npos) power += std::wcstod(power.c_str(), nullptr) > 1000 ? L" W" : L" kW";
-		power = Listed(power);
-		bool const counted = count.find_first_not_of(L"0123456789") == count.npos;
-		plugs.Children().Append(w.Pair(Plug(key.substr(7)), (counted ? count + (power.empty() ? L"" : L" \u00D7 ") : L"") + power, false));
-	}
+	for (auto const& p : Sockets(more)) plugs.Children().Append(w.Pair(p.name, p.count + (p.count.empty() || p.power.empty() ? L"" : L" \u00D7 ") + p.power, false));
 	if (plugs.Children().Size()) sells.Children().Append(w.Row(L"KindCharging", plugs));
 	first.Line(L"KindMoney", Listed(Get(more, L"charge")));
 
-	std::wstring food = Listed(Get(more, L"cuisine"));
-	w.Line(L"KindFood", food);
-	w.Line(L"\uE823", Get(more, L"collection_times").empty() ? Get(more, L"service_times") : Get(more, L"collection_times"));
-	w.Line(L"\uE8C7", Payments(more));
+	first.Line(L"\uE946", Terms(spot.Kind, more));
+	first.Line(L"KindFood", Listed(Get(more, L"cuisine")));
+	first.Line(L"KindHealth", Listed(Get(more, L"healthcare:speciality")));
+	first.Line(L"\uE823", Hours(Get(more, L"collection_times").empty() ? Get(more, L"service_times") : Get(more, L"collection_times")));
+
+	std::wstring who;
+	for (auto const key : { L"brand", L"operator", L"network" }) // a filling station's operator is its tenant
+		if (auto const v = Listed(Get(more, key)); !v.empty() && !(spot.Kind == L"fuel" && key == std::wstring_view(L"operator")) && v != spot.Name && who.find(v) == who.npos) Add(who, v);
+	// At a charger or a cash machine, whose it is and how to pay decides whether one's card works.
+	bool const cards = spot.Kind == L"charging_station" || spot.Kind == L"atm";
+	(cards ? first : w).Line(L"\uE8C7", Payments(more));
+	(cards ? first : w).Line(L"\uE716", who);
+
+	// One that is closed is of no use at night, but another one nearby has to be open.
+	bool open = true;
+	std::wstring const postcode(details.Postcode);
+	if (spot.Kind == L"pharmacy" && !details.Hours.empty() && !OpenText(details.Hours, open).empty() && !open && postcode.size() == 5 && spot.Longitude > 5.8 && spot.Latitude > 47.2)
+		w.Link(L"KindHealth", L"Pharmacies on duty", L"https://www.aponet.de/apotheke/notdienstsuche/" + postcode); // of the German pharmacists' association
+	if (auto const menu = Get(more, L"website:menu"); menu.starts_with(L"http")) w.Link(L"KindFood", L"Menu", menu);
+	if (auto const kitchen = Get(more, L"opening_hours:kitchen"); !kitchen.empty()) w.Line(L"\uE823", L"Kitchen\n" + Hours(kitchen));
 
 	std::wstring recycled;
 	for (auto const& [key, value] : more) if (key.starts_with(L"recycling:") && value == L"yes") Add(recycled, Listed(key.substr(10)), L", ");
 	auto about = Features(more);
 	Add(about, Listed(Get(more, L"sport")));
-	Add(about, Listed(Get(more, L"healthcare:speciality")));
 	Add(about, Listed(Get(more, L"denomination").empty() ? Get(more, L"religion") : Get(more, L"denomination")));
 	Add(about, recycled);
 	w.Line(L"\uE946", about);
-
-	std::wstring who;
-	for (auto const key : { L"brand", L"operator", L"network" }) // a filling station's operator is its tenant
-		if (auto const v = Listed(Get(more, key)); !v.empty() && !(spot.Kind == L"fuel" && key == std::wstring_view(L"operator")) && v != spot.Name && who.find(v) == who.npos) Add(who, v);
-	w.Line(L"\uE716", who);
 
 	std::wstring story = Get(more, L"description:en").empty() ? Get(more, L"description") : Get(more, L"description:en");
 	std::wstring made = Get(more, L"artist_name").empty() ? Get(more, L"architect") : Get(more, L"artist_name");
