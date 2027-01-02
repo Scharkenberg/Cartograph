@@ -40,6 +40,7 @@ fire_and_forget Location::Run()
 	try
 	{
 		m_locator = Geolocator();
+		m_since = GetTickCount64();
 		m_locator.DesiredAccuracy(PositionAccuracy::High);
 		if (m_precise) m_locator.ReportInterval(1000);
 		else m_locator.MovementThreshold(4); // no news from a phone that lies still, so the map rests
@@ -47,8 +48,9 @@ fire_and_forget Location::Run()
 			auto const c = e.Position().Coordinate();
 			auto const p = c.Point().Position();
 			auto const speed = c.Speed(), course = c.Heading();
-			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy(), altitude = c.AltitudeAccuracy() ? p.Altitude : NAN, speed = speed ? speed.Value() : NAN, course = course ? course.Value() : NAN] {
+			m_dispatcher.RunAsync(CoreDispatcherPriority::Normal, [this, p, accuracy = c.Accuracy(), source = static_cast<int>(c.PositionSource()), altitude = c.AltitudeAccuracy() ? p.Altitude : NAN, speed = speed ? speed.Value() : NAN, course = course ? course.Value() : NAN] {
 				if (!m_locator) return;
+				if (m_since) crashlog::Write(L"location: first position after " + std::to_wstring((GetTickCount64() - std::exchange(m_since, 0)) / 1000) + L" s, to " + std::to_wstring(std::lround(accuracy)) + L" m, source " + std::to_wstring(source) + L" (0 mobile, 1 satellite, 2 Wi-Fi, 3 internet address, 4 unknown, 5 set by hand)");
 				m_speed = speed;
 				m_course = course;
 				m_altitude = altitude;
@@ -132,6 +134,7 @@ void Location::StartCompass()
 			auto const north = e.Reading().HeadingTrueNorth();
 			m_dispatcher.RunAsync(CoreDispatcherPriority::Low, [this, heading = north ? north.Value() : e.Reading().HeadingMagneticNorth()] {
 				if (!m_compass) return;
+				if (m_heading == 999) crashlog::Write(L"location: the compass answers");
 				double const now = heading + ScreenTurn();
 				if (std::abs(std::remainder(now - m_heading, 360)) < 4 && m_heading < 999) return; // every change draws the map once
 				m_heading = now;

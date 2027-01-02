@@ -54,4 +54,5 @@ private:
 	bool m_on{}, m_paused{}, m_asking{}, m_allowed{}, m_precise{}, m_useCompass{ true };
 	double m_speed{ NAN }, m_course{ NAN }, m_altitude{ NAN };
 	double m_heading{ 999 };
+	uint64_t m_since{}; // when the first position was asked for, until it comes
 };

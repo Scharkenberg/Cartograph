@@ -17,7 +17,7 @@ GitHub Actions builds `Cartograph.appxbundle` (ARM64, x64) and `Cartograph-32bit
 - Regions: makes the regions in `regions/regions.txt` from OpenStreetMap.
 - Timetables: makes the timetables; it also runs every Monday.
 
-The app keeps the logs of its last 8 runs, and opens with the log after a crash. Never commit a key.
+The app keeps the logs of its last 8 runs, and opens with the log after a crash. Opening the log in the settings also notes what the device has and lacks (`DeviceCheck.cpp`). Never commit a key.
 
 ## The control
 

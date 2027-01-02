@@ -226,7 +226,13 @@ namespace carto
 		{
 			Platform one{ p.at, {}, {}, p.by, p.stops };
 			for (auto const& code : p.codes) one.code += (one.code.empty() ? "" : "/") + code;
-			if (!p.goals.empty()) one.toward = WithoutCity(m_names[std::max_element(p.goals.begin(), p.goals.end(), [](auto const& a, auto const& b) { return a.second < b.second; })->first]);
+			// Two when hardly more than half of them go to the first.
+			std::vector<std::pair<size_t, uint32_t>> goals;
+			size_t sum = 0;
+			for (auto const& [goal, n] : p.goals) { goals.push_back({ n, goal }); sum += n; }
+			std::sort(goals.rbegin(), goals.rend());
+			if (!goals.empty()) one.toward = WithoutCity(m_names[goals[0].second]);
+			if (goals.size() > 1 && goals[0].first * 5 < sum * 3) one.toward += " / " + WithoutCity(m_names[goals[1].second]);
 			all.push_back(std::move(one));
 		}
 		auto const number = [](std::string const& code) { return code.empty() ? 1000 : code[0] >= '0' && code[0] <= '9' ? std::atoi(code.c_str()) : 500; };

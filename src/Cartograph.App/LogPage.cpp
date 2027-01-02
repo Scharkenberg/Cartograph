@@ -48,7 +48,7 @@ namespace
 
 	bool IsProblem(std::wstring_view line)
 	{
-		for (auto const word : { L"CRASH", L"STOPPED", L"error", L"fail", L"could not", L"refuse", L"damaged", L"HTTP 4", L"HTTP 5" })
+		for (auto const word : { L"CRASH", L"STOPPED", L"error", L"fail", L"could not", L"refuse", L"damaged", L"missing", L"HTTP 4", L"HTTP 5" })
 			if (line.find(word) != line.npos) return true;
 		return false;
 	}
@@ -110,6 +110,8 @@ void LogPage::Show(size_t run)
 	Find<Border>(L"Bad").Visibility(cause.empty() ? Visibility::Collapsed : Visibility::Visible);
 	List();
 }
+
+void LogPage::Renew() { if (Find<ComboBox>(L"Runs").SelectedIndex() == 0) Show(0); }
 
 // The newest lines on top, and no more than a slow phone lays out at once. Copy and save give all.
 void LogPage::List()

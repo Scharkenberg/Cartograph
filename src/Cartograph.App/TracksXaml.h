@@ -17,7 +17,10 @@ LR"(
             <TextBlock x:Name="TrackTime" Grid.Column="1" FontSize="22" Foreground="{ThemeResource Ink}" Margin="20,0,0,0"/>
             <TextBlock x:Name="TrackClimb" Grid.Column="2" FontSize="14" Foreground="{ThemeResource Soft}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,3"/>
           </Grid>
-          <Polygon x:Name="TrackHeights" Height="44" Margin="0,8,0,0" Stretch="Fill" Fill="{ThemeResource Accent}" Opacity="0.5"/>
+          <Grid>
+            <Polygon x:Name="TrackHeights" Height="44" Margin="0,8,0,0" Stretch="Fill" Fill="{ThemeResource Accent}" Opacity="0.5"/>
+            <Rectangle x:Name="TrackHere" Width="2" Margin="0,8,0,0" HorizontalAlignment="Left" Fill="{ThemeResource Ink}"/>
+          </Grid>
         </StackPanel>
         <Button x:Name="TrackRecord" Grid.Row="2" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Record" ToolTipService.ToolTip="Record"><Ellipse Width="18" Height="18" Fill="White"/></Button>
         <Grid x:Name="TrackRunning" Grid.Row="2" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">

@@ -2,6 +2,7 @@
 #include "Chrome.h"
 #include "Signs.h"
 #include <algorithm>
+#include <cwctype>
 #include <functional>
 #include <tuple>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>

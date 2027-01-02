@@ -50,6 +50,7 @@ private:
 	void Remove();
 	void Write();
 	void Draw();
+	void Place(double latitude, double longitude);
 	void Flush();
 	void Close(); // the open one
 
@@ -59,6 +60,8 @@ private:
 	winrt::Windows::UI::Xaml::DispatcherTimer m_ticking; // the time of a recording, while it is seen
 	std::optional<Track> m_open;
 	std::map<std::wstring, std::pair<std::wstring, TrackSums>> m_known; // name and sums by file, so that each is read once
+	std::optional<TrackPoint> m_at; // the user, when the open track was last compared with it
+	TrackPlace m_place{}; // on it
 	int m_lists{};
 
 	Track m_own; // being recorded
