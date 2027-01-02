@@ -484,6 +484,15 @@ int main(int argc, char** argv)
 				CHECK(w.category != Category::Other || PlaceLabels(out, all, shaper, w).spots.empty());
 			}
 		}
+		// Further out, a town keeps its name among the chosen places.
+		{
+			auto const town = std::make_shared<TileMesh>();
+			town->names.push_back({ Text::Town, 1, "Pirna", { { 1000, 1000 } } });
+			for (int x = 0; x < 2000; x += 20) place(*town, x, Category::Food, "", "cafe", 0);
+			Camera out = c;
+			out.zoom = 11;
+			CHECK(PlaceLabels(out, { { id, town } }, shaper, Category::Food).names == 1);
+		}
 		place(*own, 1060, Category::Fuel, "H2 Tankstelle", "fuel", Energy::Petrol); // the tile doesn't know better, the region does
 		place(*region, 1061, Category::Hydrogen, "H2 Tankstelle", "hydrogen_station", Energy::Hydrogen);
 		CHECK(PlaceLabels(c, both, shaper, Category::Fuel).spots.size() == 1 && PlaceLabels(c, both, shaper, Category::Hydrogen).spots.size() == 1);

@@ -247,8 +247,9 @@ namespace carto
 				if (onScreen(at)) out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 			}
 		};
-		if (some) { placeDots(); nameDots(true); }
-		bool dotted = some; // else after the names of towns and before those of roads
+		// After the names of towns and before those of roads. Close up, the chosen places come before the towns, too.
+		bool dotted = some && camera.zoom >= 13;
+		if (dotted) { placeDots(); nameDots(true); }
 
 		for (auto const& c : candidates)
 		{
