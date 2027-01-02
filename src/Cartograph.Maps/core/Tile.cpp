@@ -8,6 +8,7 @@
 #endif
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace carto
@@ -50,6 +51,14 @@ namespace carto
 				p += n;
 				return s;
 			}
+			template <class T> T Fixed()
+			{
+				if (end - p < ptrdiff_t(sizeof(T))) throw std::runtime_error("tile: bad field");
+				T v;
+				std::memcpy(&v, p, sizeof v);
+				p += sizeof v;
+				return v;
+			}
 			std::string_view String() { auto const s = Bytes(); return { reinterpret_cast<char const*>(s.data()), s.size() }; }
 			void Skip()
 			{
@@ -66,7 +75,7 @@ namespace carto
 
 		int64_t ZigZag(uint64_t v) { return int64_t(v >> 1) ^ -int64_t(v & 1); }
 
-		struct Value { std::string_view text; int64_t number{}; };
+		struct Value { std::string_view text; int64_t number{}; double real{}; };
 
 		Value ReadValue(Reader r)
 		{
@@ -78,7 +87,10 @@ namespace carto
 				{
 					uint64_t const n = r.Varint();
 					v.number = r.field == 6 ? ZigZag(n) : int64_t(n);
+					v.real = double(v.number);
 				}
+				else if (r.field == 2 && r.wire == 5) v.real = r.Fixed<float>();
+				else if (r.field == 3 && r.wire == 1) v.real = r.Fixed<double>();
 				else r.Skip();
 			}
 			return v;
@@ -147,23 +159,27 @@ namespace carto
 
 		struct Builder
 		{
-			struct Part { std::vector<Vertex> vertices; std::vector<uint32_t> indices; std::vector<std::pair<uint32_t, uint32_t>> cuts; };
+			struct Cut { uint32_t vertex, index; uint8_t cell; };
+			struct Part { std::vector<Vertex> vertices; std::vector<uint32_t> indices; std::vector<Cut> cuts; };
+			struct Area { std::vector<Ring> rings; uint16_t top, bottom; }; // decimeters, for buildings; none without a top
 
 			// Each part is cut into pieces whose vertices a 16-bit index can name.
 			std::array<Part, size_t(Line::Count)> parts;
-			std::array<std::vector<std::vector<Ring>>, size_t(Fill::Count)> fills; // kept until the end, to be drawn in order
+			std::array<std::vector<Area>, size_t(Fill::Count)> fills; // kept until the end, to be drawn in order
 			TileMesh mesh;
+			bool walls{};
 
 			// Call before a shape of n vertices; returns the number of its first vertex within the piece.
-			uint32_t Begin(Part& part, size_t n)
+			uint32_t Begin(Part& part, size_t n, uint8_t cell = 0)
 			{
-				if (part.cuts.empty() || part.vertices.size() + n - part.cuts.back().first > 65535)
-					part.cuts.emplace_back(uint32_t(part.vertices.size()), uint32_t(part.indices.size()));
-				return uint32_t(part.vertices.size()) - part.cuts.back().first;
+				if (part.cuts.empty() || part.cuts.back().cell != cell || part.vertices.size() + n - part.cuts.back().vertex > 65535)
+					part.cuts.push_back({ uint32_t(part.vertices.size()), uint32_t(part.indices.size()), cell });
+				return uint32_t(part.vertices.size()) - part.cuts.back().vertex;
 			}
 
-			void AddFill(Fill fill, std::vector<Ring> const& rings)
+			void AddFill(Fill fill, Area const& area)
 			{
+				auto const& rings = area.rings;
 				size_t n = 0;
 				for (auto const& r : rings) n += r.size();
 				if (n < 3 || n > 65535) return;
@@ -171,7 +187,43 @@ namespace carto
 				uint32_t const base = Begin(part, n);
 				for (auto const& r : rings) for (auto const& p : r)
 					part.vertices.push_back({ int16_t(p[0]), int16_t(p[1]), uint8_t(fill), 0, 0, 0 });
-				for (uint32_t const i : mapbox::earcut<uint32_t>(rings)) part.indices.push_back(base + i);
+				auto const triangles = mapbox::earcut<uint32_t>(rings);
+				for (uint32_t const i : triangles) part.indices.push_back(base + i);
+				if (area.top && n * 2 <= 65535) AddWalls(area, n, triangles);
+			}
+
+			// The side of a ring that was cut lies on the tile's edge, and the neighbor goes on there.
+			static bool OnBorder(std::array<int32_t, 2> const& a, std::array<int32_t, 2> const& b)
+			{
+				for (int axis = 0; axis < 2; ++axis) if (a[axis] == b[axis] && (a[axis] == 0 || a[axis] == TileExtent)) return true;
+				return false;
+			}
+
+			static uint8_t CellOf(Area const& area)
+			{
+				auto const at = [&](int axis) { return std::min(area.rings[0][0][axis] * CellsAcross / TileExtent, CellsAcross - 1); };
+				return uint8_t(at(1) * CellsAcross + at(0));
+			}
+
+			// The roof and the walls share their corners: first all at the top, then all at the bottom. Front sides turn clockwise.
+			void AddWalls(Area const& area, size_t n, std::vector<uint32_t> const& roof)
+			{
+				Part& part = parts[size_t(Line::Walls)];
+				uint32_t const top = Begin(part, n * 2, CellOf(area)), bottom = top + uint32_t(n);
+				for (uint16_t const h : { area.top, area.bottom }) for (auto const& r : area.rings) for (auto const& p : r)
+					part.vertices.push_back({ int16_t(p[0]), int16_t(p[1]), uint8_t(h), uint8_t(h >> 8), 0, 0 });
+				for (uint32_t const i : roof) part.indices.push_back(top + i);
+				uint32_t first = 0;
+				for (auto const& r : area.rings)
+				{
+					uint32_t const size = uint32_t(r.size());
+					for (uint32_t i = 0; i < size; ++i)
+					{
+						uint32_t const j = (i + 1) % size, a = first + i, b = first + j;
+						if (!OnBorder(r[i], r[j])) for (uint32_t const v : { bottom + a, bottom + b, top + b, bottom + a, top + b, top + a }) part.indices.push_back(v);
+					}
+					first += size;
+				}
 			}
 
 			static uint8_t Pack(double v) { return uint8_t(std::clamp(int(v * 63 + 128.5), 0, 255)); }
@@ -244,11 +296,7 @@ namespace carto
 			// The outline of a cut ring, without the sides that lie on the tile's edge.
 			void AddEdge(Line line, Ring const& r)
 			{
-				auto const border = [&](size_t i, size_t j) {
-					for (int axis = 0; axis < 2; ++axis)
-						if (r[i][axis] == r[j][axis] && (r[i][axis] == 0 || r[i][axis] == TileExtent)) return true;
-					return false;
-				};
+				auto const border = [&](size_t i, size_t j) { return OnBorder(r[i], r[j]); };
 				size_t const n = r.size();
 				size_t first = n;
 				for (size_t i = 0; i < n; ++i) if (border(i, (i + 1) % n)) { first = i; break; }
@@ -298,7 +346,9 @@ namespace carto
 
 			TileMesh Finish()
 			{
-				for (size_t k = 0; k < fills.size(); ++k) for (auto const& polygon : fills[k]) AddFill(Fill(k), polygon);
+				auto& houses = fills[size_t(Fill::Building)];
+				if (walls) std::stable_sort(houses.begin(), houses.end(), [](Area const& a, Area const& b) { return CellOf(a) < CellOf(b); });
+				for (size_t k = 0; k < fills.size(); ++k) for (auto const& area : fills[k]) AddFill(Fill(k), area);
 				size_t vertices = 0, indices = 0;
 				for (auto const& p : parts) { vertices += p.vertices.size(); indices += p.indices.size(); }
 				mesh.vertices.reserve(vertices);
@@ -308,8 +358,8 @@ namespace carto
 					Part const& p = parts[k];
 					for (size_t c = 0; c < p.cuts.size(); ++c)
 					{
-						uint32_t const from = p.cuts[c].second, to = c + 1 < p.cuts.size() ? p.cuts[c + 1].second : uint32_t(p.indices.size());
-						if (to > from) mesh.batches.push_back({ Line(k), uint32_t(mesh.indices.size()) + from, to - from, uint32_t(mesh.vertices.size()) + p.cuts[c].first });
+						uint32_t const from = p.cuts[c].index, to = c + 1 < p.cuts.size() ? p.cuts[c + 1].index : uint32_t(p.indices.size());
+						if (to > from) mesh.batches.push_back({ Line(k), p.cuts[c].cell, uint32_t(mesh.indices.size()) + from, to - from, uint32_t(mesh.vertices.size()) + p.cuts[c].vertex });
 					}
 					mesh.vertices.insert(mesh.vertices.end(), p.vertices.begin(), p.vertices.end());
 					for (uint32_t const i : p.indices) mesh.indices.push_back(uint16_t(i));
@@ -325,12 +375,15 @@ namespace carto
 		}
 
 		// Most of a tile's keys are names in other languages.
-		enum class Key : uint8_t { Class, Subclass, Brunnel, AdminLevel, Maritime, Intermittent, Rank, Name, Number, Kind, Detail, Cuisine, MinZoom, Population, Tunnel, Other };
+		enum class Key : uint8_t { Class, Subclass, Brunnel, AdminLevel, Maritime, Intermittent, Rank, Name, Number, Kind, Detail, Cuisine, MinZoom, Population, Tunnel, Height, Bottom, Outline, Other };
 		Key KeyOf(std::string_view text)
 		{
-			constexpr std::string_view known[]{ "class", "subclass", "brunnel", "admin_level", "maritime", "intermittent", "rank", "name", "housenumber", "kind", "kind_detail", "cuisine", "min_zoom", "population_rank", "is_tunnel" };
+			constexpr std::string_view known[]{ "class", "subclass", "brunnel", "admin_level", "maritime", "intermittent", "rank", "name", "housenumber", "kind", "kind_detail", "cuisine", "min_zoom", "population_rank", "is_tunnel", "render_height", "render_min_height", "hide_3d" };
 			static_assert(std::size(known) == size_t(Key::Other));
-			return text == "addr_housenumber" ? Key::Number : Key(std::find(std::begin(known), std::end(known), text) - std::begin(known));
+			if (text == "addr_housenumber") return Key::Number;
+			if (text == "height") return Key::Height; // the Protomaps schema's word
+			if (text == "min_height") return Key::Bottom;
+			return Key(std::find(std::begin(known), std::end(known), text) - std::begin(known));
 		}
 
 		void ReadLayer(std::span<uint8_t const> data, Builder& out)
@@ -362,6 +415,7 @@ namespace carto
 				std::string_view layer = layerName;
 				std::string_view name, number;
 				int rank = 50;
+				double height = 5, bottom = 0;
 				uint64_t type = 0;
 				std::span<uint8_t const> geometry;
 				for (Reader r(feature); r.Next();)
@@ -391,6 +445,9 @@ namespace carto
 							case Key::MinZoom: p.minZoom = small(); break;
 							case Key::Population: p.population = small(); break;
 							case Key::Tunnel: p.tunnel = value.number != 0; break;
+							case Key::Height: height = value.real; break;
+							case Key::Bottom: bottom = value.real; break;
+							case Key::Outline: if (value.number) height = 0; break; // its parts are there, too
 							case Key::Other: break;
 							}
 						}
@@ -467,14 +524,16 @@ namespace carto
 					if (fill == Fill::None) continue;
 					ReadGeometry(geometry, extent, parts, false);
 					Line const edge = fill == Fill::Water ? Line::WaterEdge : fill == Fill::Building ? Line::BuildingEdge : Line::None;
+					auto const decimeters = [](double v) { return uint16_t(std::clamp(v, 0.0, 1000.0) * 10); };
+					uint16_t const top = out.walls && fill == Fill::Building ? decimeters(height) : 0;
+					auto const flush = [&] { if (!polygon.empty()) out.fills[size_t(fill)].push_back({ std::move(polygon), top, decimeters(std::min(bottom, height)) }); polygon.clear(); };
 					polygon.clear();
 					bool skip = true; // the holes of a ring that was cut away go with it
 					for (auto& ring : parts)
 					{
 						if (ring.size() < 3) continue;
 						bool const outer = Area(ring) > 0;
-						if (outer && !polygon.empty()) { out.fills[size_t(fill)].push_back(std::move(polygon)); polygon.clear(); }
-						if (outer) skip = false;
+						if (outer) { flush(); skip = false; }
 						if (skip) continue;
 						ClipRing(ring, scratch);
 						DropRepeats(ring, true);
@@ -482,15 +541,16 @@ namespace carto
 						if (edge != Line::None) out.AddEdge(edge, ring);
 						polygon.push_back(std::move(ring));
 					}
-					if (!polygon.empty()) out.fills[size_t(fill)].push_back(std::move(polygon));
+					flush();
 				}
 			}
 		}
 	}
 
-	TileMesh BuildTile(std::span<uint8_t const> data)
+	TileMesh BuildTile(std::span<uint8_t const> data, bool walls)
 	{
 		Builder builder;
+		builder.walls = walls;
 		std::vector<std::span<uint8_t const>> layers;
 		for (Reader r(data); r.Next();)
 		{

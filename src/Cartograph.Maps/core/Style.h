@@ -10,9 +10,9 @@
 
 namespace carto
 {
-	// In drawing order. Buildings: the fills of houses, apart from the others so that they can be hidden.
+	// In drawing order. Buildings: the fills of houses, apart from the others so that they can be hidden. Walls: the same houses with their height.
 	enum class Fill : uint8_t { None, Built, Green, Water, Runway, Building, Count };
-	enum class Line : uint8_t { None, Buildings, WaterEdge, Waterway, BuildingEdge, Boundary, RailTunnel, ServiceTunnel, MinorTunnel, MediumTunnel, MajorTunnel, MotorwayTunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
+	enum class Line : uint8_t { None, Buildings, Walls, WaterEdge, Waterway, BuildingEdge, Boundary, RailTunnel, ServiceTunnel, MinorTunnel, MediumTunnel, MajorTunnel, MotorwayTunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
 	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Number, Count };
 	// Kinds of places, each in its own color; the same values as Highlight. Stations: what the user's car runs on, see Energy.
 	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets, Shops, Sights, Charging, Hydrogen, Parking, Health, Money, Lodging, Leisure, Culture, Services, Count, Stations = Count };

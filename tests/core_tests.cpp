@@ -327,6 +327,16 @@ int main(int argc, char** argv)
 	int buildings = 0;
 	for (int y = 100; y < 4000; y += 220) for (int x = 1300; x < 4000; x += 220) buildings += y < 1700 || y > 3100;
 	CHECK(FillArea(*mesh, Fill::Building) == buildings * (120 * 140 - 40 * 50));
+	// Roofs and walls enclose the houses, all with the front outside: else the volume would be another.
+	TileMesh const solid = BuildTile(data, true);
+	double volume = 0;
+	for (auto const& b : solid.batches) if (b.line == Line::Walls) for (uint32_t i = 0; i < b.indexCount; i += 3)
+	{
+		double v[3][3];
+		for (int k = 0; k < 3; ++k) { Vertex const& p = solid.vertices[b.baseVertex + solid.indices[b.firstIndex + i + k]]; v[k][0] = p.x; v[k][1] = p.y; v[k][2] = p.a + 256 * p.b; }
+		for (int k = 0; k < 3; ++k) volume += v[0][k] * (v[1][(k + 1) % 3] * v[2][(k + 2) % 3] - v[1][(k + 2) % 3] * v[2][(k + 1) % 3]) / 6;
+	}
+	CHECK(std::abs(volume - FillArea(*mesh, Fill::Building) * 50) < 1);
 	for (auto const& b : mesh->batches) for (uint32_t i = 0; i < b.indexCount; ++i) CHECK(b.baseVertex + mesh->indices[b.firstIndex + i] < mesh->vertices.size());
 	for (auto const& v : mesh->vertices) CHECK(v.x >= -64 && v.x <= 4160 && v.y >= -64 && v.y <= 4160);
 	CHECK(std::count_if(mesh->names.begin(), mesh->names.end(), [](auto const& n) { return n.kind == Text::Town; }) == 0);
@@ -366,7 +376,7 @@ int main(int argc, char** argv)
 		Bytes bad = data;
 		if (round & 1) bad.resize(random() % bad.size());
 		for (int i = 0; i < 4 && !bad.empty(); ++i) bad[random() % bad.size()] = uint8_t(random());
-		try { BuildTile(bad); } catch (std::runtime_error const&) {}
+		try { BuildTile(bad, true); } catch (std::runtime_error const&) {}
 	}
 
 	// Names stay apart and read from left to right, whichever way the map is turned.

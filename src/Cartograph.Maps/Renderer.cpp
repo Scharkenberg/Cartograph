@@ -3,6 +3,8 @@
 #include "Log.h"
 #include "FillVS.h"
 #include "FillPS.h"
+#include "WallVS.h"
+#include "WallPS.h"
 #include "LineVS.h"
 #include "LinePS.h"
 #include "NameVS.h"
@@ -54,6 +56,8 @@ namespace carto
 		Log(L"graphics: swap chain made; shaders next");
 		check_hresult(m_device->CreateVertexShader(g_FillVS, sizeof g_FillVS, nullptr, m_fillVS.put()));
 		check_hresult(m_device->CreatePixelShader(g_FillPS, sizeof g_FillPS, nullptr, m_fillPS.put()));
+		check_hresult(m_device->CreateVertexShader(g_WallVS, sizeof g_WallVS, nullptr, m_wallVS.put()));
+		check_hresult(m_device->CreatePixelShader(g_WallPS, sizeof g_WallPS, nullptr, m_wallPS.put()));
 		check_hresult(m_device->CreateVertexShader(g_LineVS, sizeof g_LineVS, nullptr, m_lineVS.put()));
 		check_hresult(m_device->CreatePixelShader(g_LinePS, sizeof g_LinePS, nullptr, m_linePS.put()));
 		check_hresult(m_device->CreateVertexShader(g_NameVS, sizeof g_NameVS, nullptr, m_nameVS.put()));
@@ -83,6 +87,8 @@ namespace carto
 		CD3D11_RASTERIZER_DESC raster(D3D11_DEFAULT);
 		raster.CullMode = D3D11_CULL_NONE;
 		check_hresult(m_device->CreateRasterizerState(&raster, m_raster.put()));
+		raster.CullMode = D3D11_CULL_BACK;
+		check_hresult(m_device->CreateRasterizerState(&raster, m_frontOnly.put()));
 		CD3D11_SAMPLER_DESC sampler(D3D11_DEFAULT);
 		check_hresult(m_device->CreateSamplerState(&sampler, m_sampler.put()));
 		CD3D11_BUFFER_DESC const constants(sizeof(Constants), D3D11_BIND_CONSTANT_BUFFER);
@@ -145,6 +151,7 @@ namespace carto
 		Log(L"graphics: %ux%u pixels, scale %.2f %.2f", m_width, m_height, scaleX, scaleY);
 		m_context->OMSetRenderTargets(0, nullptr, nullptr);
 		m_target = nullptr;
+		m_depth = nullptr;
 		m_context->Flush();
 		check_hresult(m_chain->ResizeBuffers(2, m_width, m_height, DXGI_FORMAT_B8G8R8A8_UNORM, 0));
 		// The panel counts in DIPs, the buffer in pixels.
@@ -162,7 +169,7 @@ namespace carto
 		m_context->UpdateSubresource(m_constantBuffer.get(), 0, nullptr, &m_constants, 0, 0);
 	}
 
-	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers)
+	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers, bool walls)
 	{
 		auto* const c = m_context.get();
 		if (!m_target)
@@ -229,6 +236,8 @@ namespace carto
 			pass(passes[i].line, std::max(width, least));
 		}
 
+		if (walls && camera.Rise() > 0 && (layers & Layers::Buildings)) DrawWalls(camera, tiles, theme);
+
 		if (!m_nameVertices && marks.empty()) return;
 		c->IASetInputLayout(m_nameLayout.get());
 		c->VSSetShader(m_nameVS.get(), nullptr, 0);
@@ -274,6 +283,65 @@ namespace carto
 		D3D11_BOX const box{ 0, 0, 0, uint32_t(count * sizeof(LabelVertex)), 1, 1 };
 		c->UpdateSubresource(m_markVertices.get(), 0, &box, marks.data(), 0, 0);
 		draw(m_markVertices.get(), count, camera.center, camera.zoom, camera.bearing);
+	}
+
+	void Renderer::DrawWalls(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme)
+	{
+		auto* const c = m_context.get();
+		if (!m_depth)
+		{
+			CD3D11_TEXTURE2D_DESC const desc(DXGI_FORMAT_D16_UNORM, m_width, m_height, 1, 1, D3D11_BIND_DEPTH_STENCIL);
+			winrt::com_ptr<ID3D11Texture2D> texture;
+			check_hresult(m_device->CreateTexture2D(&desc, nullptr, texture.put()));
+			check_hresult(m_device->CreateDepthStencilView(texture.get(), nullptr, m_depth.put()));
+		}
+		ID3D11RenderTargetView* const target = m_target.get();
+		c->ClearDepthStencilView(m_depth.get(), D3D11_CLEAR_DEPTH, 1, 0);
+		c->OMSetRenderTargets(1, &target, m_depth.get());
+		c->OMSetBlendState(nullptr, nullptr, ~0u);
+		c->RSSetState(m_frontOnly.get());
+		c->VSSetShader(m_wallVS.get(), nullptr, 0);
+		c->PSSetShader(m_wallPS.get(), nullptr, 0);
+
+		Point low{ 1, 1 }, high{};
+		for (Point const corner : { Point{}, Point{ camera.width, 0 }, Point{ 0, camera.height }, Point{ camera.width, camera.height } })
+		{
+			Point const p = camera.ToWorld(corner);
+			low = { std::min(low.x, p.x), std::min(low.y, p.y) };
+			high = { std::max(high.x, p.x), std::max(high.y, p.y) };
+		}
+		m_constants.color = theme.fills[size_t(Fill::Building)];
+		auto const up = camera.UpToClip();
+		for (auto const& [id, tile] : tiles)
+		{
+			double const cells = std::exp2(id.z) * CellsAcross;
+			bool bound = false;
+			for (auto const& b : tile->mesh->batches)
+			{
+				if (b.line != Line::Walls) continue;
+				// Half a cell more on each side: houses reach into the next one, and high ones into the view from outside.
+				double const x = double(id.x) * CellsAcross + b.cell % CellsAcross, y = double(id.y) * CellsAcross + b.cell / CellsAcross;
+				if (x + 1.5 < low.x * cells || x - 0.5 > high.x * cells || y + 1.5 < low.y * cells || y - 0.5 > high.y * cells) continue;
+				if (!bound)
+				{
+					ID3D11Buffer* const vertices = tile->vertices.get();
+					uint32_t const stride = sizeof(Vertex), offset = 0;
+					c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+					c->IASetIndexBuffer(tile->indices.get(), DXGI_FORMAT_R16_UINT, 0);
+					SetMatrix(camera.TileToClip(id.z, id.x, id.y));
+					for (int i = 0; i < 3; ++i) m_constants.rows[i][3] = float(up[i] * camera.PixelsPerMeter() * camera.Rise());
+					m_constants.size[0] = float(camera.PixelsPerMeter() * TileExtent * std::exp2(id.z) / camera.Scale());
+					m_constants.size[1] = float(camera.Distance() / 16);
+					Apply();
+					bound = true;
+				}
+				c->DrawIndexed(b.indexCount, b.firstIndex, int32_t(b.baseVertex));
+				++m_drawCalls;
+			}
+		}
+		c->OMSetRenderTargets(1, &target, nullptr);
+		c->OMSetBlendState(m_blend.get(), nullptr, ~0u);
+		c->RSSetState(m_raster.get());
 	}
 
 	void Renderer::Trim()

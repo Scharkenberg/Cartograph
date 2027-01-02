@@ -435,7 +435,7 @@ namespace carto
 		if (first) Log(L"frame %llu: drawing %zu tiles", static_cast<unsigned long long>(m_frame), tiles.size());
 		m_markVertices.clear();
 		m_marks.Build(m_camera, m_markVertices);
-		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, m_settings.layers);
+		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, m_settings.layers, m_renderer->HasWalls() && !m_saving);
 		double const work = Seconds(Clock::now() - start) * 1000;
 
 		if (start - m_powerChecked > 2s)
@@ -652,14 +652,14 @@ namespace carto
 	void Engine::Load(TileId id)
 	{
 		auto const origin = std::make_shared<uint32_t>(); // set when a region has the tile
-		Source::Done done = [self = shared_from_this(), id, origin, generation = m_generation](Source::Result result, std::span<uint8_t const> data) {
+		Source::Done done = [self = shared_from_this(), id, origin, generation = m_generation, walls = id.z >= 13 && m_renderer && m_renderer->HasWalls()](Source::Result result, std::span<uint8_t const> data) {
 			auto mesh = std::make_shared<TileMesh>();
 			if (result == Source::Result::Ready)
 			{
 				auto const begin = Clock::now();
 				try
 				{
-					*mesh = BuildTile(data);
+					*mesh = BuildTile(data, walls);
 					Log(L"tile %d/%d/%d: %zu vertices, %zu names, %zu places, %zu house numbers, built in %.0f ms", id.z, id.x, id.y, mesh->vertices.size(), mesh->names.size(), mesh->pois.size(), mesh->numbers.size(), Seconds(Clock::now() - begin) * 1000);
 					self->m_store->Add(id, *mesh);
 				}
