@@ -79,7 +79,8 @@ private:
 	using Element = winrt::Windows::UI::Xaml::FrameworkElement;
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
 	View Now() const { return { m_map.Latitude(), m_map.Longitude(), m_map.Zoom(), m_map.Bearing(), m_map.Pitch() }; }
-	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); }
+	void Go(View const& v) { m_map.MoveTo(v.latitude, v.longitude, v.zoom, v.bearing, v.pitch); m_goal = v; m_went = GetTickCount64(); }
+	View Soon() const { return GetTickCount64() - m_went < 2000 ? m_goal : Now(); } // where the map is, or is on its way to
 
 	enum class Bar { Home, Search, Spot, Measure, Area, Route, Along, Layers, Drive, Aim };
 	void ShowBar(Bar bar);
@@ -168,7 +169,7 @@ private:
 	void WriteFilters(); // the chosen kind, in place of the choice
 	winrt::fire_and_forget FindNear(); // places of the chosen kind, around the middle of the map
 	void ListNear();
-	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot) const; // leaves out the tilt
+	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot, View const& v) const; // leaves out the tilt
 	double Across() const; // the map from corner to corner, in meters
 	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map
 	void ZoomBy(double step);
@@ -255,6 +256,8 @@ private:
 	std::vector<Shadow> m_shadows;
 	bool m_wide{}, m_logStats{}, m_showStats{};
 	double m_left{}, m_top{}, m_right{}, m_bottom{}; // what the system covers there
+	View m_goal{}; // of the last Go
+	uint64_t m_went{};
 	double m_zoomGoal{};   // of the last press, so that quick presses add up
 	uint64_t m_zoomedAt{};
 };
