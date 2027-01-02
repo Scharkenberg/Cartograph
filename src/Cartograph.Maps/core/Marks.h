@@ -17,7 +17,7 @@ namespace carto
 	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, unused{}; };
 
 	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Pump, Bolt, Molecule, Count };
-	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, White, Other, Kinds, Rides = Kinds + 15, SignBlue = Rides + 8, SignYellow, SignInk, Count }; // the palette of the shader; Kinds: the kinds of places, from Food on; Rides: those of carto::Vehicle; then road numbers
+	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, White, Other, Kinds, Rides = Kinds + 15, SignBlue = Rides + 8, SignYellow, SignInk, OnKind, Count }; // the palette of the shader; Kinds: the kinds of places, from Food on; Rides: those of carto::Vehicle; then road numbers, and what stands on the color of a kind
 	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
 
 	// Draws the shapes into the first MarkCell rows of the texture.

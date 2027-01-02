@@ -280,6 +280,8 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		else if (m_bar == Bar::Search && m_pick != Pick::Nothing && s.Kind.empty()) Aim(s);
 		else if (m_bar == Bar::Route || m_bar == Bar::Along) { if (!s.Kind.empty() || (m_bar == Bar::Route && !(m_from && m_to))) ShowSpot(s); }
 		else if (!s.Kind.empty()) { crashlog::Write(L"app: a place tapped"); Select(s, false); }
+		// The user's own dot: to tell others where that is, or to remember it.
+		else if (m_here && m_location.IsOn() && Meters(s.Latitude, s.Longitude, m_here->first, m_here->second) < 24 * Across() / std::hypot(m_root.ActualWidth(), m_root.ActualHeight())) Select({ L"", L"", m_here->first, m_here->second }, false);
 		else if (m_spot) Deselect();
 	});
 	m_map.SpotHeld([this](auto&&, Spot s) {
@@ -1631,9 +1633,9 @@ Windows::Foundation::Point Chrome::OnScreen(Spot const& spot, View const& v) con
 	return { static_cast<float>(m_root.ActualWidth() / 2 + x * c + y * s), static_cast<float>(m_root.ActualHeight() / 2 + y * c - x * s) };
 }
 
-bool Chrome::InSight(Spot const& spot) const
+bool Chrome::InSight(Spot const& spot, bool soon) const // soon: once the map has come to rest
 {
-	auto const at = OnScreen(spot, Now());
+	auto const at = OnScreen(spot, soon ? Soon() : Now());
 	if (at.X < 0 || at.Y < m_top || at.X > m_root.ActualWidth() || at.Y > m_root.ActualHeight()) return false;
 	return m_wide ? at.X > m_sheet.ActualWidth() + 12 || at.Y > m_top + 8 + m_sheet.ActualHeight() : at.Y < m_root.ActualHeight() - m_sheet.ActualHeight();
 }

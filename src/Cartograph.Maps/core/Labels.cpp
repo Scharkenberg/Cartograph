@@ -197,8 +197,9 @@ namespace carto
 					if (p.category == Category::Stops && p.energies)
 					{
 						// Another stop of this name is far away.
-						bool const apart = camera.zoom * 4 >= p.energies || (!opened.empty() && StopOf(tile.mesh->NameOf(p)) == opened);
-						if (apart == isPlatform(p)) (apart ? platforms : dots).push_back(dot);
+						double const from = !opened.empty() && StopOf(tile.mesh->NameOf(p)) == opened ? std::max(camera.zoom * 4, Transit::PlatformZoom * 4.0) : camera.zoom * 4;
+						if (isPlatform(p) && from >= p.energies) platforms.push_back(dot);
+						else if (!isPlatform(p) && from < p.energies) dots.push_back(dot);
 						continue;
 					}
 					dots.push_back(dot);
@@ -244,7 +245,7 @@ namespace carto
 			{
 				double const dot = sizeOf(d);
 				AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1));
-				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::White, 0, 0, true);
+				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::OnKind, 0, 0, true);
 				if (!isPlatform(*d.poi)) continue;
 				if (auto const number = numberOf(d.mesh->NameOf(*d.poi)); !number.empty())
 				{
@@ -252,7 +253,7 @@ namespace carto
 					Shape const& shape = shaper.Get(number, true, false);
 					float top = 1e9f, bottom = -1e9f; // in the middle of the disc, by its ink
 					for (auto const& g : shape.glyphs) { top = std::min(top, g.y); bottom = std::max(bottom, g.y + g.height); }
-					write(shape, d, size, std::round(-(top + bottom) / 2 * size), uint8_t(MarkColor::White), 1);
+					write(shape, d, size, std::round(-(top + bottom) / 2 * size), uint8_t(MarkColor::OnKind), 1);
 				}
 			}
 		};

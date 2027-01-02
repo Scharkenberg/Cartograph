@@ -207,7 +207,7 @@ namespace carto
 			if (std::any_of(shown.begin(), shown.end(), [&](auto const& s) { return std::hypot(s.x - at.x, s.y - at.y) < (station ? 17 : 11) * dpi; })) continue;
 			shown.push_back({ at.x, at.y });
 			AddMark(out, MarkShape::Disc, at, (station ? 18 : 11) * dpi / DiscShare, p.category == Category::Other ? MarkColor::Accent : MarkColor(int(MarkColor::Kinds) + int(p.category) - 1));
-			if (station) AddMark(out, p.category == Category::Fuel ? MarkShape::Pump : p.category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, at, 18 * 0.66 * dpi, MarkColor::White, 0, 0, true);
+			if (station) AddMark(out, p.category == Category::Fuel ? MarkShape::Pump : p.category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, at, 18 * 0.66 * dpi, MarkColor::OnKind, 0, 0, true);
 		}
 		if (here && guided)
 		{
