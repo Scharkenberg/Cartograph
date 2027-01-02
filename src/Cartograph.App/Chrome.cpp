@@ -965,6 +965,8 @@ double Chrome::Across() const
 	return std::hypot(m_root.ActualWidth(), m_root.ActualHeight()) * 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom));
 }
 
+static std::wstring HoursKey(Spot const& s) { return Coordinates(s.Latitude, s.Longitude) + std::wstring(s.Name); }
+
 fire_and_forget Chrome::FindNear()
 {
 	using Cartograph::Maps::Highlight;
@@ -976,7 +978,17 @@ fire_and_forget Chrome::FindNear()
 	try { for (auto const& s : co_await m_map.FindNearbyAsync(kind, v.latitude, v.longitude, std::clamp(Across() / 2, 15000.0, 100000.0))) places.push_back(s); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_nears || m_bar != Bar::Home || m_map.Highlighted() != kind) co_return;
-	m_near = std::move(places);
+	// The posts of one charging park are one row. The map has each of them.
+	m_nearMost = places.size() >= 200;
+	m_near.clear();
+	m_posts.clear();
+	for (auto& s : places)
+	{
+		auto const same = s.Kind != L"charging_station" || s.Name.empty() ? m_near.end() : std::find_if(m_near.begin(), m_near.end(), [&](Spot const& o) {
+			return o.Name == s.Name && o.Kind == s.Kind && Meters(o.Latitude, o.Longitude, s.Latitude, s.Longitude) < 60; });
+		if (same == m_near.end()) m_near.push_back(std::move(s));
+		else ++m_posts[HoursKey(*same)];
+	}
 	ListNear();
 }
 
@@ -991,7 +1003,7 @@ void Chrome::ListNear(bool again)
 	for (auto const& s : m_near) if (InSight(s)) shown.push_back(s);
 	size_t const count = shown.size();
 	// No more than 200 are told, and then those at the edges may be missing.
-	bool const more = m_near.size() >= 200 && Meters(Now().latitude, Now().longitude, m_near.back().Latitude, m_near.back().Longitude) < Across() / 2;
+	bool const more = m_nearMost && !m_near.empty() && Meters(Now().latitude, Now().longitude, m_near.back().Latitude, m_near.back().Longitude) < Across() / 2;
 	auto const line = Find<TextBlock>(L"NearCount");
 	SetText(line, m_near.empty() ? Now().zoom < 14 ? L"Zoom in" : L"None nearby" : !count ? L"None in view" : std::to_wstring(count) + (more ? L"+ in view" : L" in view"));
 	if (!count) shown.assign(m_near.begin(), m_near.begin() + std::min<size_t>(m_near.size(), 5));
@@ -1014,6 +1026,7 @@ void Chrome::ListNear(bool again)
 	{
 		std::wstring about = GistOf(s);
 		if (about.empty() && !s.Name.empty()) about = Kind(std::wstring(s.Kind));
+		if (auto const posts = m_posts.find(HoursKey(s)); posts != m_posts.end()) about += L", " + std::to_wstring(posts->second + 1) + L" chargers";
 		open = true;
 		if (auto const price = s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring(); !price.empty()) about = price;
 		else if (auto hours = OpenOf(s, open); !hours.empty())
@@ -1052,8 +1065,6 @@ fire_and_forget Chrome::FindHours(std::vector<Spot> places)
 	}
 	if (m_hours.size() > before) ListNear(false);
 }
-
-static std::wstring HoursKey(Spot const& s) { return Coordinates(s.Latitude, s.Longitude) + std::wstring(s.Name); }
 
 Windows::Foundation::IAsyncAction Chrome::ReadHours(Spot spot)
 {
@@ -2637,14 +2648,14 @@ fire_and_forget Chrome::TellHours(std::vector<std::pair<Button, Cartograph::Maps
 	}
 }
 
-void Chrome::Show(double south, double west, double north, double east)
+void Chrome::Show(double south, double west, double north, double east, double most)
 {
 	constexpr double pi = 3.14159265358979;
 	auto const down = [](double latitude) { return 0.5 - std::asinh(std::tan(latitude * pi / 180)) / (2 * pi); };
 	double const aside = m_wide ? m_sheet.ActualWidth() + 12 : 0, below = m_wide ? 0 : m_sheet.ActualHeight() + 32, top = m_top + 16; // clear of the scale and the clock
 	double const tools = m_right + 60; // the buttons at the right
 	double const width = std::max(60.0, m_root.ActualWidth() - aside - tools - 48), height = std::max(60.0, m_root.ActualHeight() - below - top - 64);
-	double const zoom = std::clamp(std::log2(std::min(width / std::max(1e-9, (east - west) / 360), height / std::max(1e-9, down(south) - down(north))) / 512), 2.0, 17.0);
+	double const zoom = std::clamp(std::log2(std::min(width / std::max(1e-9, (east - west) / 360), height / std::max(1e-9, down(south) - down(north))) / 512), 2.0, most);
 	double const world = 512 * std::exp2(zoom);
 	// The middle of the free part goes to the middle of the area.
 	double const x = (west + east) / 2 - (aside - tools) / 2 / world * 360, y = (down(south) + down(north)) / 2 + (below - top) / 2 / world;

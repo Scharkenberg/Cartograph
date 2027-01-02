@@ -164,14 +164,24 @@ static Bytes Make(string const& folder, string const& name, string const& source
 	double left = 1, right = 0, top = 1, bottom = 0;
 	for (auto const& a : areas) for (auto const& poly : a) for (auto const& r : poly) for (auto p : r) { left = std::min(left, p.x); right = std::max(right, p.x); top = std::min(top, p.y); bottom = std::max(bottom, p.y); }
 
-	struct Stop { Point at; string name, platform, parent; bool in; };
+	// Around Dresden and Bautzen (VVO) the last part of a stop's id is the number that departures there have: where the source
+	// has both, they are the same for 96 of 100. Elsewhere it is just a count.
+	auto const numberIn = [](string const& id) -> string {
+		for (auto const district : { "de:14612:", "de:14625:", "de:14626:", "de:14627:", "de:14628:" }) if (id.starts_with(district))
+		{
+			auto const last = id.substr(id.rfind(':') + 1);
+			if (std::count(id.begin(), id.end(), ':') == 4 && !last.empty() && last.size() <= 2 && last.find_first_not_of("0123456789") == last.npos && std::stoi(last) > 0 && std::stoi(last) < 90) return std::to_string(std::stoi(last));
+		}
+		return {};
+	};
+	struct Stop { Point at; string name, platform, parent, guess; bool in; };
 	std::vector<Stop> stops;
 	std::unordered_map<string, uint32_t> stopIds;
 	for (Table t(folder + "/stops.txt", { "stop_id", "stop_name", "stop_lat", "stop_lon", "parent_station", "platform_code" }); t.Next();)
 	{
 		Point const p = t[2].empty() ? Point{} : FromLatLon(std::atof(t[2].c_str()), std::atof(t[3].c_str()));
 		stopIds.emplace(t[0], uint32_t(stops.size()));
-		stops.push_back({ p, t[1], PlatformOf(t[5]), t[4], p.x > left && p.x < right && p.y > top && p.y < bottom && inside(p) });
+		stops.push_back({ p, t[1], PlatformOf(t[5]), t[4], t[5].empty() ? numberIn(t[0]) : string(), p.x > left && p.x < right && p.y > top && p.y < bottom && inside(p) });
 	}
 	std::unordered_map<string, string> agencies;
 	for (Table t(folder + "/agency.txt", { "agency_id", "agency_name" }); t.Next();) agencies.emplace(t[0], t[1]);
@@ -282,6 +292,8 @@ static Bytes Make(string const& folder, string const& name, string const& source
 			list.push_back(stations.size());
 			stations.push_back({ top.name, stops[s].at, { s } });
 		}
+		for (auto const& s : stations) for (auto const i : s.stops)
+			if (auto const& guess = stops[i].guess; !guess.empty() && std::none_of(s.stops.begin(), s.stops.end(), [&](uint32_t o) { return stops[o].platform == guess; })) stops[i].platform = guess;
 		auto const curve = [](Point p) { return Spread(uint64_t(p.x * Transit::Steps)) | Spread(uint64_t(p.y * Transit::Steps)) << 1; };
 		std::sort(stations.begin(), stations.end(), [&](auto const& a, auto const& b) { return curve(a.at) < curve(b.at); });
 	}

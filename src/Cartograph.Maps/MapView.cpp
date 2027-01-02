@@ -22,6 +22,13 @@ namespace
 		return { winrt::to_hstring(name), winrt::to_hstring(kind), std::atan(std::sinh(carto::Pi * (1 - 2 * at.y))) * 180 / carto::Pi, (at.x - 0.5) * 360 };
 	}
 
+	// A platform has the details of its stop.
+	std::string NameOf(winrt::Cartograph::Maps::Spot const& s)
+	{
+		auto const name = winrt::to_string(s.Name);
+		return carto::IsStop(winrt::to_string(s.Kind)) ? carto::StopOf(name) : name;
+	}
+
 	// A stop is the same everywhere: in a search, along a route and on the map. Only once in a list.
 	void Add(std::vector<winrt::Cartograph::Maps::Spot>& list, carto::Transport& transport, carto::Found const& f)
 	{
@@ -38,7 +45,7 @@ namespace
 	winrt::Cartograph::Maps::ConnectionStop ToStop(carto::Halt const& c)
 	{
 		auto const at = ToSpot(c.at, {}, {});
-		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.shortName), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };
+		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.shortName), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves), c.moved };
 	}
 
 	winrt::event<winrt::Windows::Foundation::EventHandler<winrt::hstring>> g_logged;
@@ -403,7 +410,7 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		auto const regions = m_regions;
 		co_await resume_background();
-		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name), to_string(spot.Kind)).value_or(carto::Details{});
+		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), NameOf(spot), to_string(spot.Kind)).value_or(carto::Details{});
 		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website), static_cast<Energies>(d.energies) };
 	}
 
@@ -412,7 +419,7 @@ namespace winrt::Cartograph::Maps::implementation
 		auto const regions = m_regions;
 		co_await resume_background();
 		std::map<hstring, hstring> more;
-		if (auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name), to_string(spot.Kind)))
+		if (auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), NameOf(spot), to_string(spot.Kind)))
 			for (auto const& [key, value] : d->more) more.emplace(to_hstring(key), to_hstring(value));
 		co_return single_threaded_map(std::move(more)).GetView();
 	}
@@ -562,8 +569,24 @@ namespace winrt::Cartograph::Maps::implementation
 		for (auto const& d : transport->Departures(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), ToMinute(from), std::clamp(most, 1u, 60u)))
 			// The id of a trip in a timetable is where it stands there.
 			all.push_back({ static_cast<Vehicle>(d.by), to_hstring(d.line), to_hstring(d.toward), to_hstring(d.platform), ToTime(d.planned), ToTime(d.at), d.live, d.cancelled,
-				d.id.empty() ? L":" + to_hstring(d.trip) + L":" + to_hstring(d.stop) + L":" + to_hstring(d.day) : to_hstring(d.id) });
+				d.id.empty() ? L":" + to_hstring(d.trip) + L":" + to_hstring(d.stop) + L":" + to_hstring(d.day) : to_hstring(d.id), d.moved });
 		co_return single_threaded_vector(std::move(all)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<StopPlatform>> MapView::GetPlatformsAsync(Spot stop)
+	{
+		auto const transport = m_transport;
+		co_await resume_background();
+		auto const [all, platforms] = transport->Platforms(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), to_string(stop.Kind));
+		std::vector<StopPlatform> list;
+		auto const add = [&](carto::Point at, std::string const& name, std::string const& kind, std::string const& code, carto::Vehicle by) {
+			auto spot = ToSpot(at, name, kind);
+			spot.Town = stop.Town;
+			list.push_back({ spot, to_hstring(code), static_cast<Vehicle>(by) });
+		};
+		add(all.at, all.name, all.kind, {}, carto::Vehicle::Walk);
+		if (platforms.size() > 1) for (auto const& p : platforms) add(p.at, carto::NameOf(all.name, p), std::string(carto::Transit::KindOf(p.by)), p.code, p.by);
+		co_return single_threaded_vector(std::move(list)).GetView();
 	}
 
 	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Connection> MapView::GetRideAsync(Departure departure)

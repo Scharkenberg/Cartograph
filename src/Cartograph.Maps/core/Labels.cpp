@@ -1,4 +1,5 @@
 #include "Labels.h"
+#include "Transit.h"
 #include <tuple>
 #include <unordered_map>
 
@@ -107,7 +108,7 @@ namespace carto
 		return lines;
 	}
 
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes, std::function<bool(NamedTile const&, Poi const&)> const& replaced)
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes, std::function<bool(NamedTile const&, Poi const&)> const& replaced, std::optional<Point> open)
 	{
 		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {} };
 		double const scale = camera.Scale(), dpi = camera.dpi;
@@ -142,16 +143,32 @@ namespace carto
 		// their way by, such as railway stations and hospitals, begins at one zoom, and everything else at a closer one. What was
 		// chosen begins much further out. Where they are too close together, the more prominent one stays; close up, all are there.
 		// The name is there when it has room, the dot always.
+		// A stop of a timetable is one dot from afar. Close up, or while it is open, each of its platforms is there instead, whatever
+		// is next to it, because that is where people have to go.
 		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; int grade{}; uint32_t mix{}; };
+		auto const isPlatform = [](Poi const& p) { return p.category == Category::Stops && p.energies && p.rank == Transit::PlatformRank; };
+		auto const numberOf = [](std::string_view name) { auto const at = name.rfind(' '); return name.size() - at <= 4 && StopOf(name).size() < name.size() && !name.substr(0, at).ends_with(", to") ? std::string(name.substr(at + 1)) : std::string(); };
 		bool const some = highlight.category != Category::Other;
 		auto const& placeStyle = GetTextStyle(Text::Poi);
 		Wanted const stations{ Category::Stations, highlight.energies };
-		auto const sizeOf = [&](Dot const& d) { return (IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
+		auto const sizeOf = [&](Dot const& d) { return (isPlatform(*d.poi) ? numberOf(d.mesh->NameOf(*d.poi)).empty() ? 10 : 17 : IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
 		double const margin = 60 * dpi; // those just outside count, too
 		std::vector<Dot> dots;
+		auto const write = [&](Shape const& shape, Dot const& d, double size, double down, uint8_t color, uint8_t plain) {
+			for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
+				out.vertices.push_back({ float(d.anchor.x), float(d.anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + down), i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, color, plain });
+		};
 		auto const placeDots = [&] {
 			if (!some && camera.zoom < LandmarkZoom) return;
 			bool const all = some || camera.zoom >= placeStyle.minZoom;
+			std::string opened; // the stop with the pin
+			double least = std::max(2 * dpi, scale * std::cosh(Pi * (1 - 2 * camera.center.y)) / 40'075'017);
+			if (open) for (auto const& tile : tiles) for (auto const& p : tile.mesh->pois) if (p.category == Category::Stops && p.energies)
+			{
+				double const side = std::exp2(-tile.id.z), away = std::hypot((tile.id.x + p.x / double(TileExtent)) * side - open->x, (tile.id.y + p.y / double(TileExtent)) * side - open->y) * scale;
+				if (away < least) { least = away; opened = StopOf(tile.mesh->NameOf(p)); }
+			}
+			std::vector<Dot> platforms;
 			std::vector<Dot> regional; // the region's stations, also those that are not shown
 			for (auto const& tile : tiles)
 			{
@@ -171,7 +188,15 @@ namespace carto
 					Point const at = camera.ToScreen(world(anchor));
 					if (at.x < -margin || at.y < -margin || at.x > camera.width + margin || at.y > camera.height + margin) continue;
 					if (replaced && !tile.mesh->fromRegion && p.category == Category::Stops && replaced(tile, p)) continue;
-					dots.push_back({ tile.mesh.get(), &p, anchor, at, grade, Mix(tile.mesh->NameOf(p)) });
+					Dot const dot{ tile.mesh.get(), &p, anchor, at, grade, Mix(tile.mesh->NameOf(p)) };
+					if (p.category == Category::Stops && p.energies)
+					{
+						// Another stop of this name is far away.
+						bool const apart = camera.zoom * 4 >= p.energies || (!opened.empty() && StopOf(tile.mesh->NameOf(p)) == opened);
+						if (apart == isPlatform(p)) (apart ? platforms : dots).push_back(dot);
+						continue;
+					}
+					dots.push_back(dot);
 				}
 			}
 			// What a region knows, too, is shown as the region has it, or not at all. Stations often have another name or are of another kind there.
@@ -200,10 +225,13 @@ namespace carto
 			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) { return std::tuple(a.grade, a.mix, a.anchor.x, a.anchor.y) < std::tuple(b.grade, b.mix, b.anchor.x, b.anchor.y); });
 			bool const wide = !some || highlight.category == Category::Stations || IsStation(highlight.category);
 			dots = Thin(dots, (camera.zoom >= 18 ? wide ? 19 : 12 : wide ? 26 : 16) * dpi);
+			// The lowest one of a stop comes first and gets its name.
+			std::sort(platforms.begin(), platforms.end(), [](Dot const& a, Dot const& b) { return std::tuple(-a.at.y, a.mix) < std::tuple(-b.at.y, b.mix); });
+			dots.insert(dots.begin(), platforms.begin(), platforms.end());
 			std::erase_if(dots, [&](Dot const& d) {
 				double const half = sizeOf(d) / 2;
 				Box const spot{ d.at.x - half, d.at.y - half, d.at.x + half, d.at.y + half };
-				if (!taken.Free(spot)) return true; // below the name of a town
+				if (!isPlatform(*d.poi) && !taken.Free(spot)) return true; // below the name of a town
 				taken.Take(spot);
 				return false;
 			});
@@ -212,18 +240,38 @@ namespace carto
 				double const dot = sizeOf(d);
 				AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1));
 				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::White, 0, 0, true);
+				if (!isPlatform(*d.poi)) continue;
+				if (auto const number = numberOf(d.mesh->NameOf(*d.poi)); !number.empty())
+				{
+					double const size = PixelSize({ .size = 10 }, dpi);
+					Shape const& shape = shaper.Get(number, true, false);
+					float top = 1e9f, bottom = -1e9f; // in the middle of the disc, by its ink
+					for (auto const& g : shape.glyphs) { top = std::min(top, g.y); bottom = std::max(bottom, g.y + g.height); }
+					write(shape, d, size, std::round(-(top + bottom) / 2 * size), uint8_t(MarkColor::White), 1);
+				}
 			}
 		};
 		// Those that people find their way by have their names before the roads do, and all other places after them.
 		auto const isMain = [](Dot const& d) { return !d.grade; };
 		auto const nameDots = [&](bool main) {
 			double const size = PixelSize(placeStyle, dpi);
+			std::unordered_map<std::string, std::vector<Point>> stops; // where their names are
 			for (auto const& d : dots)
 			{
 				auto const& [mesh, poi, anchor, at, grade, mix] = d;
 				if (!some && isMain(d) != main) continue;
 				double const dot = sizeOf(d);
-				std::string name(mesh->NameOf(*poi)), text = name;
+				std::string name(mesh->NameOf(*poi)), text = name, less;
+				if (isPlatform(*poi))
+				{
+					// Each one tells where it goes, and one of those that are close tells the name of the stop.
+					std::string const stop = StopOf(name), toward = mesh->poiText.c_str() + poi->text + poi->nameSize + poi->kindSize;
+					auto& there = stops[stop];
+					bool const first = std::none_of(there.begin(), there.end(), [&](Point o) { return std::hypot(o.x - at.x, o.y - at.y) < 150 * dpi; });
+					text = first ? stop : std::string();
+					if (!toward.empty() && (camera.zoom >= 17 || numberOf(name).empty())) { less = text; text += (first ? "\nto " : "to ") + toward; }
+					if (first) there.push_back(at);
+				}
 				if (poi->category == Category::Fuel)
 				{
 					// Where a price comes from, the place is often a bit off.
@@ -234,9 +282,9 @@ namespace carto
 					if (note) text = text.empty() ? note->text : note->text + "\n" + text;
 				}
 				double half = dot / 2, below = dot / 2;
-				if (!text.empty() && out.names < 160 && camera.zoom >= 13) // further out the towns keep their names
+				for (auto const& words : { text, less }) if (!words.empty() && half == dot / 2 && out.names < 160 && camera.zoom >= 13) // further out the towns keep their names
 				{
-					Shape const& shape = shaper.Get(text, placeStyle.strong, true);
+					Shape const& shape = shaper.Get(words, placeStyle.strong, true);
 					double const hw = shape.width * size / 2 + 3 * dpi, top = at.y + dot / 2 + dpi, height = shape.height * size;
 					Box const box{ at.x - hw, top, at.x + hw, top + height };
 					if (!shape.glyphs.empty() && taken.Free(box))
@@ -245,7 +293,7 @@ namespace carto
 						for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
 							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2 + ToRow(top + height / 2 + g.base * size)),
 								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(some ? 0 : 1), {} });
-						half = hw;
+						half = std::max(hw, half + 1e-6);
 						below = top + height - at.y;
 						++out.names;
 					}

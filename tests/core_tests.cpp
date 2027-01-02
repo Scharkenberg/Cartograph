@@ -1,5 +1,6 @@
 // Tests of the map core, for any compiler: a tile made here is read, turned into shapes, and drawn in software with the
 // same arithmetic as the shaders. With a path as argument the pictures are written there.
+#include "../src/Cartograph.Maps/core/Transit.h"
 #include "../src/Cartograph.Maps/core/Cover.h"
 #include "../src/Cartograph.Maps/core/Guidance.h"
 #include "../src/Cartograph.Maps/core/Index.h"
@@ -534,6 +535,30 @@ int main(int argc, char** argv)
 		place(*own, 1060, Category::Fuel, "H2 Tankstelle", "fuel", Energy::Petrol); // the tile doesn't know better, the region does
 		place(*region, 1061, Category::Hydrogen, "H2 Tankstelle", "hydrogen_station", Energy::Hydrogen);
 		CHECK(PlaceLabels(c, both, shaper, Category::Fuel).spots.size() == 1 && PlaceLabels(c, both, shaper, Category::Hydrogen).spots.size() == 1);
+		for (auto const& platform : { Platform{ {}, "1", "Freiberg", Vehicle::Bus }, { {}, "14", "", Vehicle::Train }, { {}, "", "Thekla", Vehicle::Tram } })
+			CHECK(NameOf("Hennersdorf Erbgericht", platform) != "Hennersdorf Erbgericht" && StopOf(NameOf("Hennersdorf Erbgericht", platform)) == "Hennersdorf Erbgericht");
+		{
+			// A stop is one dot from afar. Close up, or with the pin on it, both of its sides are there.
+			auto const stop = std::make_shared<TileMesh>();
+			stop->fromRegion = true;
+			auto const add = [&](int x, std::string const& name, uint8_t rank) {
+				stop->pois.push_back({ int16_t(x), 2048, uint32_t(stop->poiText.size()), Category::Stops, rank, uint8_t(name.size()), 8, 66 });
+				stop->poiText += name + "bus_stop" + "Freiberg" + '\0';
+			};
+			add(2048, "Markt", 20);
+			add(2038, "Markt, Platform 1", Transit::PlatformRank);
+			add(2058, "Markt, Platform 2", Transit::PlatformRank);
+			Camera near;
+			near.width = 600; near.height = 800;
+			near.center = { (8800 + 0.5) / 16384, (5480 + 0.5) / 16384 };
+			near.zoom = 16;
+			std::vector<NamedTile> const one{ { { 14, 8800, 5480 }, stop } };
+			struct Blank : Shaper { Shape shape{ { { -1, -0.5f, 2, 1, 0, 0, 1, 1 } }, 2, 1 }; Shape const& Get(std::string const&, bool, bool) override { return shape; } } blank;
+			CHECK(PlaceLabels(near, one, blank).spots.size() == 1 && PlaceLabels(near, one, blank).spots[0].name == "Markt");
+			CHECK(PlaceLabels(near, one, blank, {}, Layers::All, {}, {}, {}, near.center).spots.size() == 2);
+			near.zoom = 16.5;
+			CHECK(PlaceLabels(near, one, blank).spots.size() == 2);
+		}
 		CHECK(StationKind("fuel", "H2 Tankstelle") == "hydrogen_station" && StationKind("fuel", "Total") == "fuel");
 		CHECK(CategoryOf("charging_station") == Category::Charging && CategoryOf("village") == Category::Other && CategoryOf("locksmith") == Category::Shops && CategoryOf("something") == Category::Services);
 		CHECK(KindsNamed("tankstelle").size() == 1 && KindsNamed("baeck")[0] == "bakery" && KindsNamed("frauenkirche").empty());

@@ -204,6 +204,7 @@ namespace
 		auto const access = Get(more, L"access");
 		if (access == L"customers") AddWord(all, L"Customers only");
 		else if (access == L"private" || access == L"permit") AddWord(all, L"Private");
+		if (kind == L"charging_station" && Get(more, L"motorcar") == L"no") AddWord(all, Is(more, L"bicycle") ? L"Bikes only" : L"Not for cars");
 		if (kind == L"parking" || kind == L"parking_entrance")
 		{
 			auto const built = Get(more, L"parking");
@@ -298,7 +299,7 @@ std::wstring Gist(std::wstring_view kind, MoreDetails const& more, uint32_t chos
 		});
 		auto const& best = fits == sockets.end() ? sockets[0] : *fits;
 		if (best.kilowatts > 0) swprintf_s(text, L" %.4g kW", best.kilowatts);
-		return best.name + text;
+		return best.name + text + (Get(more, L"motorcar") == L"no" ? L", not for cars" : L"");
 	}
 	if (kind == L"parking" || kind == L"parking_entrance" || kind == L"toilets") return Terms(kind, more);
 	return Listed(Get(more, L"cuisine"));

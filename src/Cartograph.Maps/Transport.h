@@ -21,6 +21,7 @@ namespace carto
 		winrt::fire_and_forget Renew();
 
 		// From a background thread. All of them take their time and throw nothing.
+		// Those of a platform when the name is that of one (NameOf).
 		std::vector<Departure> Departures(Point at, std::string const& name, int64_t from, size_t most);
 		std::optional<Connection> Ride(Departure const& departure); // from that stop on
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive); // a later call ends it with nothing
@@ -30,6 +31,8 @@ namespace carto
 	// Stops as the timetables on the device have them: one for each station, with one name.
 		struct Stop { Point at; std::string name, kind; };
 		std::optional<Stop> Find(Point at, std::string const& name, std::string const& kind); // none when it is in no timetable
+		// The stop that this one or this platform belongs to, and all its platforms. No platforms when it is in no timetable.
+		std::pair<Stop, std::vector<Platform>> Platforms(Point at, std::string const& name, std::string const& kind);
 		void ReplaceStops(TileId tile, TileMesh& places); // all of them in the tile, instead of those that they are
 		uint32_t Changes() const { return m_changes; } // another number once there are others
 		// Whether the timetables are open, which takes a small phone a second. If not, that begins, and `then` is called after it.
@@ -39,6 +42,7 @@ namespace carto
 		std::vector<std::shared_ptr<Transit const>> Timetables();
 		winrt::Windows::Data::Json::JsonObject Ask(std::wstring const& what, std::chrono::seconds patience);
 		std::optional<Connection> FindRide(Departure const& departure);
+		std::string CodeAt(Halt const& call);
 		void NameStops(Connection& c);
 		std::vector<Connection> Offline(Point from, Point to, int64_t when, bool arrive, uint32_t mine);
 

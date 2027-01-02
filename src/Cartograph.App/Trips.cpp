@@ -2,6 +2,7 @@
 #include "Chrome.h"
 #include "Signs.h"
 #include <algorithm>
+#include <functional>
 #include <tuple>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Globalization.h>
@@ -174,21 +175,35 @@ namespace
 		return text;
 	}
 
-	// Every stop of a ride: time, line, name, platform. The city is the one that goes without saying.
-	Grid StopRow(ConnectionStop const& stop, std::wstring const& city, bool leaves, bool live, Vehicle by, bool above, bool below)
+	// A place from the map is rounded a little.
+	bool IsSamePlace(Spot const& a, Spot const& b) { return a.Name == b.Name && std::abs(a.Latitude - b.Latitude) < 2e-5 && std::abs(a.Longitude - b.Longitude) < 3e-5; }
+
+	// Every stop of a ride: time, line, name, platform. A tap leads the map to that platform. The city is the one that goes without saying.
+	Button StopRow(Style const& style, std::function<void(ConnectionStop const&)> const& tapped, ConnectionStop const& stop, std::wstring const& city, bool leaves, bool live, Vehicle by, bool above, bool below)
 	{
 		auto const color = LineColor(by);
 		bool const end = above != below;
 		Grid row;
-		row.Padding({ 16, 0, 16, 0 });
 		AddColumns(row, { 84, 20, 0, -1 });
 		Put(row, leaves ? Timed(stop.PlannedDeparture, stop.Leaves, live, 13, end) : Timed(stop.PlannedArrival, stop.Arrives, live, 13, end), 0);
 		Put(row, LinePart(color, above, below, true, end ? 36 : 28), 1);
 		auto const name = Words(CityOf(stop) == city ? std::wstring(city.empty() ? stop.Name : stop.ShortName) : std::wstring(stop.Name), end ? 14 : 13, end);
 		name.Margin({ 12, 0, 8, 0 });
 		Put(row, name, 2);
-		if (!stop.Platform.empty() && end) Put(row, Words(PlatformText(by, stop.Platform), 13), 3);
-		return row;
+		auto const platform = PlatformText(by, stop.Platform);
+		if (!platform.empty() && end)
+		{
+			auto const text = Words(platform, 13);
+			if (stop.IsMoved) text.Foreground(SolidColorBrush(Late));
+			Put(row, text, 3);
+		}
+		Button button;
+		button.Style(style);
+		button.Height(end ? 36 : 28);
+		button.Content(row);
+		Automation::AutomationProperties::SetName(button, Clock(leaves ? stop.Leaves : stop.Arrives) + L", " + std::wstring(stop.Name) + (platform.empty() ? L"" : L", " + platform));
+		button.Click([tapped, stop](auto&&, auto&&) { tapped(stop); });
+		return button;
 	}
 
 	bool IsSame(Connection const& a, Connection const& b)
@@ -293,9 +308,12 @@ void Chrome::BeginDepartures()
 	m_ride = nullptr;
 	m_rideOf.clear();
 	m_allDepartures = m_departuresKnown = false;
+	// They stay when one goes from one to another.
+	if (!m_spot || std::none_of(m_platforms.begin(), m_platforms.end(), [&](StopPlatform const& p) { return IsSamePlace(p.Place, *m_spot); })) { m_platforms.clear(); m_platformsOpen = false; }
 	ListDepartures();
 	DrawTrip();
 	if (!m_spot || MapView::CategoryOf(m_spot->Kind) != Cartograph::Maps::Highlight::Stops) return;
+	FindPlatforms();
 	FindDepartures();
 	m_departTicks = 0;
 	m_departing.Start();
@@ -321,6 +339,118 @@ fire_and_forget Chrome::FindDepartures()
 	if (first && m_bar == Bar::Spot) Uncover(spot);
 }
 
+fire_and_forget Chrome::FindPlatforms()
+{
+	auto const spot = *m_spot;
+	if (m_platforms.empty())
+	{
+		std::vector<StopPlatform> found;
+		try { for (auto const& p : co_await m_map.GetPlatformsAsync(spot)) found.push_back(p); }
+		catch (hresult_error const&) {} // already in the log
+		if (found.empty() || !m_spot || *m_spot != spot) co_return;
+		m_platforms = std::move(found);
+		ListDepartures();
+	}
+	if (m_platforms.size() < 2 || spot.Name != m_platforms[0].Place.Name || m_bar != Bar::Spot) co_return;
+	// Where each of them is matters more than where the map was.
+	m_sheet.UpdateLayout();
+	if (Soon().zoom >= 16 && std::all_of(m_platforms.begin(), m_platforms.end(), [this](StopPlatform const& p) { return InSight(p.Place); })) co_return;
+	double south = 90, west = 180, north = -90, east = -180;
+	for (auto const& p : m_platforms)
+	{
+		south = std::min(south, p.Place.Latitude);
+		north = std::max(north, p.Place.Latitude);
+		west = std::min(west, p.Place.Longitude);
+		east = std::max(east, p.Place.Longitude);
+	}
+	Show(south, west, north, east, 18);
+}
+
+// The whole stop, and each platform by its number, or by where it goes when it has none.
+void Chrome::ListPlatforms(StackPanel const& list)
+{
+	if (m_platforms.size() < 2) return;
+	auto const& whole = m_platforms[0].Place;
+	auto const detail = [&](StopPlatform const& p) { return std::wstring(p.Place.Name).substr(std::min<size_t>(p.Place.Name.size(), whole.Name.size() + 2)); }; // behind the name of the stop
+	auto const own = std::find_if(m_platforms.begin() + 1, m_platforms.end(), [this](StopPlatform const& p) { return IsSamePlace(p.Place, *m_spot); });
+	if (m_platforms.size() > 10 && !m_platformsOpen) // a large station
+	{
+		Grid line;
+		AddColumns(line, { 0, -1 });
+		Put(line, Words(own == m_platforms.end() ? L"All platforms" : detail(*own), 14), 0);
+		Put(line, Icon(L"\uE70D", 12), 1);
+		Button open;
+		open.Style(StyleOf(m_root, L"Row"));
+		open.Height(40);
+		open.Content(line);
+		open.Click([this](auto&&, auto&&) { m_platformsOpen = true; ListDepartures(); });
+		list.Children().Append(open);
+		return;
+	}
+	auto const chip = [&](std::wstring const& text, size_t index, double margin) {
+		auto const words = Words(text, 14, true);
+		words.Margin({ margin, 0, margin, 0 });
+		Primitives::ToggleButton one;
+		one.Style(StyleOf(m_root, L"Filter"));
+		one.Height(40);
+		one.Content(words);
+		one.IsChecked(index ? own != m_platforms.end() && own - m_platforms.begin() == ptrdiff_t(index) : own == m_platforms.end());
+		Automation::AutomationProperties::SetName(one, index ? std::wstring(m_platforms[index].Place.Name) : L"All platforms");
+		one.Click([this, index, place = m_platforms[index].Place](auto&&, auto&&) {
+			Select(place, false); // the whole stop shows all of its platforms by itself
+			m_sheet.UpdateLayout();
+			if (index && (!InSight(place) || Soon().zoom < 16)) Show(place.Latitude, place.Longitude, place.Latitude, place.Longitude, 17.5);
+		});
+		return one;
+	};
+	VariableSizedWrapGrid numbers{ nullptr };
+	std::wstring word;
+	for (size_t i = 1; i < m_platforms.size(); ++i)
+	{
+		auto const& p = m_platforms[i];
+		if (p.Code.empty()) continue;
+		auto const text = PlatformText(p.By, p.Code);
+		if (auto const kind = text.substr(0, text.find(L' ')); kind != word)
+		{
+			bool const first = word.empty();
+			word = kind;
+			auto const caption = Words(word, 13, false, 0.7);
+			caption.VerticalAlignment(VerticalAlignment::Top);
+			caption.Margin({ 16, 11, 0, 0 });
+			numbers = VariableSizedWrapGrid();
+			numbers.Orientation(Orientation::Horizontal);
+			numbers.ItemWidth(42);
+			numbers.ItemHeight(40);
+			numbers.Margin({ 0, 0, 16, 0 });
+			Grid line;
+			AddColumns(line, { 78, 0 });
+			Put(line, caption, 0);
+			Put(line, numbers, 1);
+			list.Children().Append(line);
+			if (first) numbers.Children().Append(chip(L"All", 0, 0));
+		}
+		numbers.Children().Append(chip(std::wstring(p.Code), i, 0));
+	}
+	for (size_t i = word.empty() ? 0 : 1; i < m_platforms.size(); ++i)
+	{
+		auto const& p = m_platforms[i];
+		if (!p.Code.empty()) continue;
+		auto text = i ? detail(p) : L"All";
+		if (text.empty()) text = L"Arrivals"; // nothing leaves there
+		text[0] = static_cast<wchar_t>(std::towupper(text[0]));
+		auto const one = chip(text, i, 16);
+		one.HorizontalAlignment(HorizontalAlignment::Left);
+		list.Children().Append(one);
+	}
+}
+
+// A stop of a ride, up close: on which side of the road it is, and where to change.
+void Chrome::ShowHalt(ConnectionStop const& stop)
+{
+	m_sheet.UpdateLayout();
+	Show(stop.Latitude, stop.Longitude, stop.Latitude, stop.Longitude, 17.5);
+}
+
 void Chrome::ListDepartures()
 {
 	auto const list = Find<StackPanel>(L"SpotDepartures");
@@ -328,6 +458,7 @@ void Chrome::ListDepartures()
 	auto const now = winrt::clock::now();
 	m_departures.erase(std::remove_if(m_departures.begin(), m_departures.end(), [&](Departure const& d) { return d.Time < now - std::chrono::minutes(1); }), m_departures.end());
 	if (!m_spot) return;
+	ListPlatforms(list);
 	if (m_departures.empty())
 	{
 		if (!m_departuresKnown) return;
@@ -354,7 +485,12 @@ void Chrome::ListDepartures()
 		where.VerticalAlignment(VerticalAlignment::Center);
 		where.Margin({ 0, 0, 8, 0 });
 		where.Children().Append(Words(local(d.Toward), 14, open));
-		if (!d.Platform.empty()) where.Children().Append(Words(PlatformText(d.By, d.Platform), 13));
+		if (!d.Platform.empty())
+		{
+			auto const text = Words(PlatformText(d.By, d.Platform), 13);
+			if (d.IsMoved) text.Foreground(SolidColorBrush(Late));
+			where.Children().Append(text);
+		}
 		when.VerticalAlignment(VerticalAlignment::Center);
 		int const minutes = std::max(0, MinutesBetween(now, d.Time));
 		if (d.IsCancelled)
@@ -405,10 +541,12 @@ void Chrome::ListDepartures()
 		list.Children().Append(row);
 		if (!open || !m_ride) continue;
 		auto const leg = m_ride.Legs().GetAt(0);
+		auto const style = StyleOf(m_root, L"Row");
+		auto const show = [this](ConnectionStop const& stop) { ShowHalt(stop); };
 		auto const city = CityOf(leg.From);
-		list.Children().Append(StopRow(leg.From, city, true, leg.IsLive, leg.By, false, true));
-		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(stop, city, true, leg.IsLive, leg.By, true, true));
-		list.Children().Append(StopRow(leg.To, city, false, leg.IsLive, leg.By, true, false));
+		list.Children().Append(StopRow(style, show, leg.From, city, true, leg.IsLive, leg.By, false, true));
+		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(style, show, stop, city, true, leg.IsLive, leg.By, true, true));
+		list.Children().Append(StopRow(style, show, leg.To, city, false, leg.IsLive, leg.By, true, false));
 	}
 	if (m_allDepartures || m_departures.size() <= most) return;
 	Button more;
@@ -651,6 +789,8 @@ void Chrome::ListTrips()
 
 void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 {
+	auto const style = StyleOf(m_root, L"Row");
+	auto const show = [this](ConnectionStop const& stop) { ShowHalt(stop); };
 	auto const city = SharedCity(trip);
 	uint32_t index = 0;
 	for (auto const& leg : trip.Legs())
@@ -659,8 +799,6 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 		if (leg.By == Vehicle::Walk)
 		{
 			Grid row;
-			row.Padding({ 16, 0, 16, 0 });
-			row.Height(40);
 			AddColumns(row, { 84, 20, 0 });
 			Put(row, Words(Clock(leg.From.Leaves), 13, false, 0.7), 0);
 			auto const sign = Icon(L"\uE805", 16);
@@ -669,14 +807,23 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 			auto const text = Words(TimeText(std::chrono::duration<double>(leg.To.Arrives - leg.From.Leaves).count()) + (leg.Meters > 0 ? L", " + Length(leg.Meters) : L""), 13, false, 0.8);
 			text.Margin({ 12, 0, 0, 0 });
 			Put(row, text, 2);
-			list.Children().Append(row);
+			Button way; // to the walk on the map
+			way.Style(style);
+			way.Height(40);
+			way.Content(row);
+			Automation::AutomationProperties::SetName(way, L"Walk, " + std::wstring(text.Text()));
+			way.Click([this, a = leg.From, b = leg.To](auto&&, auto&&) {
+				m_sheet.UpdateLayout();
+				Show(std::min(a.Latitude, b.Latitude), std::min(a.Longitude, b.Longitude), std::max(a.Latitude, b.Latitude), std::max(a.Longitude, b.Longitude), 18);
+			});
+			list.Children().Append(way);
 			++index;
 			continue;
 		}
-		list.Children().Append(StopRow(leg.From, city, true, leg.IsLive, leg.By, false, true));
+		list.Children().Append(StopRow(style, show, leg.From, city, true, leg.IsLive, leg.By, false, true));
 		StackPanel between; // its stops, once they are asked for
 		between.Visibility(Visibility::Collapsed);
-		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(stop, city, true, leg.IsLive, leg.By, true, true));
+		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(style, show, stop, city, true, leg.IsLive, leg.By, true, true));
 		Grid line;
 		AddColumns(line, { 84, 20, -1, 0, -1 });
 		Put(line, LinePart(color, true, true, false, 40), 1);
@@ -710,7 +857,7 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 		row.Click([between](auto&&, auto&&) { between.Visibility(Shown(between.Visibility() == Visibility::Collapsed)); });
 		list.Children().Append(row);
 		list.Children().Append(between);
-		list.Children().Append(StopRow(leg.To, city, false, leg.IsLive, leg.By, true, false));
+		list.Children().Append(StopRow(style, show, leg.To, city, false, leg.IsLive, leg.By, true, false));
 		++index;
 	}
 }
