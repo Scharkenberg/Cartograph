@@ -16,9 +16,9 @@ constexpr wchar_t ChromeXaml[] = LR"(
       <SolidColorBrush x:Key="Food" Color="#F29B4B"/><SolidColorBrush x:Key="Fuel" Color="#E0C04A"/><SolidColorBrush x:Key="Stops" Color="#4FBF95"/><SolidColorBrush x:Key="Toilets" Color="#B79AE8"/>
     </ResourceDictionary>
     <ResourceDictionary x:Key="Light">
-      <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#F0F6F5F2"/><GradientStop Offset="0.6" Color="#E0F6F5F2"/><GradientStop Offset="1" Color="#00F6F5F2"/></LinearGradientBrush>
-      <SolidColorBrush x:Key="Ground" Color="#F6F5F2"/><SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
-      <SolidColorBrush x:Key="Line" Color="#D3CFC7"/><SolidColorBrush x:Key="Edge" Color="#C9C4BA"/><SolidColorBrush x:Key="Raised" Color="#F3F1EC"/>
+      <LinearGradientBrush x:Key="Shade" EndPoint="0,1"><GradientStop Color="#F0F3F5F7"/><GradientStop Offset="0.6" Color="#E0F3F5F7"/><GradientStop Offset="1" Color="#00F3F5F7"/></LinearGradientBrush>
+      <SolidColorBrush x:Key="Ground" Color="#F3F5F7"/><SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>
+      <SolidColorBrush x:Key="Line" Color="#CFD5DB"/><SolidColorBrush x:Key="Edge" Color="#C0C7CE"/><SolidColorBrush x:Key="Raised" Color="#EEF1F4"/>
       <SolidColorBrush x:Key="Ink" Color="#23272C"/><SolidColorBrush x:Key="Soft" Color="#5F666E"/>
       <SolidColorBrush x:Key="Accent" Color="#C8186A"/><SolidColorBrush x:Key="Way" Color="#1F6FE0"/>
       <SolidColorBrush x:Key="Food" Color="#C75B12"/><SolidColorBrush x:Key="Fuel" Color="#8A6D00"/><SolidColorBrush x:Key="Stops" Color="#14795A"/><SolidColorBrush x:Key="Toilets" Color="#6F4BB8"/>
