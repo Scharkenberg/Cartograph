@@ -124,6 +124,8 @@ namespace carto
 	bool IsStop(std::string_view kind);
 	// For comparing the names of stops: "Dresden, Hbf." and "Dresden Hauptbahnhof" have the same key.
 	std::string StopKey(std::string_view name);
+	// The timetables shorten the city in front of long names: "DD Bautzner/Rothenburger Str.".
+	std::string WholeName(std::string name);
 	// Of keys: 2 the same as the full name or the one without its city, 1 one within the other, 0 neither.
 	int MatchStop(std::string const& wanted, std::string const& full, std::string const& brief);
 	// The kinds that a folded search text names, in English or German: "gas station", "baeckerei". Mostly none.

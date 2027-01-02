@@ -36,7 +36,7 @@ namespace carto
 		m_name = c.Text();
 		m_source = c.Text();
 		m_names.resize(c.Count());
-		for (auto& n : m_names) n = c.Text();
+		for (auto& n : m_names) n = WholeName(std::string(c.Text()));
 		int64_t x = 0, y = 0;
 		m_stations.resize(c.Count());
 		for (auto& s : m_stations)

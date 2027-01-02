@@ -83,7 +83,7 @@ namespace carto
 			auto const planned = TextOf(place, L"scheduledTrack");
 			auto platform = TextOf(place, L"track");
 			if (platform.empty()) platform = planned;
-			Halt c{ TextOf(place, L"name"), PlatformOf(platform), PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
+			Halt c{ WholeName(TextOf(place, L"name")), PlatformOf(platform), PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
 			// A trip's first stop has no arrival, and its last one no departure.
 			if (!c.arrives) { c.arrives = c.leaves; c.plannedArrives = c.plannedLeaves; }
 			if (!c.leaves) { c.leaves = c.arrives; c.plannedLeaves = c.plannedArrives; }
@@ -133,7 +133,7 @@ namespace carto
 				if (leg.by != Vehicle::Walk)
 				{
 					leg.line = LineOf(o);
-					leg.toward = TextOf(o, L"headsign");
+					leg.toward = WholeName(TextOf(o, L"headsign"));
 					leg.agency = TextOf(o, L"agencyName");
 					leg.live = o.GetNamedBoolean(L"realTime", false);
 					leg.cancelled = o.GetNamedBoolean(L"cancelled", false);
@@ -290,7 +290,8 @@ namespace carto
 					d.planned = call.plannedLeaves;
 					d.by = VehicleOf(TextOf(o, L"mode"));
 					d.line = LineOf(o);
-					d.toward = TextOf(o, L"headsign");
+					d.toward = WholeName(TextOf(o, L"headsign"));
+					if (d.toward == "Fahrt endet hier") continue; // Dresden's way to say that nobody gets on
 					d.platform = call.platform;
 					d.moved = call.moved;
 					if (d.platform.empty()) d.platform = CodeAt(call);

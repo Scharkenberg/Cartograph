@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <functional>
+#include <limits>
 #include <tuple>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Globalization.h>
@@ -111,21 +112,21 @@ namespace
 	}
 
 	// A stop on the line of its ride, or a part of it between two. The line goes on above and below.
-	Grid LinePart(Color color, bool above, bool below, bool dot, double height)
+	Grid LinePart(Color color, bool above, bool below, bool dot, double least)
 	{
 		Grid cell;
-		cell.Height(height);
-		auto const half = [&](VerticalAlignment where) {
+		cell.MinHeight(least);
+		for (int i = 0; i < 2; ++i) cell.RowDefinitions().Append(RowDefinition());
+		auto const half = [&](int where) {
 			Shapes::Rectangle line;
 			line.Width(4);
-			line.Height(height / 2);
 			line.Fill(SolidColorBrush(color));
 			line.HorizontalAlignment(HorizontalAlignment::Center);
-			line.VerticalAlignment(where);
+			Grid::SetRow(line, where);
 			cell.Children().Append(line);
 		};
-		if (above) half(VerticalAlignment::Top);
-		if (below) half(VerticalAlignment::Bottom);
+		if (above) half(0);
+		if (below) half(1);
 		if (dot)
 		{
 			Shapes::Ellipse circle;
@@ -137,6 +138,7 @@ namespace
 			circle.StrokeThickness(end ? 3.5 : 2);
 			circle.HorizontalAlignment(HorizontalAlignment::Center);
 			circle.VerticalAlignment(VerticalAlignment::Center);
+			Grid::SetRowSpan(circle, 2);
 			cell.Children().Append(circle);
 		}
 		return cell;
@@ -184,6 +186,8 @@ namespace
 		Put(row, LinePart(color, above, below, true, end ? 36 : 28), 1);
 		auto const name = Words(CityOf(stop) == city ? std::wstring(city.empty() ? stop.Name : stop.ShortName) : std::wstring(stop.Name), end ? 14 : 13, end);
 		name.Margin({ 12, 0, 8, 0 });
+		name.TextWrapping(TextWrapping::Wrap);
+		name.MaxLines(2);
 		Put(row, name, 2);
 		auto const platform = PlatformText(by, stop.Platform);
 		if (!platform.empty() && end)
@@ -194,7 +198,7 @@ namespace
 		}
 		Button button;
 		button.Style(style);
-		button.Height(end ? 36 : 28);
+		button.Height(std::numeric_limits<double>::quiet_NaN()); // a long name takes two lines
 		button.Content(row);
 		Automation::AutomationProperties::SetName(button, Clock(leaves ? stop.Leaves : stop.Arrives) + L", " + std::wstring(stop.Name) + (platform.empty() ? L"" : L", " + platform));
 		button.Click([tapped, stop](auto&&, auto&&) { tapped(stop); });

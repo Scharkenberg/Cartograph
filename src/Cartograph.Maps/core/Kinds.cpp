@@ -130,6 +130,8 @@ namespace carto
 		return key;
 	}
 
+	std::string WholeName(std::string name) { return name.starts_with("DD ") ? "Dresden" + name.substr(2) : name; }
+
 	bool IsStop(std::string_view kind)
 	{
 		for (std::string_view const k : { "bus_stop", "tram_stop", "station", "halt", "bus_station", "railway_station", "bus", "railway", "ferry_terminal" }) if (kind == k) return true;
