@@ -29,9 +29,12 @@ namespace carto
 	// An upright rectangle, in screen pixels from the anchor.
 	void AddPlate(std::vector<LabelVertex>& out, Point anchor, double left, double top, double right, double bottom, MarkColor color);
 
+	constexpr double PlatformsOpen = 14; // the zoom from which the platforms of an open stop are there
+
 	struct Marks
 	{
 		std::optional<Point> pin, here;
+		bool platforms{}; // those of the stop at the pin mark the place, which would lie over one of them
 		std::vector<Point> line;
 		std::vector<std::vector<Point>> tracks; // where someone went, in pieces
 		std::vector<Point> route; // thousands of points; drawn without those that make no difference at this zoom

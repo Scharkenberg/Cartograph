@@ -1603,6 +1603,7 @@ void Chrome::Select(Spot const& spot, bool go)
 		auto const v = Now();
 		Go({ spot.Latitude, spot.Longitude, ZoomFor(spot.Kind), v.bearing, v.pitch });
 	}
+	ShowPlatforms(); // when they are known already
 	Write();
 	if (!go) Uncover(spot);
 }
@@ -2021,6 +2022,7 @@ void Chrome::EndRoute()
 	if (!m_spot) { Deselect(); return; }
 	ShowBar(Bar::Spot);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
+	ShowPlatforms();
 	if (m_details == Cartograph::Maps::PlaceDetails{} && m_more.empty() && (!m_spot->Name.empty() || !m_spot->Kind.empty())) FindDetails(*m_spot);
 	Write();
 }

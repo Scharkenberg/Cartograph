@@ -367,6 +367,7 @@ fire_and_forget Chrome::FindPlatforms()
 void Chrome::ShowPlatforms()
 {
 	if (m_platforms.size() < 2 || !m_spot || m_spot->Name != m_platforms[0].Place.Name || m_bar != Bar::Spot) return;
+	m_map.ShowPlatforms(m_spot->Latitude, m_spot->Longitude);
 	// Where each of them is matters more than where the map was.
 	m_sheet.UpdateLayout();
 	if (Soon().zoom >= 16 && std::all_of(m_platforms.begin(), m_platforms.end(), [this](StopPlatform const& p) { return InSight(p.Place, true); })) return;

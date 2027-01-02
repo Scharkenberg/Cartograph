@@ -347,6 +347,7 @@ namespace Cartograph.Maps
 		// One pin, and one line through places, given as latitude, longitude, latitude and so on. An empty line goes.
 		void ShowPin(Double latitude, Double longitude);
 		void HidePin();
+		void ShowPlatforms(Double latitude, Double longitude); // in the place of a pin: those of the stop there
 		// Known a moment after the pin is shown and its surroundings are loaded; ViewChanged tells.
 		Address PinAddress{ get; };
 		void ShowLine(Double[] places);

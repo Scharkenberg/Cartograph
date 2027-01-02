@@ -179,7 +179,7 @@ namespace winrt::Cartograph::Maps::implementation
 			}
 			catch (hresult_error const&) {} // the window is closing
 		};
-		m_engine->SetPin(m_marks.pin);
+		m_engine->SetPin(m_marks.pin, m_marks.platforms);
 		m_engine->SetLine(m_marks.line);
 		m_engine->SetTracks(m_marks.tracks);
 		m_engine->SetRoute(m_marks.route, m_marks.stops, m_marks.others);
@@ -321,10 +321,11 @@ namespace winrt::Cartograph::Maps::implementation
 		if (m_engine) m_engine->SetLayers(m_settings.layers);
 	}
 
-	void MapView::SetPin(std::optional<carto::Point> at)
+	void MapView::SetPin(std::optional<carto::Point> at, bool platforms)
 	{
 		m_marks.pin = at;
-		if (m_engine) m_engine->SetPin(at);
+		m_marks.platforms = platforms;
+		if (m_engine) m_engine->SetPin(at, platforms);
 	}
 
 	void MapView::ShowLine(array_view<double const> places)
