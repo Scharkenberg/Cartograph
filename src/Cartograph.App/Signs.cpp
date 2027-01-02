@@ -142,6 +142,7 @@ void ShowTurn(ContentControl const& icon, ResourceDictionary const& templates, C
 	icon.Template(templates.Lookup(box_value(sign.icon)).as<ControlTemplate>());
 	if (s.Turn == Cartograph::Maps::RouteTurn::Roundabout && s.Exit > 0) icon.Content(box_value(to_hstring(s.Exit)));
 	else icon.Content(nullptr);
+	icon.Tag(box_value(std::clamp(s.Bend, -150.0, 150.0))); // where a roundabout is left
 	ScaleTransform mirror;
 	mirror.ScaleX(sign.mirrored ? -1 : 1);
 	icon.RenderTransformOrigin({ 0.5f, 0.5f });

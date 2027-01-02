@@ -19,6 +19,9 @@ namespace
 	auto Settings() { return Windows::Storage::ApplicationData::Current().LocalSettings().Values(); }
 	void Show(FrameworkElement const& e, bool shown) { e.Visibility(shown ? Visibility::Visible : Visibility::Collapsed); }
 
+	// The side on which the place lies: 1 right, -1 left, 0 ahead.
+	int SideOf(RouteStep const& s) { double const b = std::abs(s.Bend); return b < 20 || b > 160 ? 0 : s.Bend > 0 ? 1 : -1; }
+
 	// As people round: 40, 250, 800 meters, then kilometers.
 	double Rounded(double meters) { return meters < 1000 ? std::max(10.0, std::round(meters / (meters < 300 ? 10 : 50)) * (meters < 300 ? 10 : 50)) : meters; }
 
@@ -41,7 +44,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 	m_ticking.Tick([this](auto&&, auto&&) { Tick(); });
 	Find<Button>(L"DriveEnd").Click([this](auto&&, auto&&) { ended(); });
 	Find<Button>(L"DriveOverview").Click([this](auto&&, auto&&) { overview(m_route); });
-	Find<Button>(L"DriveRepeat").Click([this](auto&&, auto&&) { if (m_kind == Kind::Preview) StepBy(1); else Tell(GuidanceCall::Early); });
+	Find<Button>(L"DriveRepeat").Click([this](auto&&, auto&&) { if (m_kind == Kind::Preview) StepBy(1); else Tell(m_state.IsInside ? GuidanceCall::Leave : GuidanceCall::Early); });
 	Find<Button>(L"DriveSound").Click([this](auto&&, auto&&) {
 		m_mute = !m_mute;
 		Settings().Insert(L"mute", box_value(m_mute));
@@ -82,7 +85,7 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, RouteOpt
 	m_lastLatitude = m_lastLongitude = 0;
 	m_turn = 0;
 	m_pace = 1;
-	m_shown = UINT32_MAX;
+	m_shown = m_named = UINT32_MAX;
 	m_german = m_voice.IsGerman();
 	crashlog::Write(kind == Kind::Live ? L"drive: begins" : kind == Kind::Preview ? L"drive: preview" : L"drive: simulated");
 	bool const preview = kind == Kind::Preview;
@@ -254,7 +257,7 @@ fire_and_forget Drive::FindAgain()
 	m_guidance = Guidance(route);
 	m_steps.clear();
 	for (auto const& s : route.Steps()) m_steps.push_back(s);
-	m_shown = UINT32_MAX;
+	m_shown = m_named = UINT32_MAX;
 	m_map.ShowRoutes(single_threaded_vector<Route>({ route }).GetView(), 0);
 	auto const at = m_state;
 	Follow(at.Latitude, at.Longitude, 20, m_speed > 2 ? at.Bearing : std::nan(""), m_speed);
@@ -380,8 +383,10 @@ void Drive::WriteSign()
 	auto const road = WayOn(m_steps, next, ends);
 	SetText(Find<TextBlock>(L"DriveRoad"), road);
 	auto const toward = Find<TextBlock>(L"DriveToward");
-	SetText(toward, step.Toward);
-	Show(toward, !step.Toward.empty() && road != step.Toward && !end);
+	int const side = end ? SideOf(step) : 0;
+	std::wstring const line = end ? side > 0 ? L"On the right" : side < 0 ? L"On the left" : L"" : road != step.Toward ? std::wstring(step.Toward) : L"";
+	SetText(toward, line);
+	Show(toward, !line.empty());
 	resized(); // the colors of the clock
 }
 
@@ -459,7 +464,7 @@ void Drive::Arrange(double top, bool wide)
 // ---- the voice ----
 
 // What is said for a turn, as the well-known navigation apps do. On the spot it is the bare turn, before it also the road.
-std::wstring Drive::Words(RouteStep const& s, bool whole) const
+std::wstring Drive::Words(size_t step, bool whole) const
 {
 	static constexpr struct { RouteTurn turn; wchar_t const* english; wchar_t const* german; } words[]{
 		{ RouteTurn::Straight, L"continue straight", L"weiter geradeaus" }, { RouteTurn::SlightLeft, L"bear left", L"halb links abbiegen" }, { RouteTurn::Left, L"turn left", L"links abbiegen" },
@@ -469,8 +474,15 @@ std::wstring Drive::Words(RouteStep const& s, bool whole) const
 		{ RouteTurn::RampLeft, L"take the exit on the left", L"links abfahren" }, { RouteTurn::RampRight, L"take the exit on the right", L"rechts abfahren" }, { RouteTurn::Merge, L"merge", L"einf\u00E4deln" } };
 	static constexpr wchar_t const* english[]{ L"first", L"second", L"third", L"fourth", L"fifth", L"sixth" };
 	static constexpr wchar_t const* german[]{ L"erste", L"zweite", L"dritte", L"vierte", L"f\u00FCnfte", L"sechste" };
-	bool const arrive = s.Turn == RouteTurn::Arrive, end = arrive || s.Turn == RouteTurn::Stop;
-	if (whole && end) return m_german ? (arrive ? L"haben Sie Ihr Ziel erreicht" : L"haben Sie Ihr Zwischenziel erreicht") : arrive ? L"you will arrive at your destination" : L"you will arrive at your stop";
+	auto const& s = m_steps[step];
+	bool const arrive = s.Turn == RouteTurn::Arrive, end = arrive || s.Turn == RouteTurn::Stop, ramp = s.Turn == RouteTurn::RampLeft || s.Turn == RouteTurn::RampRight;
+	if (whole && end)
+	{
+		std::wstring const place = m_german ? arrive ? L"Ihr Ziel" : L"Ihr Zwischenziel" : arrive ? L"your destination" : L"your stop";
+		if (int const side = SideOf(s)) return m_german ? L"befindet sich " + place + (side > 0 ? L" auf der rechten Seite" : L" auf der linken Seite") : place + (side > 0 ? L" is on the right" : L" is on the left");
+		return m_german ? L"haben Sie " + place + L" erreicht" : L"you will arrive at " + place;
+	}
+	auto const numbers = Numbers(s.Ref);
 	std::wstring text;
 	for (auto const& w : words) if (w.turn == s.Turn) text = m_german ? w.german : w.english;
 	if (s.Turn == RouteTurn::Roundabout)
@@ -478,32 +490,50 @@ std::wstring Drive::Words(RouteStep const& s, bool whole) const
 		if (s.Exit < 1 || s.Exit > 6) text = m_german ? L"in den Kreisverkehr fahren" : L"enter the roundabout";
 		else text = m_german ? L"im Kreisverkehr die " + std::wstring(german[s.Exit - 1]) + L" Ausfahrt nehmen" : L"at the roundabout, take the " + std::wstring(english[s.Exit - 1]) + L" exit";
 	}
+	else if (ramp && !numbers.empty() && ClassOf(numbers.front()) == Road::Motorway)
+	{
+		// Onto a motorway from another road.
+		auto const from = Numbers(m_steps[step - 1].Ref);
+		bool const right = s.Turn == RouteTurn::RampRight;
+		if (from.empty() || ClassOf(from.front()) != Road::Motorway) text = m_german ? (right ? L"rechts auffahren" : L"links auffahren") : right ? L"take the ramp on the right" : L"take the ramp on the left";
+	}
 	if (!whole || end) return text;
-	auto const numbers = Numbers(s.Ref);
-	std::wstring const road = !s.Road.empty() ? std::wstring(s.Road) : numbers.empty() ? L"" : numbers.front();
-	if (!road.empty()) text += (m_german ? L" auf " : L" onto ") + road;
-	if (std::wstring const toward(s.Toward); !toward.empty()) text += (m_german ? L" Richtung " : L" towards ") + toward.substr(0, toward.find(L','));
+	// The signs at ramps show numbers. Of names in two languages the first is said, and of several places.
+	std::wstring road(s.Road);
+	bool const number = !numbers.empty() && (road.empty() || ramp || s.Turn == RouteTurn::Merge);
+	if (number) road = numbers.front();
+	road.resize(std::min(road.find(L" - "), road.size()));
+	if (!road.empty()) text += (m_german ? number ? L" auf die " : L" auf " : L" onto ") + road;
+	if (std::wstring const toward(s.Toward); !toward.empty()) text += (m_german ? L" Richtung " : L" towards ") + toward.substr(0, toward.find_first_of(L",/"));
 	return text;
 }
 
 void Drive::Tell(GuidanceCall call)
 {
 	if (m_mute || m_steps.size() < 2 || (m_state.HasArrived && call != GuidanceCall::Now)) return;
-	auto const next = std::min<size_t>(m_state.Step + 1, m_steps.size() - 1);
-	bool const early = call == GuidanceCall::Early;
-	std::wstring text = Words(m_steps[next], early);
-	if (early)
+	size_t const next = std::min<size_t>(m_state.Step + 1, m_steps.size() - 1);
+	auto const Say = [this](std::wstring const& words) {
+		if (m_kind == Kind::Simulated) crashlog::Write(L"says: " + words); // never on a real way
+		m_voice.Say(words);
+	};
+	if (call == GuidanceCall::Leave) { Say(m_german ? L"Jetzt ausfahren" : L"Exit now"); return; }
+
+	double const meters = Rounded(m_state.Meters);
+	bool const follow = call == GuidanceCall::Follow;
+	std::wstring distance;
+	if (meters < 1000) distance = std::to_wstring(int(meters)) + (m_german ? follow ? L" Meter" : L" Metern" : L" meters");
+	else
 	{
-		double const meters = Rounded(m_state.Meters);
-		std::wstring distance;
-		if (meters < 1000) distance = std::to_wstring(int(meters)) + (m_german ? L" Metern " : L" meters, ");
-		else
-		{
-			int const tenths = meters < 10000 ? int(meters / 100 + 0.5) : int(meters / 1000 + 0.5) * 10;
-			distance = std::to_wstring(tenths / 10) + (tenths % 10 ? (m_german ? L"," : L".") + std::to_wstring(tenths % 10) : L"") + (m_german ? (tenths == 10 ? L" Kilometer " : L" Kilometern ") : tenths == 10 ? L" kilometer, " : L" kilometers, ");
-		}
-		text = L"In " + distance + text;
+		int const tenths = meters < 10000 ? int(meters / 100 + 0.5) : int(meters / 1000 + 0.5) * 10;
+		distance = std::to_wstring(tenths / 10) + (tenths % 10 ? (m_german ? L"," : L".") + std::to_wstring(tenths % 10) : L"") + (m_german ? tenths == 10 || follow ? L" Kilometer" : L" Kilometern" : tenths == 10 ? L" kilometer" : L" kilometers");
 	}
-	if (m_state.ThenAtOnce && next + 1 < m_steps.size()) text += (m_german ? L", dann " : L", then ") + Words(m_steps[next + 1], false);
-	m_voice.Say(text);
+	if (follow) { Say(m_german ? L"Dem Stra\u00DFenverlauf " + distance + L" folgen" : L"Continue for " + distance); return; }
+
+	// On the spot the road is said only if there was no time for it before.
+	bool const now = call == GuidanceCall::Now, end = m_steps[next].Turn == RouteTurn::Arrive || m_steps[next].Turn == RouteTurn::Stop;
+	std::wstring text = Words(next, !now || (m_named != next && !end));
+	if (!now) text = L"In " + distance + (m_german ? L" " : L", ") + text;
+	m_named = uint32_t(next);
+	if (m_state.ThenAtOnce && next + 1 < m_steps.size()) text += (m_german ? L", dann " : L", then ") + Words(next + 1, false);
+	Say(text);
 }
