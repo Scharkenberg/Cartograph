@@ -82,6 +82,15 @@ namespace carto
 
 	Category CategoryOf(std::string_view kind) { return kind.empty() ? Category::Other : KnownCategory(kind).value_or(Category::Services); }
 
+	std::string_view StationKind(std::string_view kind, std::string_view name)
+	{
+		if (kind != "fuel") return kind;
+		auto const has = [&](std::string_view word) {
+			return std::search(name.begin(), name.end(), word.begin(), word.end(), [](char a, char b) { return (a >= 'A' && a <= 'Z' ? char(a + 32) : a) == b; }) != name.end();
+		};
+		return name.starts_with("H2") || has("wasserstoff") || has("hydrogen") ? "hydrogen_station" : kind;
+	}
+
 	Category CategoryFor(Attributes const& a)
 	{
 		// The subclass is OpenStreetMap's own word; for the rarer ones a class like "shop" says enough.

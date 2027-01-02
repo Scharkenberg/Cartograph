@@ -401,7 +401,7 @@ namespace carto
 				}
 				if (layer == "poi")
 				{
-					auto const category = CategoryFor(a);
+					auto category = CategoryFor(a);
 					if (type != 1 || a.cls == "entrance" || (name.empty() && !KnownCategory(a.subclass) && !KnownCategory(a.cls))) continue;
 					ReadGeometry(geometry, extent, parts, true);
 					if (parts.empty()) continue;
@@ -410,6 +410,7 @@ namespace carto
 					// A church is a place of worship before it is a Christian one.
 					std::string kind(a.subclass.empty() || a.subclass == "yes" || a.cls == "place_of_worship" ? a.cls : a.subclass);
 					if (kind == "restaurant" && !p.cuisine.empty()) kind = std::string(p.cuisine.substr(0, p.cuisine.find(';'))) + "_restaurant";
+					if (category == Category::Fuel) { kind = StationKind(kind, name); category = CategoryOf(kind); }
 					size_t cut = std::min<size_t>(name.size(), 200);
 					while (cut < name.size() && cut && (name[cut] & 0xC0) == 0x80) --cut; // not within a letter
 					Poi const poi{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)), EnergiesOf(category) };

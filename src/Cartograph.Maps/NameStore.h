@@ -17,7 +17,10 @@ namespace carto
 		std::vector<Found> Find(std::string const& query, Point center, size_t most); // empty when a newer search has begun
 		void Flush();
 
+		std::vector<Found> Near(Wanted category, Point center, double meters, size_t most);
+
 	private:
+		std::vector<Found> Find(Finder finder, size_t most);
 		static constexpr size_t Limit = 8 << 20, Kept = 6 << 20, Batch = 128 << 10;
 		static constexpr uint32_t Days = 30; // CARTO lets its data be kept no longer
 		void Open();

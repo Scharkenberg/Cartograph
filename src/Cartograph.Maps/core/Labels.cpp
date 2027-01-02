@@ -118,31 +118,38 @@ namespace carto
 			bool const all = !highlighted && camera.zoom >= style.minZoom, few = !highlighted && (layers & Layers::Stations) && camera.zoom >= 13.5;
 			if (!highlighted && !all && !few) return;
 			int const most = camera.zoom >= 17 ? 255 : camera.zoom >= 16.2 ? 30 : 10;
-			std::vector<Dot> dots;
+			std::vector<Dot> dots, regional; // the region's stations, also those that are not shown
 			for (auto const& tile : tiles)
 			{
 				double const side = scale / std::exp2(tile.id.z);
 				Point const origin{ tile.id.x * side - camera.center.x * scale, tile.id.y * side - camera.center.y * scale };
 				for (auto const& p : tile.mesh->pois)
 				{
+					if (tile.mesh->fromRegion && IsStation(p.category)) regional.push_back({ tile.mesh.get(), &p, { origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }, {} });
 					if (highlighted ? !highlight.Has(p.category, p.energies) : IsStation(p.category) ? !few || !stations.Has(p.category, p.energies) : !all || p.rank > most || !(layers & LayerOf(p.category))) continue;
 					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }, at = camera.ToScreen(world(anchor));
 					if (onScreen(at)) dots.push_back({ tile.mesh.get(), &p, anchor, at });
 				}
 			}
-			// What a region knows, too, is shown as the region has it. Stations often have another name there.
+			// What a region knows, too, is shown as the region has it, or not at all. Stations often have another name or are of another kind there.
 			std::unordered_map<std::string_view, std::vector<Dot const*>> known;
-			auto const keyOf = [](Dot const& d) { return IsStation(d.poi->category) ? std::string_view("*") : d.mesh->NameOf(*d.poi); };
-			for (auto const& d : dots) if (d.mesh->fromRegion) known[keyOf(d)].push_back(&d);
-			if (!known.empty())
+			for (auto const& d : dots) if (d.mesh->fromRegion && !IsStation(d.poi->category)) known[d.mesh->NameOf(*d.poi)].push_back(&d);
+			if (!known.empty() || !regional.empty())
 			{
 				double const near = 60 / (40'075'017 / std::cosh(Pi * (1 - 2 * camera.center.y)) / scale); // meters, in pixels
 				std::vector<Dot> kept;
 				for (auto const& d : dots)
 				{
 					if (!d.mesh->fromRegion)
-						if (auto const it = known.find(keyOf(d)); it != known.end() && std::any_of(it->second.begin(), it->second.end(), [&](Dot const* o) {
-							return o->poi->category == d.poi->category && std::hypot(o->anchor.x - d.anchor.x, o->anchor.y - d.anchor.y) < near; })) continue;
+					{
+						auto const close = [&](Dot const& o) { return std::hypot(o.anchor.x - d.anchor.x, o.anchor.y - d.anchor.y) < near; };
+						if (IsStation(d.poi->category))
+						{
+							if (std::any_of(regional.begin(), regional.end(), [&](Dot const& o) { return close(o) && (o.poi->category == d.poi->category || o.mesh->NameOf(*o.poi) == d.mesh->NameOf(*d.poi)); })) continue;
+						}
+						else if (auto const it = known.find(d.mesh->NameOf(*d.poi)); it != known.end() && std::any_of(it->second.begin(), it->second.end(), [&](Dot const* o) {
+							return o->poi->category == d.poi->category && close(*o); })) continue;
+					}
 					kept.push_back(d);
 				}
 				dots = std::move(kept);
@@ -156,7 +163,7 @@ namespace carto
 			{
 				if (placedDots >= 300 || (!highlighted && out.names >= 120)) break;
 				bool const station = IsStation(poi->category);
-				double const dot = (station ? highlighted || camera.zoom >= 15 ? 18 : 14 : highlighted ? 11 : 7) * dpi;
+				double const dot = (station ? (highlighted ? camera.zoom >= 12 : camera.zoom >= 15) ? 18 : 14 : highlighted ? camera.zoom >= 12 ? 11 : 8 : 7) * dpi;
 				Box const spot{ at.x - dot / 2, at.y - dot / 2, at.x + dot / 2, at.y + dot / 2 };
 				if (!taken.Free(spot)) continue;
 				std::string name(mesh->NameOf(*poi)), text = name;
@@ -171,7 +178,7 @@ namespace carto
 				}
 				bool named = false;
 				double half = dot / 2, below = dot / 2;
-				if (!text.empty() && out.names < 120)
+				if (!text.empty() && out.names < 120 && camera.zoom >= 13) // further out the towns keep their names
 				{
 					Shape const& shape = shaper.Get(text, style.strong, true);
 					double const hw = shape.width * size / 2 + 3 * dpi, top = at.y + dot / 2 + dpi, height = shape.height * size;

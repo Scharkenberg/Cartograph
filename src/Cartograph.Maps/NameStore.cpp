@@ -98,10 +98,12 @@ namespace carto
 		if (m_size > Limit) { m_open = false; m_known.clear(); Open(); }
 	}
 
-	std::vector<Found> NameStore::Find(std::string const& query, Point center, size_t most)
+	std::vector<Found> NameStore::Find(std::string const& query, Point center, size_t most) { return Find(Finder(query, center), most); }
+	std::vector<Found> NameStore::Near(Wanted category, Point center, double meters, size_t most) { return Find(Finder(category, center, meters), most); }
+
+	std::vector<Found> NameStore::Find(Finder finder, size_t most)
 	{
 		uint32_t const mine = ++m_search;
-		Finder finder(query, center);
 		if (finder.Empty()) return {};
 		auto const start = std::chrono::steady_clock::now();
 		std::lock_guard const lock(m_lock);

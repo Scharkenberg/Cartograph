@@ -47,7 +47,7 @@ struct Chrome
 	void ShowSource(); // after the key changed
 	bool Back();       // closes what is in front; false when there is nothing to close
 
-	void Search(std::wstring const& text); // opens the search
+	void Search(std::wstring const& text, bool keyboard = true); // opens the search
 	bool PickFirst(); // of what was found
 	winrt::fire_and_forget PickNumber(std::wstring number); // of the first street that was found
 	void ChooseArea(); // to download
@@ -128,7 +128,6 @@ private:
 	void ListFound();
 	void SetDetour(); // that suits the route and the way of travel
 	winrt::fire_and_forget NameEnds(); // those that are only a point on the map
-	void AddVia(winrt::Cartograph::Maps::AlongSpot const& found);
 	void ListRoutes(); // the chosen one and the others
 	void Choose(size_t route);
 	void ShowChoices(); // all of them, on the map
@@ -160,8 +159,13 @@ private:
 	void WritePrices(); // on the map and the card
 	void WantPrices(); // for what the map or the card shows
 	void MakeFilters();
-	void ListKinds(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
-	void WriteFilters();
+	void ListKinds(winrt::Windows::UI::Xaml::Controls::StackPanel const& list, std::function<void(winrt::Cartograph::Maps::Highlight)> choose);
+	void MakeChips(); // as many as fit, and the way to all
+	void WriteFilters(); // the chosen kind, in place of the choice
+	winrt::fire_and_forget FindNear(); // places of the chosen kind, around the middle of the map
+	void ListNear();
+	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot) const; // leaves out the tilt
+	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map
 	void ZoomBy(double step);
 	void NorthUp();
 	void Key(winrt::Windows::UI::Core::KeyEventArgs const& e);
@@ -192,9 +196,11 @@ private:
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
 	MoreDetails m_more;
 	Prices m_prices;
-	winrt::Windows::UI::Xaml::DispatcherTimer m_pricing; // until the map has come to rest
-	using Filter = std::pair<winrt::Cartograph::Maps::Highlight, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>;
-	std::vector<Filter> m_chips, m_alongChips;
+	winrt::Windows::UI::Xaml::DispatcherTimer m_pricing, m_nearing; // until the map has come to rest
+	size_t m_chips{}; // that fit into the row
+	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
+	int m_nears{}; // searches for them so far
+	bool m_folded{}; // without their list
 	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings
 	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one

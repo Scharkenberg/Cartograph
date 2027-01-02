@@ -396,13 +396,29 @@ namespace carto
 		{
 			try
 			{
-				if (!kinds.empty()) for (auto& f : g->Near(center, 15'000, kinds, most)) { f.score = std::log2(1 + f.score / 1000) - 4; all.push_back(std::move(f)); }
+				if (!kinds.empty()) for (auto& f : g->Near(center, 15'000, kinds, {}, most)) { f.score = std::log2(1 + f.score / 1000) - 4; all.push_back(std::move(f)); }
 				for (auto& f : g->Find(query, center, most))
 					if (std::none_of(all.begin(), all.end(), [&](Found const& o) { return o.at.x == f.at.x && o.at.y == f.at.y && o.name == f.name; })) all.push_back(std::move(f));
 			}
 			catch (std::exception const& e) { Log(L"search: %hs", e.what()); }
 		}
 		if (!guides.empty()) Log(L"search: %zu found in %zu regions, %lld ms", all.size(), guides.size(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+		return all;
+	}
+
+	std::vector<Found> Regions::Near(Wanted category, Point center, double meters, size_t most)
+	{
+		std::vector<std::shared_ptr<Guide>> guides;
+		{
+			std::lock_guard const lock(m_lock);
+			guides = Guides();
+		}
+		std::vector<Found> all;
+		for (auto const& g : guides)
+		{
+			try { for (auto& f : g->Near(center, meters, {}, category, most)) all.push_back(std::move(f)); }
+			catch (std::exception const& e) { Log(L"nearby: %hs", e.what()); }
+		}
 		return all;
 	}
 
@@ -465,7 +481,7 @@ namespace carto
 		return roads;
 	}
 
-	std::shared_ptr<TileMesh const> Regions::Places(TileId tile)
+	std::shared_ptr<TileMesh const> Regions::Places(TileId tile, Wanted only)
 	{
 		std::vector<std::shared_ptr<Guide>> guides;
 		{
@@ -477,7 +493,7 @@ namespace carto
 		auto all = std::make_shared<TileMesh>();
 		for (auto const& g : guides)
 		{
-			try { g->AddPlaces(tile, *all); }
+			try { g->AddPlaces(tile, *all, only); }
 			catch (std::exception const& e) { Log(L"places: %hs", e.what()); }
 		}
 		Log(L"places: %zu read for tile %d/%d/%d, %lld ms", all->pois.size(), tile.z, tile.x, tile.y, static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));

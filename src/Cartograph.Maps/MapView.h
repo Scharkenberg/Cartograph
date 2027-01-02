@@ -136,6 +136,7 @@ namespace winrt::Cartograph::Maps::implementation
 		bool IsFollowing() const { return m_engine ? m_engine->Follows() : m_follows; }
 		void IsFollowing(bool value);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> SearchAsync(hstring text);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> FindNearbyAsync(Cartograph::Maps::Highlight kind, double latitude, double longitude, double meters);
 		event_token ViewChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_viewChanged.add(handler); }
 		void ViewChanged(event_token const& token) noexcept { m_viewChanged.remove(token); }
 		hstring Place() const { return m_engine ? m_engine->Place().first : hstring(); }

@@ -345,6 +345,9 @@ namespace Cartograph.Maps
 		// Looks through the names of all tiles that the map has loaded in the last 30 days, without the network. The best and
 		// nearest come first. An older search that still runs gives nothing.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > SearchAsync(String text);
+		// Up to 200 places of a category around a point, the nearest first: from the regions, and named ones from the tiles of the
+		// last 30 days.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > FindNearbyAsync(Highlight kind, Double latitude, Double longitude, Double meters);
 
 		// Regions to use without the network, in LocalState\regions. They load one after the other, go on after a restart when the
 		// connection costs nothing, and are drawn before anything from the network. They come from CARTO only when the user says

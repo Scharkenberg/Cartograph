@@ -355,6 +355,20 @@ namespace winrt::Cartograph::Maps::implementation
 		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> MapView::FindNearbyAsync(Cartograph::Maps::Highlight kind, double latitude, double longitude, double meters)
+	{
+		auto const engine = m_engine;
+		carto::Wanted const wanted(static_cast<carto::Category>(kind), m_settings.highlight.energies);
+		co_await resume_background();
+		std::vector<Spot> found;
+		if (engine && kind != Cartograph::Maps::Highlight::None) for (auto const& f : engine->Near(wanted, carto::FromLatLon(latitude, longitude), meters, 200))
+		{
+			found.push_back(ToSpot(f.at, f.name, f.kind));
+			found.back().Town = to_hstring(f.town);
+		}
+		co_return single_threaded_vector(std::move(found)).GetView();
+	}
+
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<RegionOffer>> MapView::GetRegionOffersAsync()
 	{
 		auto const offers = std::make_shared<std::vector<carto::Offer>>();

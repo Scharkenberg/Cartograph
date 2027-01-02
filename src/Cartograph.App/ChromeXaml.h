@@ -79,26 +79,6 @@ constexpr wchar_t ChromeXaml[] = LR"(
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 
-  <Style x:Key="Filter" TargetType="ToggleButton">
-    <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
-    <Setter Property="Height" Value="44"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
-    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
-      <Grid Background="Transparent">
-        <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
-          <VisualState x:Name="Normal"/><VisualState x:Name="Disabled"/><VisualState x:Name="Indeterminate"/>
-          <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.07"/></VisualState.Setters></VisualState>
-          <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.16"/></VisualState.Setters></VisualState>
-          <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.08"/><Setter Target="Bar.Opacity" Value="1"/></VisualState.Setters></VisualState>
-          <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.12"/><Setter Target="Bar.Opacity" Value="1"/></VisualState.Setters></VisualState>
-          <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Back.Opacity" Value="0.2"/><Setter Target="Bar.Opacity" Value="1"/></VisualState.Setters></VisualState>
-        </VisualStateGroup></VisualStateManager.VisualStateGroups>
-        <Border x:Name="Back" Background="{ThemeResource Ink}" Opacity="0"/>
-        <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        <Border x:Name="Bar" Height="3" Margin="8,0" Background="{ThemeResource Way}" VerticalAlignment="Bottom" Opacity="0"/>
-      </Grid>
-    </ControlTemplate></Setter.Value></Setter>
-  </Style>
-
   <ControlTemplate x:Key="TurnStraight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M12,21 L12,4 M6,10 L12,4 L18,10" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnSlight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M8,21 L8,14 L17,5 M10,5 L17,5 L17,12" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="TurnRight" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M6,21 L6,12 Q6,9 9,9 L20,9 M15,4 L20,9 L15,14" Stroke="{ThemeResource Ink}" StrokeThickness="2.5" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
@@ -128,6 +108,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
   <ControlTemplate x:Key="KindFuel" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M4,21 L4,4 A1,1 0 0 1 5,3 L13,3 A1,1 0 0 1 14,4 L14,21 Z M6,5.5 L6,10 L12,10 L12,5.5 Z" Fill="{TemplateBinding Foreground}"/><Path Data="M14,12 L16,12 L16,17.5 A1.5,1.5 0 0 0 19,17.5 L19,9 L16,6" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindCharging" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M14,2 L5,13.5 L11,13.5 L9.5,22 L19,10 L12.8,10 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindHydrogen" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M3,4 L3,17 M12,4 L12,17 M3,10.5 L12,10.5" Stroke="{TemplateBinding Foreground}" StrokeThickness="2.4"/><Path Data="M15,14.5 L20,14.5 L20,17.5 L16,17.5 L16,21 L21,21" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="KindAll" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M4,4 h4 v4 h-4 Z M10,4 h4 v4 h-4 Z M16,4 h4 v4 h-4 Z M4,10 h4 v4 h-4 Z M10,10 h4 v4 h-4 Z M16,10 h4 v4 h-4 Z M4,16 h4 v4 h-4 Z M10,16 h4 v4 h-4 Z M16,16 h4 v4 h-4 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindPost" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M3,5.5 L21,5.5 L21,18.5 L3,18.5 Z M3,6.5 L12,13.5 L21,6.5" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindCafe" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M4,7 L17,7 L17,9 L18.5,9 A3,3 0 0 1 18.5,15 L16.6,15 A5,5 0 0 1 12,18 L9,18 A5,5 0 0 1 4,13 Z M17,10.6 L17,13.4 L18.5,13.4 A1.4,1.4 0 0 0 18.5,10.6 Z M4,20 L17,20 L17,21.5 L4,21.5 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindHotel" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M2,5 L2,19 L4,19 L4,16 L20,16 L20,19 L22,19 L22,11 A3,3 0 0 0 19,8 L11,8 L11,13 L4,13 L4,5 Z M7.5,7.5 A2.25,2.25 0 1 1 7.49,7.5 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
@@ -269,17 +250,29 @@ LR"(
   <Border x:Name="Sheet" Background="{ThemeResource Surface}" BorderBrush="{ThemeResource Edge}">
     <Grid>
       <StackPanel x:Name="HomeBar">
-        <Grid>
+        <StackPanel x:Name="Start"><Grid>
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <Button x:Name="SearchOpen" Style="{StaticResource Flat}" Height="48" HorizontalContentAlignment="Left" AutomationProperties.Name="Search"><StackPanel Orientation="Horizontal">
             <TextBlock Style="{StaticResource Glyph}" Width="48" TextAlignment="Center" Text="&#xE721;"/>
             <TextBlock Text="Search" FontSize="15" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="RouteOpen" Grid.Column="1" Style="{StaticResource Tool}" AutomationProperties.Name="Route" ToolTipService.ToolTip="Route"><ContentControl Template="{StaticResource WayTo}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
         </Grid>
-        <ScrollViewer x:Name="ChipRow" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="Chips" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
+        <Grid Margin="4,0" Height="56"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid x:Name="Chips"/>
+          <Button x:Name="ChipsAll" Grid.Column="1" Style="{StaticResource Tool}" Width="56" Height="56" AutomationProperties.Name="All categories" ToolTipService.ToolTip="All categories"><ContentControl Template="{StaticResource KindAll}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
+        </Grid></StackPanel>
+        <Grid x:Name="NearHead" Visibility="Collapsed" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid Height="56" Margin="16,0,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border x:Name="NearTile" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock x:Name="NearName" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource Ink}"/><TextBlock x:Name="NearCount" FontSize="12" Foreground="{ThemeResource Soft}" TextTrimming="CharacterEllipsis"/></StackPanel>
+              <Button x:Name="NearFold" Grid.Column="2" Style="{StaticResource Tool}" Height="56" AutomationProperties.Name="List" ToolTipService.ToolTip="List"><TextBlock x:Name="NearFoldSign" Style="{StaticResource Glyph}" Text="&#xE70D;"/></Button></Grid>
+            <Button x:Name="NearClose" Grid.Column="1" Style="{StaticResource Tool}" Height="56" AutomationProperties.Name="Close" ToolTipService.ToolTip="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+          </Grid>
+        <ScrollViewer x:Name="NearScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel x:Name="NearList"/></ScrollViewer>
       </StackPanel>
 
-      <Grid x:Name="SearchBar" Visibility="Collapsed">
+)" LR"(      <Grid x:Name="SearchBar" Visibility="Collapsed">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Grid Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
           <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -423,8 +416,15 @@ LR"(
           <TextBox x:Name="AlongQuery" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Search along route" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
         </Grid>
         <StackPanel Grid.Row="1">
-          <ScrollViewer x:Name="AlongChipRow" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="AlongChips" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
-)" LR"(          <Grid Margin="16,4,16,0">
+          <Grid x:Name="KindHead" Visibility="Collapsed" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid Height="56" Margin="16,0,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+              <Border x:Name="KindTile" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock x:Name="KindName" FontSize="15" FontWeight="SemiBold" Foreground="{ThemeResource Ink}"/><TextBlock x:Name="KindCount" FontSize="12" Foreground="{ThemeResource Soft}" TextTrimming="CharacterEllipsis"/></StackPanel>
+              </Grid>
+            <Button x:Name="KindClose" Grid.Column="1" Style="{StaticResource Tool}" Height="56" AutomationProperties.Name="Close" ToolTipService.ToolTip="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
+          </Grid>
+)" LR"(          <Grid x:Name="DetourRow" Margin="16,4,16,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <TextBlock x:Name="DetourText" FontSize="13" VerticalAlignment="Center"/>
             <Slider x:Name="Detour" Grid.Column="1" Minimum="0" Maximum="7" StepFrequency="1" IsThumbToolTipEnabled="False" AutomationProperties.Name="Maximum detour"/>

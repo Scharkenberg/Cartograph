@@ -104,6 +104,8 @@ namespace carto
 	Category CategoryFor(Attributes const& a);
 	// In OpenStreetMap's words. What isn't on the list counts as a service.
 	Category CategoryOf(std::string_view kind);
+	// CARTO's tiles and older regions call every station "fuel", and only the name tells that it is hydrogen.
+	std::string_view StationKind(std::string_view kind, std::string_view name);
 	std::optional<Category> KnownCategory(std::string_view kind);
 	// The kinds that a folded search text names, in English or German: "gas station", "baeckerei". Mostly none.
 	std::vector<std::string_view> KindsNamed(std::string_view folded);

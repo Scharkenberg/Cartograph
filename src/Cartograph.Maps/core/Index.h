@@ -25,7 +25,8 @@ namespace carto
 	struct Finder
 	{
 		Finder(std::string_view query, Point center);
-		bool Empty() const { return m_words.empty(); }
+		Finder(Wanted category, Point center, double meters) : m_center(center), m_wanted(category), m_reach(meters) {} // all of them, the nearest first
+		bool Empty() const { return m_words.empty() && m_wanted.category == Category::Other; }
 		void Scan(TileId id, std::span<uint8_t const> names);
 		// The best first, each place once.
 		std::vector<Found> Take(size_t most);
@@ -34,6 +35,8 @@ namespace carto
 		void Tidy(size_t most);
 		std::vector<std::string> m_words;
 		Point m_center;
+		Wanted m_wanted;
+		double m_reach{};
 		std::vector<Found> m_found;
 		std::string m_name, m_kind;
 	};

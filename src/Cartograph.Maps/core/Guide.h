@@ -70,12 +70,12 @@ namespace carto
 		std::vector<std::pair<std::string, Point>> Numbers(Point from, Point to) const;
 
 		// The places on a tile, for maps that end at a lower zoom than the one that has them all.
-		void AddPlaces(TileId tile, TileMesh& to) const;
+		void AddPlaces(TileId tile, TileMesh& to, Wanted only = {}) const;
 
 		// The places along a line, of a category or with all these words in their name or kind.
 		std::vector<Found> Along(Corridor const& corridor, Wanted wanted, std::string_view query) const;
 		// The closest places of these kinds, at most so many meters away.
-		std::vector<Found> Near(Point center, double meters, std::vector<std::string_view> const& kinds, size_t most) const;
+		std::vector<Found> Near(Point center, double meters, std::vector<std::string_view> const& kinds, Wanted category, size_t most) const; // of one of these kinds or this category
 
 	private:
 		struct Town { std::string name; std::vector<std::string> words; Point at; };

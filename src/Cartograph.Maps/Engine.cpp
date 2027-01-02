@@ -328,6 +328,17 @@ namespace carto
 		return found;
 	}
 
+	std::vector<Found> Engine::Near(Wanted category, Point center, double meters, size_t most)
+	{
+		auto found = m_regions->Near(category, center, meters, most);
+		size_t const known = found.size();
+		for (auto& f : m_store->Near(category, center, meters, most))
+			if (std::none_of(found.begin(), found.begin() + std::ptrdiff_t(known), [&](Found const& k) { return Meters(k.at, f.at) < (k.name == f.name ? 200 : k.kind == f.kind && IsStation(CategoryOf(f.kind)) ? 60 : 0); })) found.push_back(std::move(f));
+		std::stable_sort(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.score < b.score; });
+		if (found.size() > most) found.resize(most);
+		return found;
+	}
+
 	void Engine::Trim()
 	{
 		m_store->Flush(); // at once: the app is about to be frozen
@@ -545,14 +556,18 @@ namespace carto
 				// A region knows more places than any tile, and more about its stations. Where it ends at a low zoom, its tiles hold hardly any.
 				if (highlight.category != Category::Other || ((layers & Layers::Places) && camera.zoom >= (layers & Layers::Stations ? 13.5 : GetTextStyle(Text::Poi).minZoom)))
 				{
-					if (nearby->placeChanges != regions->GuideChanges() || nearby->places.size() > 24) nearby->places.clear();
+					// What was chosen is shown from far out, too, as far as regions know it.
+					bool const chosen = highlight.category != Category::Other && camera.zoom >= 8;
+					if (nearby->placeChanges != regions->GuideChanges() || nearby->places.size() > 24 || nearby->wanted.category != highlight.category || nearby->wanted.energies != highlight.energies) nearby->places.clear();
+					nearby->wanted = highlight;
 					nearby->placeChanges = regions->GuideChanges();
 					for (size_t i = 0, count = tiles.size(); i < count; ++i)
 					{
 						auto const id = tiles[i].id;
-						if (id.z < 14 && (camera.zoom < 13.5 || camera.zoom < id.z + 1 || regions->Depth(id) != id.z)) continue;
+						bool const far = chosen && id.z < 14;
+						if (!far && id.z < 14 && (camera.zoom < 13.5 || camera.zoom < id.z + 1 || regions->Depth(id) != id.z)) continue;
 						auto& known = nearby->places[id.Key()];
-						if (!known) known = regions->Places(id);
+						if (!known) known = regions->Places(id, far ? highlight : Wanted());
 						if (!known->pois.empty()) tiles.push_back({ id, known });
 					}
 				}

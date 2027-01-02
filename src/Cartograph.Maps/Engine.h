@@ -54,6 +54,7 @@ namespace carto
 		void Follow(bool follow);
 		bool Follows() const { std::lock_guard const lock(m_sharedLock); return m_shared.follows; }
 		std::vector<Found> Search(std::string const& query); // from a background thread
+		std::vector<Found> Near(Wanted category, Point center, double meters, size_t most); // the same; the nearest first
 
 		// Glides to the next position, evenly, and takes the map along while it follows.
 		void Guide(GuideStep step);
@@ -135,7 +136,7 @@ namespace carto
 		uint32_t m_origin{}; // of the tiles on the screen
 
 		// What the regions know around the screen: house numbers, and the places of tiles that lack them. Only the thread that places names uses it, and there is one at a time.
-		struct Nearby { Point from, to; uint32_t changes{}, placeChanges{}; Numbers numbers; std::unordered_map<uint64_t, std::shared_ptr<TileMesh const>> places; };
+		struct Nearby { Point from, to; uint32_t changes{}, placeChanges{}; Wanted wanted; Numbers numbers; std::unordered_map<uint64_t, std::shared_ptr<TileMesh const>> places; };
 		std::shared_ptr<Nearby> m_nearby = std::make_shared<Nearby>();
 		std::shared_ptr<std::vector<Note> const> m_notes;
 
