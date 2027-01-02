@@ -38,7 +38,7 @@ namespace
 	winrt::Cartograph::Maps::ConnectionStop ToStop(carto::Halt const& c)
 	{
 		auto const at = ToSpot(c.at, {}, {});
-		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };
+		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.shortName), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };
 	}
 
 	winrt::event<winrt::Windows::Foundation::EventHandler<winrt::hstring>> g_logged;

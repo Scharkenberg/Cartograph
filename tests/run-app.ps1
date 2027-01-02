@@ -23,11 +23,14 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $failed = $false
 foreach ($arguments in $Cases) {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
-	Start-Sleep $Seconds
+	Start-Sleep ($Seconds - 3)
+	$before = (Get-Process -Id $id -ErrorAction SilentlyContinue).TotalProcessorTime.TotalMilliseconds
+	Start-Sleep 3
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"
 	$text
+	if ($alive) { 'processor: {0:n0} ms in the last 3 s, {1:n0} ms before; {2:n0} MB' -f ($alive.TotalProcessorTime.TotalMilliseconds - $before), $before, ($alive.PrivateMemorySize64 / 1MB) }
 	if ($arguments -match ' light basic ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
 	if (-not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles') { 'FAILED'; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds

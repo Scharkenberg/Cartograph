@@ -144,8 +144,22 @@ namespace
 		return cell;
 	}
 
-	// Every stop of a ride: time, line, name, platform.
-	Grid StopRow(ConnectionStop const& stop, bool leaves, bool live, Vehicle by, bool above, bool below)
+	// "Dresden " of "Dresden Altmarkt"; empty when the stop is in no city.
+	std::wstring CityOf(ConnectionStop const& stop)
+	{
+		return stop.ShortName.size() < stop.Name.size() ? std::wstring(stop.Name.c_str(), stop.Name.size() - stop.ShortName.size()) : std::wstring();
+	}
+
+	// The same text without the city that it begins with.
+	std::wstring Without(std::wstring const& city, hstring const& name)
+	{
+		std::wstring text(name);
+		if (!city.empty() && text.size() > city.size() && text.starts_with(city)) text.erase(0, city.size());
+		return text;
+	}
+
+	// Every stop of a ride: time, line, name, platform. The city is the one that goes without saying.
+	Grid StopRow(ConnectionStop const& stop, std::wstring const& city, bool leaves, bool live, Vehicle by, bool above, bool below)
 	{
 		auto const color = LineColor(by);
 		bool const end = above != below;
@@ -154,7 +168,7 @@ namespace
 		AddColumns(row, { 84, 20, 0, -1 });
 		Put(row, leaves ? Timed(stop.PlannedDeparture, stop.Leaves, live, 13, end) : Timed(stop.PlannedArrival, stop.Arrives, live, 13, end), 0);
 		Put(row, LinePart(color, above, below, true, end ? 36 : 28), 1);
-		auto const name = Words(std::wstring(stop.Name), end ? 14 : 13, end);
+		auto const name = Words(CityOf(stop) == city ? std::wstring(city.empty() ? stop.Name : stop.ShortName) : std::wstring(stop.Name), end ? 14 : 13, end);
 		name.Margin({ 12, 0, 8, 0 });
 		Put(row, name, 2);
 		if (!stop.Platform.empty() && end) Put(row, Words(PlatformText(by, stop.Platform), 13, false, 0.7), 3);
@@ -368,9 +382,10 @@ void Chrome::ListDepartures()
 		list.Children().Append(row);
 		if (!open || !m_ride) continue;
 		auto const leg = m_ride.Legs().GetAt(0);
-		list.Children().Append(StopRow(leg.From, true, leg.IsLive, leg.By, false, true));
-		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(stop, true, leg.IsLive, leg.By, true, true));
-		list.Children().Append(StopRow(leg.To, false, leg.IsLive, leg.By, true, false));
+		auto const city = CityOf(leg.From);
+		list.Children().Append(StopRow(leg.From, city, true, leg.IsLive, leg.By, false, true));
+		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(stop, city, true, leg.IsLive, leg.By, true, true));
+		list.Children().Append(StopRow(leg.To, city, false, leg.IsLive, leg.By, true, false));
 	}
 	if (m_allDepartures || m_departures.size() <= most) return;
 	Button more;
@@ -597,6 +612,15 @@ void Chrome::ListTrips()
 
 void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 {
+	// A city only where the connection leaves it.
+	std::wstring city;
+	bool isFirst = true;
+	for (auto const& leg : trip.Legs()) if (leg.By != Vehicle::Walk) for (auto const& stop : { leg.From, leg.To })
+	{
+		if (isFirst) city = CityOf(stop);
+		else if (CityOf(stop) != city) city.clear();
+		isFirst = false;
+	}
 	uint32_t index = 0;
 	for (auto const& leg : trip.Legs())
 	{
@@ -618,17 +642,17 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 			++index;
 			continue;
 		}
-		list.Children().Append(StopRow(leg.From, true, leg.IsLive, leg.By, false, true));
+		list.Children().Append(StopRow(leg.From, city, true, leg.IsLive, leg.By, false, true));
 		StackPanel between; // its stops, once they are asked for
 		between.Visibility(Visibility::Collapsed);
-		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(stop, true, leg.IsLive, leg.By, true, true));
+		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(stop, city, true, leg.IsLive, leg.By, true, true));
 		Grid line;
 		AddColumns(line, { 84, 20, -1, 0, -1 });
 		Put(line, LinePart(color, true, true, false, 40), 1);
 		auto const badge = Badge(leg.By, leg.Line);
 		badge.Margin({ 12, 0, 8, 0 });
 		Put(line, badge, 2);
-		Put(line, Words(std::wstring(leg.Toward), 13), 3);
+		Put(line, Words(Without(city, leg.Toward), 13), 3);
 		if (leg.IsCancelled)
 		{
 			auto const text = Words(L"Cancelled", 13);
@@ -655,7 +679,7 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 		row.Click([between](auto&&, auto&&) { between.Visibility(Shown(between.Visibility() == Visibility::Collapsed)); });
 		list.Children().Append(row);
 		list.Children().Append(between);
-		list.Children().Append(StopRow(leg.To, false, leg.IsLive, leg.By, true, false));
+		list.Children().Append(StopRow(leg.To, city, false, leg.IsLive, leg.By, true, false));
 		++index;
 	}
 }
