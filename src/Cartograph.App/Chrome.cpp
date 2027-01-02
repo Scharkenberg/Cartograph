@@ -496,7 +496,6 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		RenewTrips();
 		if (std::chrono::steady_clock::now() - m_tiled > std::chrono::hours(2)) WriteTiles();
 	});
-	WriteTiles();
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<Primitives::ToggleButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
 	m_system.ColorValuesChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
@@ -568,6 +567,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	Find<TextBlock>(L"About").Text(about);
 	ShowSource();
 	LoadPlaces();
+	WriteTiles();
 	TurnCompass();
 	Write();
 }
