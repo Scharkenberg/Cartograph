@@ -147,7 +147,11 @@ namespace carto
 		// is next to it, because that is where people have to go.
 		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; int grade{}; uint32_t mix{}; };
 		auto const isPlatform = [](Poi const& p) { return p.category == Category::Stops && p.energies && p.rank == Transit::PlatformRank; };
-		auto const numberOf = [](std::string_view name) { auto const at = name.rfind(' '); return name.size() - at <= 4 && StopOf(name).size() < name.size() && !name.substr(0, at).ends_with(", to") ? std::string(name.substr(at + 1)) : std::string(); };
+		auto const numberOf = [](std::string_view name) {
+			auto const at = name.rfind(' ');
+			auto const before = name.substr(0, at == name.npos ? 0 : at);
+			return before.ends_with(", Track") || before.ends_with(", Platform") || before.ends_with(", Pier") ? std::string(name.substr(at + 1)) : std::string();
+		};
 		bool const some = highlight.category != Category::Other;
 		auto const& placeStyle = GetTextStyle(Text::Poi);
 		Wanted const stations{ Category::Stations, highlight.energies };
