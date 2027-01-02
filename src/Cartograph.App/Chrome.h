@@ -249,6 +249,7 @@ private:
 	bool m_transit{}, m_legsOpen{}, m_tripArrive{}, m_settingTrip{}, m_allDepartures{}, m_departuresKnown{};
 	std::vector<winrt::Cartograph::Maps::Connection> m_trips;
 	size_t m_trip{}; // the chosen one
+	winrt::Cartograph::Maps::Connection m_reminded{ nullptr }; // the one with notifications
 	uint64_t m_tripsAt{}; // when they were asked for, in milliseconds since Windows started
 	std::optional<winrt::Windows::Foundation::DateTime> m_tripTime; // none: now
 	std::vector<winrt::Cartograph::Maps::Departure> m_departures;
