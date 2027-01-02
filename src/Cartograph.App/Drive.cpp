@@ -410,12 +410,13 @@ void Drive::WriteSign()
 	auto const numbers = Numbers(step.Ref);
 	for (size_t i = 0; i < numbers.size() && i < 2; ++i) shields.Children().Append(Shield(numbers[i], 18));
 	bool const end = step.Turn == RouteTurn::Arrive || step.Turn == RouteTurn::Stop;
-	std::wstring road(step.Road);
-	if (end && !m_stops.empty()) road = m_stops[step.Turn == RouteTurn::Arrive ? m_stops.size() - 1 : std::min<size_t>(m_state.Stops, m_stops.size() - 1)].Name;
+	std::vector<std::wstring> ends;
+	for (auto const& e : m_stops) ends.emplace_back(e.Name);
+	auto const road = WayOn(m_steps, next, ends);
 	SetText(Find<TextBlock>(L"DriveRoad"), road);
 	auto const toward = Find<TextBlock>(L"DriveToward");
 	SetText(toward, step.Toward);
-	Show(toward, !step.Toward.empty() && !end);
+	Show(toward, !step.Toward.empty() && road != step.Toward && !end);
 	resized(); // the colors of the clock
 }
 

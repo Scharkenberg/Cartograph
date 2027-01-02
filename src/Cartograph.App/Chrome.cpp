@@ -140,20 +140,6 @@ namespace
 		catch (hresult_error const&) {} // not a link; already in the log
 	}
 
-	wchar_t const* WayName(Cartograph::Maps::WayKind way)
-	{
-		using Cartograph::Maps::WayKind;
-		switch (way)
-		{
-		case WayKind::Service: return L"Service road";
-		case WayKind::Track: return L"Track";
-		case WayKind::Path: return L"Path";
-		case WayKind::Steps: return L"Steps";
-		case WayKind::Ferry: return L"Ferry";
-		default: return L"Road";
-		}
-	}
-
 	// An icon that Windows' font lacks shows as a box, so the log says which.
 	void CheckIcons(std::wstring_view xaml)
 	{
@@ -877,18 +863,26 @@ void Chrome::WriteFilters()
 	auto const runs = m_map.CarRunsOn();
 	wchar_t const* const sign = runs == Energies::Electric ? L"KindCharging" : runs == Energies::Hydrogen ? L"KindHydrogen" : L"KindFuel";
 	for (bool const along : { false, true })
+	{
+		auto const chosen = along ? m_along : m_map.Highlighted();
+		auto const isOne = [](Highlight kind) { return kind == Highlight::Fuel || kind == Highlight::Charging || kind == Highlight::Hydrogen; };
+		double left = 0;
 		for (auto const& [kind, chip] : along ? m_alongChips : m_chips)
 		{
-			bool const on = kind == (along ? m_along : m_map.Highlighted());
-			bool const one = kind == Highlight::Fuel || kind == Highlight::Charging || kind == Highlight::Hydrogen;
-			bool const shown = on || (kind == Highlight::Stations ? runs != Energies::None : !one || runs == Energies::None);
+			bool const on = kind == chosen;
+			bool const shown = on || (kind == Highlight::Stations ? runs != Energies::None && !isOne(chosen) : !isOne(kind) || runs == Energies::None);
 			chip.IsChecked(on);
 			chip.Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
+			// The chosen one is in sight, also when it was chosen in the search.
+			if (auto const row = chip.Parent().as<FrameworkElement>().Parent().try_as<ScrollViewer>(); on && row)
+				if (double const from = row.HorizontalOffset(), width = row.ActualWidth(); width > 0 && (left < from || left + 68 > from + width)) row.ChangeView(std::max(0.0, left - 56), nullptr, nullptr);
+			if (shown) left += 56;
 			if (kind != Highlight::Stations) continue;
 			auto const tile = chip.Content().as<Border>();
 			tile.Child().as<ContentControl>().Template(m_root.Resources().Lookup(box_value(sign)).as<ControlTemplate>());
 			for (auto const& c : Categories()) if (std::wstring_view(c.icon) == sign && c.is != Highlight::Stations) tile.Background(SolidColorBrush(c.color));
 		}
+	}
 }
 
 // All kinds, above the saved places while nothing is typed.
@@ -1955,9 +1949,14 @@ void Chrome::ListSteps()
 	auto const list = Find<StackPanel>(L"RouteSteps");
 	list.Children().Clear();
 	if (!m_route || !Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value()) return;
-	size_t stop = 0;
-	for (auto const& s : m_route.Steps())
+	std::vector<Cartograph::Maps::RouteStep> steps;
+	for (auto const& s : m_route.Steps()) steps.push_back(s);
+	std::vector<std::wstring> ends;
+	for (auto const& v : m_vias) ends.push_back(NameOf(v));
+	if (m_to) ends.push_back(NameOf(*m_to));
+	for (size_t n = 0; n < steps.size(); ++n)
 	{
+		auto const& s = steps[n];
 		using Cartograph::Maps::RouteTurn;
 		auto const sign = Turn(s);
 		ContentControl icon;
@@ -1966,15 +1965,15 @@ void Chrome::ListSteps()
 		icon.VerticalAlignment(VerticalAlignment::Center);
 		icon.HorizontalAlignment(HorizontalAlignment::Left);
 		icon.Margin({ -4, 0, 0, 0 });
-		TextBlock name, toward, length;
-		// A stop and the destination go by their own names.
-		if (s.Turn == RouteTurn::Stop && stop < m_vias.size()) name.Text(NameOf(m_vias[stop++]));
-		else name.Text(s.Turn == RouteTurn::Arrive && m_to ? hstring(NameOf(*m_to)) : s.Road);
-		if (name.Text().empty() && s.Ref.empty() && s.Toward.empty())
+		TextBlock name, follow;
+		// The arrow tells the turn, the name the way after it, and the line below for how long.
+		auto words = WayOn(steps, n, ends);
+		if (s.Turn == RouteTurn::Start)
 		{
-			name.Text(WayName(s.Way));
-			name.Opacity(0.7); // no name of its own
+			if (s.Road.empty() && s.Toward.empty() && !words.empty()) words[0] = static_cast<wchar_t>(std::towlower(words[0]));
+			words = Direction(s.Heading) + (words.empty() ? L"" : L" on " + words);
 		}
+		name.Text(words);
 		name.FontSize(14);
 		name.TextTrimming(TextTrimming::CharacterEllipsis);
 		name.VerticalAlignment(VerticalAlignment::Center);
@@ -1992,29 +1991,24 @@ void Chrome::ListSteps()
 		road.Children().Append(name);
 		StackPanel text;
 		text.VerticalAlignment(VerticalAlignment::Center);
-		text.Margin({ 32, 0, 72, 0 });
+		text.Margin({ 32, 0, 0, 0 });
 		text.Children().Append(road);
-		if (!s.Toward.empty())
+		if (s.Turn != RouteTurn::Arrive)
 		{
-			toward.Text(s.Toward);
-			toward.FontSize(12);
-			toward.Opacity(0.7);
-			toward.TextTrimming(TextTrimming::CharacterEllipsis);
-			text.Children().Append(toward);
+			follow.Text(Length(s.Meters) + (s.Turn == RouteTurn::Stop && !s.Road.empty() ? L" on " + std::wstring(s.Road) : s.Toward.empty() || words == s.Toward ? L"" : L" toward " + std::wstring(s.Toward)));
+			follow.FontSize(12);
+			follow.Opacity(0.7);
+			follow.TextTrimming(TextTrimming::CharacterEllipsis);
+			text.Children().Append(follow);
 		}
-		length.Text(s.Turn == RouteTurn::Arrive ? L"" : Length(s.Meters));
-		length.FontSize(13);
-		length.HorizontalAlignment(HorizontalAlignment::Right);
-		length.VerticalAlignment(VerticalAlignment::Center);
 		Grid line;
 		line.Children().Append(icon);
 		line.Children().Append(text);
-		line.Children().Append(length);
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
 		row.Height(52);
 		row.Content(line);
-		Automation::AutomationProperties::SetName(row, sign.words + L", " + std::wstring(s.Road) + L", " + Length(s.Meters));
+		Automation::AutomationProperties::SetName(row, sign.words + L", " + words + L", " + Length(s.Meters));
 		row.Click([this, s](auto&&, auto&&) { Show(s.Latitude, s.Longitude, s.Latitude, s.Longitude); });
 		list.Children().Append(row);
 	}

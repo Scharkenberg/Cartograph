@@ -18,6 +18,10 @@ void ShowTurn(winrt::Windows::UI::Xaml::Controls::ContentControl const& icon, wi
 
 // The numbers of a road, without the European ones: those stand beside a national one.
 std::vector<std::wstring> Numbers(std::wstring_view ref);
+// Where the way goes on from a step: its name, or for one without any what it is and where it leads, as in "Path to Hauptstraße".
+// ends: the names of the stops and the destination. The numbers of the road are left to its signs.
+std::wstring WayOn(std::vector<winrt::Cartograph::Maps::RouteStep> const& steps, size_t step, std::vector<std::wstring> const& ends);
+std::wstring Direction(double heading); // "North"
 enum class Road { Motorway, Federal, Other };
 Road ClassOf(std::wstring_view number);
 winrt::Windows::UI::Xaml::Controls::Border Shield(std::wstring const& number, double size = 12);

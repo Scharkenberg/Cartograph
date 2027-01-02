@@ -276,7 +276,7 @@ LR"(
             <TextBlock Text="Search" FontSize="15" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="RouteOpen" Grid.Column="1" Style="{StaticResource Tool}" AutomationProperties.Name="Route" ToolTipService.ToolTip="Route"><ContentControl Template="{StaticResource WayTo}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
         </Grid>
-        <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="Chips" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
+        <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="Chips" HorizontalAlignment="Left" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
       </StackPanel>
 
       <Grid x:Name="SearchBar" Visibility="Collapsed">
