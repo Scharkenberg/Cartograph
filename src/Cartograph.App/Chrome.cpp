@@ -236,8 +236,8 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_nearing.Interval(std::chrono::milliseconds(300));
 	m_nearing.Tick([this](auto&&, auto&&) { m_nearing.Stop(); FindNear(); });
 	m_prices.changed = [this] { WritePrices(); };
-	Find<ScrollViewer>(L"NearScroll").ViewChanged([this](IInspectable const& sender, auto&&) {
-		auto const scroll = sender.as<ScrollViewer>();
+	Find<ScrollViewer>(L"NearScroll").ViewChanged([this](auto&&, auto&&) {
+		auto const scroll = Find<ScrollViewer>(L"NearScroll");
 		if (m_nearRowsMost >= m_near.size() || Find<StackPanel>(L"NearList").Children().Size() < m_nearRowsMost || scroll.VerticalOffset() < scroll.ScrollableHeight() - 120) return;
 		m_nearRowsMost += 50;
 		ListNear(false);
@@ -402,7 +402,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_drive.night = [this](bool dark) { m_night = dark; ApplyLook(); };
 	m_map.RouteTapped([this](auto&&, uint32_t index) { if (m_bar == Bar::Spot && m_below == Bar::Route) LeaveSpot(); if (m_bar == Bar::Route) Choose(index); });
 	Find<ScrollViewer>(L"AlongScroll").ViewChanged([this](Windows::Foundation::IInspectable const& sender, auto&&) {
-		auto const scroll = sender.as<ScrollViewer>();
+		auto const scroll = Find<ScrollViewer>(L"NearScroll");
 		if (m_bar == Bar::Along && scroll.VerticalOffset() > scroll.ScrollableHeight() - 400) ListFound();
 	});
 	Find<Button>(L"AlongClose").Click([this](auto&&, auto&&) { Back(); });
