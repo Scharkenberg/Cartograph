@@ -8,6 +8,6 @@
 enum class Glass { Solid, Clear, Blurred };
 
 // The best one for this device at this moment: no blur in battery saver, without Windows' own transparency or on weak graphics.
-Glass GlassNow();
+Glass GlassNow(std::wstring& why); // why there is no blur
 // Shows what lies below it, blurred.
-winrt::Windows::UI::Composition::CompositionBrush BlurBrush(winrt::Windows::UI::Composition::Compositor const& compositor);
+winrt::Windows::UI::Composition::CompositionBrush BlurBrush(winrt::Windows::UI::Composition::Compositor const& compositor, bool dark);

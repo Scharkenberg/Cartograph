@@ -215,12 +215,14 @@ struct App : ApplicationT<App>
 		if (Has(L"black")) chrome->SetBlack(true);
 		if (Has(L"everything")) map.Layers(static_cast<Cartograph::Maps::MapLayers>(0xFFFF));
 		if (Has(L"blur")) chrome->BlurAlways();
+		int step = 0;
+		if (auto const at = arguments.find(L"glass="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"glass=%d", &step) == 1) chrome->SetGlass(std::clamp(step, 0, 2));
 		Window::Current().Content(chrome->Root());
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
 
 	// For tests: "size=width,height" makes the window as small as a phone, "everything" shows all kinds of places, "settings" and "area" open those,
-	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, "turning" turns the map for ten seconds, "blur" blurs below the panels even where it is slow, and "find" searches once the map has come
+	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, "turning" turns the map for ten seconds, "blur" blurs below the panels even where it is slow, "glass=2" makes them as clear as they get, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
 	// by "bike", on "foot" or by public "transit" ("timetable": without the network; "trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns. "later=hours" leaves then, or arrives by then ("arriveby").
 	fire_and_forget PrepareTest()

@@ -42,6 +42,7 @@ struct Chrome
 	enum class Look { System, Light, Dark };
 	void SetLook(Look look, bool remember);
 	void SetBlack(bool black); // the panels in dark mode
+	void SetGlass(int step); // 0 solid, 2 the most see-through
 	void BlurAlways() { m_blursAlways = true; PaintGlass(); } // also where Windows calls it slow, for tests
 	void OpenRegion(uint32_t id); // tells what its size is made of
 	void StartMeasure(); // from the chosen place
@@ -301,7 +302,8 @@ private:
 	winrt::Windows::UI::Composition::CompositionBrush m_blur{ nullptr };
 	winrt::Windows::UI::ViewManagement::AccessibilitySettings m_contrast;
 	std::wstring m_glass; // as the log has it
-	bool m_wide{}, m_logStats{}, m_showStats{}, m_clear{ true }, m_black{}, m_zooms{}, m_blursAlways{};
+	bool m_wide{}, m_logStats{}, m_showStats{}, m_black{}, m_zooms{}, m_blursAlways{}, m_blurFails{}, m_blurIsDark{};
+	int m_clear{ 1 }; // 0 solid, 2 the most
 	double m_left{}, m_top{}, m_right{}, m_bottom{}; // what the system covers there
 	View m_goal{}; // of the last Go
 	uint64_t m_went{};

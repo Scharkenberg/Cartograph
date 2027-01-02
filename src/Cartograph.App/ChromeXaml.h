@@ -546,10 +546,12 @@ LR"(      <Grid x:Name="AlongBar" Visibility="Collapsed">
           <ToggleButton x:Name="LookLight" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Light theme" ToolTipService.ToolTip="Light"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE706;"/></ToggleButton>
           <ToggleButton x:Name="LookDark" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Dark theme" ToolTipService.ToolTip="Dark"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE708;"/></ToggleButton>
         </Grid></Border>
-        <Grid Height="44">
+        <Grid Height="44"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="44"/><ColumnDefinition Width="44"/><ColumnDefinition Width="44"/></Grid.ColumnDefinitions>
           <Grid Width="18" Height="18" HorizontalAlignment="Left"><Rectangle Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Top" Fill="{ThemeResource Soft}"/><Rectangle Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom" Fill="{ThemeResource Soft}" Opacity="0.45"/></Grid>
-          <TextBlock Text="Transparency" FontSize="14" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="30,0,58,0"/>
-          <ToggleSwitch x:Name="ClearRow" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Transparency"/>
+          <TextBlock Text="Transparency" FontSize="14" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="30,0,0,0"/>
+          <ToggleButton x:Name="ClearNone" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="No transparency" ToolTipService.ToolTip="Off"><Grid Width="16" Height="16"><Rectangle Fill="{ThemeResource Ink}" Opacity="1"/><Rectangle Stroke="{ThemeResource Ink}" StrokeThickness="1.5"/></Grid></ToggleButton>
+          <ToggleButton x:Name="ClearSome" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Some transparency" ToolTipService.ToolTip="Some"><Grid Width="16" Height="16"><Rectangle Fill="{ThemeResource Ink}" Opacity="0.45"/><Rectangle Stroke="{ThemeResource Ink}" StrokeThickness="1.5"/></Grid></ToggleButton>
+          <ToggleButton x:Name="ClearMost" Grid.Column="3" Style="{StaticResource Filter}" AutomationProperties.Name="Most transparency" ToolTipService.ToolTip="Most"><Grid Width="16" Height="16"><Rectangle Fill="{ThemeResource Ink}" Opacity="0"/><Rectangle Stroke="{ThemeResource Ink}" StrokeThickness="1.5"/></Grid></ToggleButton>
         </Grid>
         <Grid Height="44">
           <Ellipse Width="16" Height="16" Fill="Black" Stroke="{ThemeResource Soft}" StrokeThickness="2" HorizontalAlignment="Left" Margin="1,0,0,0"/>

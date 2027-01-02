@@ -46,6 +46,7 @@ using Windows::UI::ViewManagement::ApplicationView;
 
 namespace
 {
+	constexpr wchar_t const* clears[]{ L"ClearNone", L"ClearSome", L"ClearMost" };
 	// The phone's status bar. The SDK that we build with has no Mobile extension, so its interfaces are declared here.
 	struct __declspec(uuid("0FFCC5BF-98D0-4864-B1E8-B3F4020BE8B4")) IStatusBar : ::IInspectable
 	{
@@ -541,7 +542,8 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		});
 	};
 	keep(L"BlackRow", L"black", false, [this](bool on) { SetBlack(on); });
-	keep(L"ClearRow", L"clear", true, [this](bool on) { m_clear = on; PaintGlass(); });
+	SetGlass(std::clamp(unbox_value_or<int32_t>(settings.TryLookup(L"glass"), 1), 0, 2));
+	for (int32_t i = 0; i < 3; ++i) Find<Primitives::ToggleButton>(clears[i]).Click([this, i](auto&&, auto&&) { Settings().Insert(L"glass", box_value(i)); SetGlass(i); });
 	keep(L"StartHere", L"startHere", false, {});
 	static constexpr std::pair<wchar_t const*, double> sizes[]{ { L"TextSmall", 0.85 }, { L"TextNormal", 1 }, { L"TextLarge", 1.2 } };
 	auto const size = [this](int32_t chosen) {
@@ -3274,31 +3276,48 @@ void Chrome::CastShadows()
 	}
 }
 
-// What lies over the map lets it through, but not where all eyes belong on the words: on the way, and in the search that fills
-// a phone's screen. In pure black the panels to read from stay black, or their pixels would not be off; the buttons and the
-// panels that soon go again don't.
+void Chrome::SetGlass(int step)
+{
+	for (int i = 0; i < 3; ++i) Find<Primitives::ToggleButton>(clears[i]).IsChecked(i == step);
+	m_clear = step;
+	PaintGlass();
+}
+
+// What lies over the map lets it through, as much as chosen, but not where all eyes belong on the words: on the way, and in the
+// search that fills a phone's screen. In pure black the panels to read from stay black until the most is chosen, or their
+// pixels would not be off; the buttons and the panels that soon go again don't.
 void Chrome::PaintGlass()
 {
-	bool const black = m_black && m_root.RequestedTheme() == ElementTheme::Dark, brief = m_bar == Bar::Layers || m_bar == Bar::Measure || m_bar == Bar::Aim || m_bar == Bar::Area;
-	auto const glass = !m_clear || m_bar == Bar::Drive || (!m_wide && m_bar == Bar::Search) || m_contrast.HighContrast() ? Glass::Solid : m_blursAlways ? Glass::Blurred : GlassNow();
-	bool const solid = glass == Glass::Solid || (black && !brief);
-	if (glass == Glass::Blurred && m_blurs && !m_blur)
+	bool const dark = m_root.RequestedTheme() == ElementTheme::Dark, black = m_black && dark, brief = m_bar == Bar::Layers || m_bar == Bar::Measure || m_bar == Bar::Aim || m_bar == Bar::Area;
+	std::wstring why;
+	auto glass = !m_clear || m_bar == Bar::Drive || (!m_wide && m_bar == Bar::Search) || m_contrast.HighContrast() ? Glass::Solid : m_blursAlways ? Glass::Blurred : GlassNow(why);
+	if (glass == Glass::Blurred && (!m_blurs || m_blurFails)) glass = Glass::Clear;
+	if (glass == Glass::Blurred && (!m_blur || m_blurIsDark != dark)) try
 	{
-		m_blur = BlurBrush(m_blurs.Compositor());
+		m_blur = BlurBrush(m_blurs.Compositor(), dark);
+		m_blurIsDark = dark;
 		for (auto const& s : m_shadows) s.blur.Brush(m_blur);
 	}
-	if (m_blurs) m_blurs.IsVisible(glass == Glass::Blurred);
+	catch (hresult_error const& e)
+	{
+		m_blurFails = true;
+		glass = Glass::Clear;
+		crashlog::Write(L"blur: " + std::wstring(e.message()));
+	}
+	bool const solid = glass == Glass::Solid || (black && !brief && m_clear < 2), blurred = glass == Glass::Blurred, most = m_clear == 2;
+	if (m_blurs) m_blurs.IsVisible(blurred);
 	auto const looks = m_root.Resources().ThemeDictionaries();
-	auto const paint = [&](wchar_t const* brush, uint8_t light, uint8_t dark) {
+	// Without blur the map's lines stay sharp below the words, which need more of the tint then.
+	auto const paint = [&](wchar_t const* brush, int cover) {
 		auto const set = [&](wchar_t const* look, Color color) { looks.Lookup(box_value(look)).as<ResourceDictionary>().Lookup(box_value(brush)).as<SolidColorBrush>().Color(color); };
-		set(L"Light", { light, 255, 255, 255 });
-		set(L"Dark", m_black ? Color{ dark, 0, 0, 0 } : Color{ dark, 32, 38, 45 });
+		auto const a = static_cast<uint8_t>(cover);
+		set(L"Light", { a, 255, 255, 255 });
+		set(L"Dark", m_black ? Color{ a, 0, 0, 0 } : Color{ a, 32, 38, 45 });
 	};
-	uint8_t const panel = solid ? 255 : black ? (glass == Glass::Clear ? 205 : 165) : glass == Glass::Clear ? 240 : 220;
-	uint8_t const button = glass == Glass::Solid ? 255 : black ? (glass == Glass::Clear ? 165 : 130) : glass == Glass::Clear ? 215 : 195;
-	paint(L"Glass", panel, panel);
-	paint(L"Float", button, button);
-	std::wstring const now = std::wstring(L"panels: ") + (solid ? L"solid" : glass == Glass::Clear ? L"clear" : L"blurred") + L", buttons: " + (glass == Glass::Solid ? L"solid" : glass == Glass::Clear ? L"clear, no blur" : L"blurred");
+	int const panel = solid ? 255 : blurred ? (most ? 95 : 155) : most ? 180 : 218, button = glass == Glass::Solid ? 255 : blurred ? (most ? 75 : 130) : most ? 150 : 195;
+	paint(L"Glass", panel);
+	paint(L"Float", button);
+	std::wstring const now = L"glass: step " + std::to_wstring(m_clear) + L", panels " + std::to_wstring(panel * 100 / 255) + L" %, buttons " + std::to_wstring(button * 100 / 255) + L" %, " + (glass == Glass::Solid ? L"solid" : blurred ? L"blurred" : L"no blur") + (why.empty() ? L"" : L": " + why);
 	if (now != m_glass) crashlog::Write(now);
 	m_glass = now;
 }
