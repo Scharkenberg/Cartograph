@@ -128,6 +128,9 @@ static string KindOf(osmium::TagList const& t)
 		string const v(all, std::strcspn(all, ";")); // a bakery with a café is a bakery
 		if (v.empty() || v == "no" || (k == "waterway" && v != "waterfall") || (k == "natural" && v == "tree") || (k == "emergency" && v != "defibrillator")) continue;
 		if (k == "shop" && !KnownCategory(v)) return "shop";
+		// Saxon Switzerland has hundreds of climbing rocks that are noted as peaks. A mountain has a height or an article.
+		if (v == "peak" && (Network::Is(t["sport"], { "climbing" }) || !(t["ele"] || t["wikidata"] || t["wikipedia"]))) return "climbing_rock";
+		if (v == "information" && Network::Is(t["information"], { "office", "visitor_centre" })) return "tourist_office"; // the others are boards
 		return v != "yes" ? v : key;
 	}
 	if (auto const l = t["landuse"]; l && !std::strcmp(l, "cemetery")) return l;

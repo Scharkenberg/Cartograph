@@ -24,7 +24,7 @@ namespace carto
 		constexpr std::pair<Category, std::string_view> Kinds[]{
 			{ Category::Other, "road house here place water country state city town village suburb hamlet quarter neighborhood neighbourhood isolated_dwelling locality island square" }, // no places to go through a list for
 			{ Category::Services, "taxi post post_office post_box parcel_locker police fire_station townhall town_hall courthouse embassy school kindergarten childcare college university recycling drinking_water water_point car_repair car_wash "
-				"car_rental bicycle_rental bicycle_repair_station driving_school information cemetery grave_yard" },
+				"car_rental bicycle_rental bicycle_repair_station driving_school information tourist_office cemetery grave_yard" },
 			{ Category::Food, "restaurant fast_food cafe bar beer pub biergarten ice_cream bakery food_court pastry coffee confectionery canteen hookah_lounge juice_bar tea" },
 			{ Category::Fuel, "fuel" },
 			{ Category::Charging, "charging_station" },
@@ -42,7 +42,7 @@ namespace carto
 			{ Category::Culture, "museum theatre cinema arts_centre gallery art_gallery library planetarium community_centre events_venue concert_hall music_venue conference_centre exhibition_centre public_bookcase studio cultural_centre music_school" },
 			{ Category::Sights, "attraction castle monument memorial artwork viewpoint zoo theme_park aquarium place_of_worship church cathedral chapel mosque synagogue temple monastery ruins fort landmark archaeological_site manor tower "
 				"wayside_cross wayside_shrine boundary_stone city_gate citywalls building battlefield tomb wreck mine mine_shaft aircraft locomotive tank ship stone pillory cannon historic peak volcano cave_entrance waterfall spring hot_spring "
-				"rock cliff arch geyser windmill watermill lighthouse obelisk bridge observatory water_tower tree_row fountain" },
+				"rock climbing_rock cliff arch geyser windmill watermill lighthouse obelisk bridge observatory water_tower tree_row fountain" },
 			{ Category::Shops, "shop grocery clothing_store alcohol_shop laundry music car supermarket convenience clothes fashion shoes books book butcher florist hairdresser beauty mobile_phone jewelry greengrocer newsagent stationery tobacco "
 				"perfumery gift computer hifi garden_centre car_parts motorcycle travel_agency bookmaker lottery department_store mall furniture electronics hardware doityourself kiosk sports toys bicycle alcohol antiques appliance art baby_goods "
 				"bag bathroom_furnishing bed beverages boat boutique brewing_supplies camera candles cannabis caravan carpet charity cheese chocolate collector copyshop cosmetics craft curtain dairy deli doors dry_cleaning e-cigarette electrical "
@@ -67,7 +67,7 @@ namespace carto
 			{ "spielplatz", "playground" }, { "schwimmbad|freibad|hallenbad|pool|swimming", "swimming_pool water_park sports_centre" }, { "fitness|fitnessstudio|gym", "fitness_centre" }, { "sportplatz", "pitch sports_centre" }, { "picknick|picnic", "picnic_site picnic_table" },
 			{ "bibliothek|bucherei|buecherei", "library" }, { "kino|movies", "cinema" }, { "theater", "theatre" }, { "aussicht|aussichtspunkt", "viewpoint" }, { "burg|schloss", "castle" }, { "kirche", "place_of_worship church" }, { "denkmal", "memorial monument" },
 			{ "sehenswurdigkeit|sehenswuerdigkeit|sights", "attraction castle monument viewpoint" }, { "campingplatz|camping|campground", "camp_site caravan_site" }, { "jugendherberge", "hostel" }, { "pension", "guest_house" }, { "friedhof|cemetery", "cemetery grave_yard" },
-			{ "taxi", "taxi" }, { "touristinformation|tourist information", "information" } };
+			{ "taxi", "taxi" }, { "touristinformation|tourist information", "tourist_office" } };
 	}
 
 	std::optional<Category> KnownCategory(std::string_view kind)
@@ -97,9 +97,9 @@ namespace carto
 		static auto const all = [] {
 			std::unordered_map<std::string_view, int> map;
 			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium", ' ')) map.emplace(word, 0);
-			for (auto const word : Split("castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
+			for (auto const word : Split("tourist_office peak castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
 			for (auto const word : Split("charging_station parking parking_entrance atm parcel_locker toilets playground pitch fitness_station bicycle_rental bicycle_repair_station picnic_site bbq garden", ' ')) map.emplace(word, 3);
-			for (auto const word : Split("rock stone cliff tree_row artwork memorial tomb cannon pillory wayside_cross wayside_shrine boundary_stone fountain information public_bookcase outdoor_seating shelter picnic_table firepit vending_machine post_box "
+			for (auto const word : Split("rock climbing_rock stone cliff tree_row artwork memorial tomb cannon pillory wayside_cross wayside_shrine boundary_stone fountain information public_bookcase outdoor_seating shelter picnic_table firepit vending_machine post_box "
 				"recycling defibrillator drinking_water water_point parking_space bicycle_parking motorcycle_parking", ' ')) map.emplace(word, SmallThing);
 			return map;
 		}();
