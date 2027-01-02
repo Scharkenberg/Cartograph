@@ -63,7 +63,9 @@ struct Chrome
 	void Simulate(double skip = 0); // a made-up drive, for tests
 	void ShowAvoid(bool show); // the options of this route
 	void Avoid(winrt::Cartograph::Maps::RouteOptions const& options); // on this route
-	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; } // of the next route
+	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; SetTransit(false); } // of the next route
+	void SetTransit(bool on); // public transport instead
+	void OpenTrip() { m_legsOpen = true; ListTrips(); } // for tests
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 
@@ -94,6 +96,20 @@ private:
 	void ShowKept(winrt::Cartograph::Maps::RouteMode mode); // the defaults, in the settings
 	winrt::fire_and_forget FindRoute(bool live = false); // and then begins to navigate
 	void BeginDrive(Drive::Kind kind);
+
+	// Public transport: Trips.cpp.
+	void StartTrips();
+	void DrawTrip();
+	void BeginDepartures(); // of the chosen place, if it is a stop
+	winrt::fire_and_forget FindDepartures();
+	void ListDepartures();
+	winrt::fire_and_forget ShowRide(winrt::Cartograph::Maps::Departure departure);
+	void WriteTripTime();
+	winrt::fire_and_forget FindTrips(int more);
+	void ShowTrip();
+	void ListTrips();
+	void ListLegs(winrt::Windows::UI::Xaml::Controls::StackPanel const& list, winrt::Cartograph::Maps::Connection const& trip);
+
 	void FindWhere(Pick what); // searches for an end of the route or a stop
 	void Aim(std::optional<winrt::Cartograph::Maps::Spot> const& at); // chooses it on the map, which moves under a fixed pin
 	void WriteAim();
@@ -184,6 +200,15 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
+	bool m_transit{}, m_legsOpen{}, m_tripArrive{}, m_settingTrip{}, m_allDepartures{};
+	std::vector<winrt::Cartograph::Maps::Connection> m_trips;
+	size_t m_trip{}; // the chosen one
+	std::optional<winrt::Windows::Foundation::DateTime> m_tripTime; // none: now
+	std::vector<winrt::Cartograph::Maps::Departure> m_departures;
+	winrt::Cartograph::Maps::Connection m_ride{ nullptr }; // of a departure
+	winrt::hstring m_rideOf;
+	int m_departs{}, m_departTicks{};
+	winrt::Windows::UI::Xaml::DispatcherTimer m_departing;
 	std::array<winrt::Cartograph::Maps::RouteOptions, 3> m_options{}; // of this route, for each way of travel
 	winrt::Windows::UI::Xaml::DispatcherTimer m_avoiding; // until the finger rests
 	int m_routes{}, m_alongs{}; // searches so far

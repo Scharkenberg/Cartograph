@@ -52,8 +52,8 @@ namespace carto
 			return text;
 		}
 
-		std::string Text(JsonObject const& o, wchar_t const* name) { return o.HasKey(name) && o.GetNamedValue(name).ValueType() == Windows::Data::Json::JsonValueType::String ? to_string(o.GetNamedString(name)) : std::string(); }
-		int64_t Time(JsonObject const& o, wchar_t const* name) { return o.HasKey(name) ? Minute(o.GetNamedString(name, L"")) : 0; }
+		std::string TextOf(JsonObject const& o, wchar_t const* name) { return o.HasKey(name) && o.GetNamedValue(name).ValueType() == Windows::Data::Json::JsonValueType::String ? to_string(o.GetNamedString(name)) : std::string(); }
+		int64_t TimeOf(JsonObject const& o, wchar_t const* name) { return o.HasKey(name) ? Minute(o.GetNamedString(name, L"")) : 0; }
 
 		Vehicle VehicleOf(std::string const& mode)
 		{
@@ -69,17 +69,17 @@ namespace carto
 
 		std::string LineOf(JsonObject const& o)
 		{
-			auto name = Text(o, L"displayName");
-			return name.empty() ? Text(o, L"routeShortName") : name;
+			auto name = TextOf(o, L"displayName");
+			return name.empty() ? TextOf(o, L"routeShortName") : name;
 		}
 
 		Point PlaceOf(JsonObject const& place) { return FromLatLon(place.GetNamedNumber(L"lat", 0), place.GetNamedNumber(L"lon", 0)); }
 
-		Call CallOf(JsonObject const& place)
+		Halt CallOf(JsonObject const& place)
 		{
-			auto platform = Text(place, L"track");
-			if (platform.empty()) platform = Text(place, L"scheduledTrack");
-			Call c{ Text(place, L"name"), platform, PlaceOf(place), Time(place, L"arrival"), Time(place, L"departure"), Time(place, L"scheduledArrival"), Time(place, L"scheduledDeparture") };
+			auto platform = TextOf(place, L"track");
+			if (platform.empty()) platform = TextOf(place, L"scheduledTrack");
+			Halt c{ TextOf(place, L"name"), platform, PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
 			// A trip's first stop has no arrival, and its last one no departure.
 			if (!c.arrives) { c.arrives = c.leaves; c.plannedArrives = c.plannedLeaves; }
 			if (!c.leaves) { c.leaves = c.arrives; c.plannedLeaves = c.plannedArrives; }
@@ -91,7 +91,7 @@ namespace carto
 		// Google's encoded polyline.
 		std::vector<Point> Unpack(JsonObject const& geometry)
 		{
-			auto const text = Text(geometry, L"points");
+			auto const text = TextOf(geometry, L"points");
 			double const unit = std::pow(10, -geometry.GetNamedNumber(L"precision", 6));
 			std::vector<Point> way;
 			int64_t lat = 0, lon = 0;
@@ -122,14 +122,14 @@ namespace carto
 			{
 				auto const o = value.GetObject();
 				Leg leg;
-				leg.by = VehicleOf(Text(o, L"mode"));
+				leg.by = VehicleOf(TextOf(o, L"mode"));
 				leg.meters = o.GetNamedNumber(L"distance", 0);
 				leg.calls.push_back(CallOf(o.GetNamedObject(L"from")));
 				if (leg.by != Vehicle::Walk)
 				{
 					leg.line = LineOf(o);
-					leg.toward = Text(o, L"headsign");
-					leg.agency = Text(o, L"agencyName");
+					leg.toward = TextOf(o, L"headsign");
+					leg.agency = TextOf(o, L"agencyName");
 					leg.live = o.GetNamedBoolean(L"realTime", false);
 					leg.cancelled = o.GetNamedBoolean(L"cancelled", false);
 					if (o.HasKey(L"intermediateStops")) for (auto const& stop : o.GetNamedArray(L"intermediateStops")) leg.calls.push_back(CallOf(stop.GetObject()));
@@ -138,10 +138,10 @@ namespace carto
 				// The leg's own times are the ones that count; at its ends the places also have those of the other leg.
 				auto& first = leg.calls.front();
 				auto& last = leg.calls.back();
-				if (auto const t = Time(o, L"startTime")) first.leaves = t;
-				if (auto const t = Time(o, L"scheduledStartTime")) first.plannedLeaves = t;
-				if (auto const t = Time(o, L"endTime")) last.arrives = t;
-				if (auto const t = Time(o, L"scheduledEndTime")) last.plannedArrives = t;
+				if (auto const t = TimeOf(o, L"startTime")) first.leaves = t;
+				if (auto const t = TimeOf(o, L"scheduledStartTime")) first.plannedLeaves = t;
+				if (auto const t = TimeOf(o, L"endTime")) last.arrives = t;
+				if (auto const t = TimeOf(o, L"scheduledEndTime")) last.plannedArrives = t;
 				if (o.HasKey(L"legGeometry")) leg.way = Unpack(o.GetNamedObject(L"legGeometry"));
 				if (leg.way.size() < 2) { leg.way.clear(); for (auto const& call : leg.calls) leg.way.push_back(call.at); }
 				if (leg.by == Vehicle::Walk && leg.Arrives() <= leg.Leaves() && leg.meters < 50) continue; // just another platform
@@ -254,17 +254,17 @@ namespace carto
 					auto const o = value.GetObject();
 					auto const place = o.GetNamedObject(L"place");
 					auto const call = CallOf(place);
-					if (Text(o, L"pickupDropoffType") == "NOT_ALLOWED" || Text(place, L"pickupType") == "NOT_ALLOWED") continue;
+					if (TextOf(o, L"pickupDropoffType") == "NOT_ALLOWED" || TextOf(place, L"pickupType") == "NOT_ALLOWED") continue;
 					Departure d;
 					d.at = call.leaves;
 					d.planned = call.plannedLeaves;
-					d.by = VehicleOf(Text(o, L"mode"));
+					d.by = VehicleOf(TextOf(o, L"mode"));
 					d.line = LineOf(o);
-					d.toward = Text(o, L"headsign");
+					d.toward = TextOf(o, L"headsign");
 					d.platform = call.platform;
 					d.live = o.GetNamedBoolean(L"realTime", false);
 					d.cancelled = o.GetNamedBoolean(L"cancelled", false) || o.GetNamedBoolean(L"tripCancelled", false);
-					d.id = Text(o, L"tripId");
+					d.id = TextOf(o, L"tripId");
 					found.push_back({ std::move(d), call.stop, Meters(at, call.at) });
 				}
 				// The same choice as in Transit::StationsAt.
@@ -315,7 +315,7 @@ namespace carto
 			auto c = ConnectionOf(answer);
 			for (auto& leg : c.legs)
 			{
-				auto const on = std::find_if(leg.calls.begin(), leg.calls.end(), [&](Call const& call) { return call.plannedLeaves == d.planned; });
+				auto const on = std::find_if(leg.calls.begin(), leg.calls.end(), [&](Halt const& call) { return call.plannedLeaves == d.planned; });
 				if (leg.by == Vehicle::Walk || on == leg.calls.end() || on + 1 == leg.calls.end()) continue;
 				// What lies behind is of no use.
 				auto const closest = std::min_element(leg.way.begin(), leg.way.end(), [&](Point a, Point b) { return std::hypot(a.x - on->at.x, a.y - on->at.y) < std::hypot(b.x - on->at.x, b.y - on->at.y); });

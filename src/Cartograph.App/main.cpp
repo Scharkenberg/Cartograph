@@ -199,7 +199,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// by "bike" or on "foot", "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
+	// by "bike", on "foot" or by public "transit" ("trip": with its legs), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -248,6 +248,7 @@ struct App : ApplicationT<App>
 			if (Has(L"measure")) chrome->StartMeasure();
 			if (Has(L"bike")) chrome->SetMode(Cartograph::Maps::RouteMode::Bike);
 			if (Has(L"foot")) chrome->SetMode(Cartograph::Maps::RouteMode::Foot);
+			if (Has(L"transit")) chrome->SetTransit(true);
 			if (auto const from = arguments.find(L"from="); from != arguments.npos && swscanf_s(arguments.c_str() + from, L"from=%lf,%lf", &latitude, &longitude) == 2)
 				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude }, chrome->Chosen());
 			if (Has(L"avoid")) // "avoid=traits,climb,descent", else only the options
@@ -260,6 +261,12 @@ struct App : ApplicationT<App>
 			}
 			if (Has(L"tohere")) chrome->StartRoute({}, chrome->Chosen());
 			if (Has(L"turns")) chrome->ShowTurns(true);
+			if (Has(L"trip"))
+			{
+				co_await resume_after(std::chrono::seconds(8));
+				co_await resume_foreground(dispatcher);
+				chrome->OpenTrip();
+			}
 			for (bool const aim : { true, false })
 				if (auto const at = arguments.find(aim ? L"aim=" : L"spot="); at != arguments.npos && swscanf_s(arguments.c_str() + arguments.find(L'=', at), L"=%lf,%lf", &latitude, &longitude) == 2)
 				{

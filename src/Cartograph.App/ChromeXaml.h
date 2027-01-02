@@ -218,6 +218,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Data &#xA9; <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Hyperlink></TextBlock>
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Maps &#xA9; <Hyperlink NavigateUri="https://carto.com/attributions">CARTO</Hyperlink>, <Hyperlink NavigateUri="https://openfreemap.org">OpenFreeMap</Hyperlink> &#xA9; <Hyperlink NavigateUri="https://openmaptiles.org">OpenMapTiles</Hyperlink></TextBlock>
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Heights &#xA9; <Hyperlink NavigateUri="https://www.landesvermessung.sachsen.de">GeoSN</Hyperlink>, <Hyperlink NavigateUri="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</Hyperlink>, <Hyperlink NavigateUri="https://mapterhorn.com/attribution">Mapterhorn</Hyperlink></TextBlock>
+        <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Timetables &#xA9; <Hyperlink NavigateUri="https://transitous.org/sources">Transitous and sources</Hyperlink>, <Hyperlink NavigateUri="https://www.delfi.de">DELFI e.V.</Hyperlink>, <Hyperlink NavigateUri="https://gtfs.de">GTFS.de</Hyperlink>, <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</Hyperlink></TextBlock>
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Fuel prices &#xA9; <Hyperlink NavigateUri="https://creativecommons.tankerkoenig.de">Tankerk&#xF6;nig</Hyperlink> (MTS-K, <Hyperlink NavigateUri="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</Hyperlink>), <Hyperlink NavigateUri="https://www.prix-carburants.gouv.fr">prix-carburants.gouv.fr</Hyperlink> (<Hyperlink NavigateUri="https://www.etalab.gouv.fr/licence-ouverte-open-licence/">Licence Ouverte</Hyperlink>), <Hyperlink NavigateUri="https://goriva.si">goriva.si</Hyperlink></TextBlock>
       </StackPanel>
     </Border>
@@ -303,6 +304,7 @@ LR"(
           <Button x:Name="SpotClose" Grid.Column="2" Style="{StaticResource Tool}" VerticalAlignment="Top" AutomationProperties.Name="Close"><TextBlock Style="{StaticResource Glyph}" Text="&#xE711;"/></Button>
         </Grid>
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
+        <StackPanel x:Name="SpotDepartures"/>
         <StackPanel x:Name="SpotSells"/>
         <Grid x:Name="SpotHoursRow" Padding="16,4,16,8" Visibility="Collapsed">
           <TextBlock Style="{StaticResource Glyph}" Width="36" TextAlignment="Center" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0" Foreground="{ThemeResource Soft}" Text="&#xE823;"/>
@@ -350,11 +352,12 @@ LR"(
           <Button x:Name="RouteSwap" Grid.Row="2" Grid.Column="2" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Reverse"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
         </Grid>
         <Grid Grid.Row="1" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <ToggleButton x:Name="ByTransit" Grid.Column="3" Style="{StaticResource Filter}" AutomationProperties.Name="Public transport" ToolTipService.ToolTip="Public transport"><ContentControl Template="{StaticResource KindStop}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></ToggleButton>
           <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
           <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
           <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
-          <ToggleButton x:Name="RouteAvoid" Grid.Column="3" Width="56" Style="{StaticResource Filter}" AutomationProperties.Name="Route options" ToolTipService.ToolTip="Route options"><Grid><ContentControl x:Name="AvoidNone" Template="{StaticResource Sliders}" Foreground="{ThemeResource Ink}" IsTabStop="False"/><ContentControl x:Name="AvoidSome" Template="{StaticResource Sliders}" Foreground="{ThemeResource Way}" IsTabStop="False" Visibility="Collapsed"/></Grid></ToggleButton>
+          <ToggleButton x:Name="RouteAvoid" Grid.Column="4" Width="56" Style="{StaticResource Filter}" AutomationProperties.Name="Route options" ToolTipService.ToolTip="Route options"><Grid><ContentControl x:Name="AvoidNone" Template="{StaticResource Sliders}" Foreground="{ThemeResource Ink}" IsTabStop="False"/><ContentControl x:Name="AvoidSome" Template="{StaticResource Sliders}" Foreground="{ThemeResource Way}" IsTabStop="False" Visibility="Collapsed"/></Grid></ToggleButton>
         </Grid>
         <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
           <Border x:Name="AvoidBar" Visibility="Collapsed" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1"><StackPanel>
@@ -363,6 +366,20 @@ LR"(
             <Button x:Name="AvoidKeep" Style="{StaticResource Row}" Height="44" Visibility="Collapsed"><Grid>
               <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE718;"/><TextBlock Text="Set as default" FontSize="14" VerticalAlignment="Center" Margin="32,0,0,0"/></Grid></Button>
           </StackPanel></Border>
+          <StackPanel x:Name="TripTime" Visibility="Collapsed" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+            <Button x:Name="TripWhen" Style="{StaticResource Row}" Height="44" AutomationProperties.Name="Time"><Grid>
+              <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE823;"/><TextBlock x:Name="TripWhenText" FontSize="14" VerticalAlignment="Center" Margin="32,0,0,0"/></Grid></Button>
+            <StackPanel x:Name="TripPanel" Visibility="Collapsed" Margin="0,0,0,12">
+              <Grid Margin="16,0,16,8">
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                <ToggleButton x:Name="TripLeave" Style="{StaticResource Filter}" Content="Leave at"/>
+                <ToggleButton x:Name="TripArrive" Grid.Column="1" Style="{StaticResource Filter}" Content="Arrive by"/>
+                <Button x:Name="TripNow" Grid.Column="2" Style="{StaticResource Action}" Height="44" Content="Now"/>
+              </Grid>
+              <CalendarDatePicker x:Name="TripDay" HorizontalAlignment="Stretch" Margin="16,0,16,8" AutomationProperties.Name="Date"/>
+              <TimePicker x:Name="TripClock" HorizontalAlignment="Stretch" MinWidth="0" Width="NaN" Margin="16,0" AutomationProperties.Name="Time"/>
+            </StackPanel>
+          </StackPanel>
           <StackPanel x:Name="RouteState" Margin="16,12">
             <TextBlock x:Name="RouteTime" FontSize="14" Foreground="{ThemeResource Ink}" TextWrapping="Wrap"/>
             <TextBlock x:Name="RouteAbout" FontSize="13" Foreground="{ThemeResource Soft}" TextWrapping="Wrap"/>
@@ -522,6 +539,11 @@ LR"(
         </StackPanel>
         </StackPanel>
         <StackPanel x:Name="Column2" Margin="16,8,16,12">
+        <Grid Height="48">
+          <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE806;"/>
+          <TextBlock Text="Live departures" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="32,0,64,0"/>
+          <ToggleSwitch x:Name="LiveTransit" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Live departures"/>
+        </Grid>
         <Grid Height="48">
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE916;"/>
           <TextBlock Text="Frame times" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="32,0,64,0"/>

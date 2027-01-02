@@ -157,7 +157,7 @@ namespace
 	// An icon that Windows' font lacks shows as a box, so the log says which.
 	void CheckIcons(std::wstring_view xaml)
 	{
-		std::wstring icons = L"\uE8C7\uE946\uE716\uE715\uE82D\uE73E\uE734\uE735\uE738\uE769\uE768\uE895\uE74D\uE896\uE81D\uE74F\uE767";
+		std::wstring icons = L"\uE8C7\uE946\uE716\uE715\uE82D\uE73E\uE734\uE735\uE738\uE769\uE768\uE895\uE74D\uE896\uE81D\uE74F\uE767\uE70D\uE70E\uE76C";
 		for (size_t i = 0; (i = xaml.find(L"&#x", i)) != std::wstring_view::npos; i += 3)
 			if (auto const c = static_cast<wchar_t>(std::wcstoul(std::wstring(xaml.substr(i + 3, 4)).c_str(), nullptr, 16)); c >= 0xE700 && c < 0xF000) icons += c;
 		com_ptr<IDWriteFactory> factory;
@@ -430,6 +430,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	for (auto const& [name, mode] : { std::pair{ L"KeptCar", RouteMode::Car }, { L"KeptBike", RouteMode::Bike }, { L"KeptFoot", RouteMode::Foot } })
 		Find<Primitives::ToggleButton>(name).Click([this, mode = mode](auto&&, auto&&) { ShowKept(mode); });
 	m_mode = static_cast<RouteMode>(std::clamp(unbox_value_or<int32_t>(Settings().TryLookup(L"mode"), 0), 0, 2));
+	StartTrips();
 	Find<Button>(L"SpotClose").Click([this](auto&&, auto&&) { Deselect(); });
 	Find<Button>(L"MeasureUndo").Click([this](auto&&, auto&&) {
 		if (m_line.size() > 2) m_line.resize(m_line.size() - 2);
@@ -1274,6 +1275,7 @@ void Chrome::Select(Spot const& spot, bool go)
 	m_more.clear();
 	WriteMore();
 	if (!spot.Name.empty() || (!spot.Kind.empty() && spot.Kind != L"here")) FindDetails(spot); // many places have no name
+	BeginDepartures();
 	EndSearch();
 	ShowBar(Bar::Spot);
 	Find<TextBlock>(L"SpotCopied").Text(L"\uE8C8");
@@ -1327,6 +1329,7 @@ void Chrome::Deselect()
 	m_map.ShowLine({});
 	if (m_below) { LeaveSpot(); return; }
 	m_spot.reset();
+	BeginDepartures();
 	m_map.HidePin();
 	ShowBar(Bar::Home);
 	Write();
@@ -1409,6 +1412,9 @@ void Chrome::LeaveSpot()
 	ShowBar(*m_below);
 	m_below.reset();
 	m_under.reset();
+	m_departing.Stop();
+	m_ride = nullptr;
+	DrawTrip();
 	ShowEnd();
 	if (m_from && m_to && !m_route && (IsHere(m_from) || IsHere(m_to))) FindRoute(m_goLive); // the user's place may be known by now
 }
@@ -1533,6 +1539,9 @@ void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 	m_vias.clear();
 	m_avoiding.Stop();
 	for (int i = 0; i < 3; ++i) m_options[size_t(i)] = DefaultOptions(static_cast<Cartograph::Maps::RouteMode>(i));
+	m_tripTime.reset();
+	m_tripArrive = false;
+	Find(L"TripPanel").Visibility(Visibility::Collapsed);
 	ShowTurns(false);
 	ShowAvoid(false);
 	m_map.IsFollowing(false);
@@ -1598,8 +1607,10 @@ void Chrome::EndRoute()
 	m_map.CancelRoutes();
 	m_route = nullptr;
 	m_choices.clear();
+	m_trips.clear();
 	m_map.ShowRoutes(m_choices, 0);
 	m_map.ShowLine({});
+	BeginDepartures();
 	if (!m_spot) { Deselect(); return; }
 	ShowBar(Bar::Spot);
 	m_map.ShowPin(m_spot->Latitude, m_spot->Longitude);
@@ -1718,7 +1729,15 @@ fire_and_forget Chrome::FindRoute(bool live)
 	int const mine = ++m_routes;
 	auto const time = Find<TextBlock>(L"RouteTime"), about = Find<TextBlock>(L"RouteAbout");
 	for (auto const& [name, mode] : { std::pair{ L"ByCar", RouteMode::Car }, { L"ByBike", RouteMode::Bike }, { L"OnFoot", RouteMode::Foot } })
-		Find<Primitives::ToggleButton>(name).IsChecked(mode == m_mode);
+		Find<Primitives::ToggleButton>(name).IsChecked(mode == m_mode && !m_transit);
+	Find<Primitives::ToggleButton>(L"ByTransit").IsChecked(m_transit);
+	Find(L"RouteAvoid").Visibility(m_transit ? Visibility::Collapsed : Visibility::Visible);
+	if (m_transit) Find(L"AvoidBar").Visibility(Visibility::Collapsed); // it is about roads
+	Find(L"RouteVias").Visibility(m_transit ? Visibility::Collapsed : Visibility::Visible);
+	WriteTripTime();
+	m_trips.clear();
+	m_legsOpen = false;
+	DrawTrip();
 	WriteEnds();
 	NameEnds();
 	m_route = nullptr;
@@ -1734,7 +1753,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 		bool installed = false;
 		for (auto const& r : m_map.Regions()) installed = installed || r.HasPlaces;
 		time.Text(L"Offline map required");
-		if (installed) Find(L"RouteState").Visibility(Visibility::Collapsed); // the empty field says it
+		if (installed || m_transit) Find(L"RouteState").Visibility(Visibility::Collapsed); // the empty field says it
 		co_return;
 	}
 	if ((IsHere(m_from) || IsHere(m_to)) && !m_here)
@@ -1745,6 +1764,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 		co_return;
 	}
 	time.Text(L"Searching\u2026");
+	if (m_transit) { FindTrips(0); co_return; }
 	Cartograph::Maps::Route route{ nullptr };
 	std::vector<Spot> ends{ Placed(*m_from) };
 	ends.insert(ends.end(), m_vias.begin(), m_vias.end());
@@ -1818,6 +1838,7 @@ void Chrome::Choose(size_t index)
 // Each route with its time, its main roads and a band that shows which kinds of road it takes, and for how long.
 void Chrome::ListRoutes()
 {
+	if (m_transit) { ListTrips(); return; }
 	auto const list = Find<StackPanel>(L"RouteOptions");
 	list.Children().Clear();
 	auto const shown = [](bool yes) { return yes ? Visibility::Visible : Visibility::Collapsed; };
@@ -1930,6 +1951,7 @@ void Chrome::ShowTurns(bool show)
 
 void Chrome::ListSteps()
 {
+	if (m_transit) return;
 	auto const list = Find<StackPanel>(L"RouteSteps");
 	list.Children().Clear();
 	if (!m_route || !Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value()) return;

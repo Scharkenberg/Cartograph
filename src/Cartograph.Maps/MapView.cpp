@@ -25,7 +25,7 @@ namespace
 	winrt::Windows::Foundation::DateTime ToTime(int64_t minute) { return winrt::clock::from_time_t(time_t(minute * 60)); }
 	int64_t ToMinute(winrt::Windows::Foundation::DateTime time) { return winrt::clock::to_time_t(time) / 60; }
 
-	winrt::Cartograph::Maps::ConnectionStop ToStop(carto::Call const& c)
+	winrt::Cartograph::Maps::ConnectionStop ToStop(carto::Halt const& c)
 	{
 		auto const at = ToSpot(c.at, {}, {});
 		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };

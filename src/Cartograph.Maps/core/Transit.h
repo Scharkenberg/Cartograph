@@ -25,13 +25,13 @@ namespace carto
 
 	enum class Vehicle : uint8_t { Walk, Train, Suburban, Subway, Tram, Bus, Ferry, Cable };
 
-	struct Call { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; }; // minutes since 1970
+	struct Halt { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; }; // minutes since 1970
 
 	struct Leg
 	{
 		Vehicle by{};
 		std::string line, toward, agency;
-		std::vector<Call> calls; // where it starts, stops in between, and ends
+		std::vector<Halt> calls; // where it starts, stops in between, and ends
 		std::vector<Point> way;
 		bool live{}, cancelled{}; // what a timetable cannot know
 		double meters{}; // of a walk, once it is known
