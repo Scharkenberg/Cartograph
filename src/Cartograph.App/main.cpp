@@ -326,11 +326,11 @@ struct App : ApplicationT<App>
 					if (aim) chrome->AimAt(spot);
 					else chrome->ShowSpot(spot);
 				}
-			if (auto const at = arguments.find(L"later="); at != arguments.npos) // hours from now; "arriveby" then
+			if (auto const later = arguments.find(L"later="); later != arguments.npos) // hours from now; "arriveby" then
 			{
 				co_await resume_after(std::chrono::seconds(4));
 				co_await resume_foreground(dispatcher);
-				chrome->SetTime(winrt::clock::now() + std::chrono::hours(_wtoi(arguments.c_str() + at + 6)), Has(L"arriveby"));
+				chrome->SetTime(winrt::clock::now() + std::chrono::hours(_wtoi(arguments.c_str() + later + 6)), Has(L"arriveby"));
 			}
 			if (Has(L"trip"))
 			{

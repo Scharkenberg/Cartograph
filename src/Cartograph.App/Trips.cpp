@@ -110,7 +110,7 @@ namespace
 		return calendar.GetDateTime();
 	}
 
-	void Pick(CalendarDatePicker const& day, TimePicker const& clock, DateTime time)
+	void SetPickers(CalendarDatePicker const& day, TimePicker const& clock, DateTime time)
 	{
 		Windows::Globalization::Calendar calendar;
 		calendar.ChangeClock(L"24HourClock");
@@ -702,7 +702,7 @@ void Chrome::WriteTripTime()
 	Find<Primitives::ToggleButton>(L"TripLeave").IsChecked(!m_tripArrive);
 	Find<Primitives::ToggleButton>(L"TripArrive").IsChecked(m_tripArrive);
 	m_settingTrip = true;
-	Pick(Find<CalendarDatePicker>(L"TripDay"), Find<TimePicker>(L"TripClock"), time);
+	SetPickers(Find<CalendarDatePicker>(L"TripDay"), Find<TimePicker>(L"TripClock"), time);
 	m_settingTrip = false;
 }
 
@@ -720,7 +720,7 @@ void Chrome::WriteDepartTime()
 	auto const time = m_departTime.value_or(winrt::clock::now());
 	Find<TextBlock>(L"DepartWhenText").Text(m_departTime ? L"From " + ClockAndDay(time, winrt::clock::now()) : L"Now");
 	m_settingTrip = true;
-	Pick(Find<CalendarDatePicker>(L"DepartDay"), Find<TimePicker>(L"DepartClock"), time);
+	SetPickers(Find<CalendarDatePicker>(L"DepartDay"), Find<TimePicker>(L"DepartClock"), time);
 	m_settingTrip = false;
 }
 

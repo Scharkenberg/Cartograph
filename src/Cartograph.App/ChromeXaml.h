@@ -394,7 +394,7 @@ LR"(
           <ToggleButton x:Name="OnFoot" ToolTipService.ToolTip="Walk" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
           <ToggleButton x:Name="RouteAvoid" Grid.Column="4" Width="50" Style="{StaticResource Filter}" AutomationProperties.Name="Route options" ToolTipService.ToolTip="Route options"><Grid><ContentControl x:Name="AvoidNone" Template="{StaticResource Sliders}" Foreground="{ThemeResource Ink}" IsTabStop="False"/><ContentControl x:Name="AvoidSome" Template="{StaticResource Sliders}" Foreground="{ThemeResource Way}" IsTabStop="False" Visibility="Collapsed"/></Grid></ToggleButton>
         </Grid>
-        <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
+)" LR"(        <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
           <Border x:Name="AvoidBar" Visibility="Collapsed" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1"><StackPanel>
             <StackPanel x:Name="AvoidPanel"/>
             <TextBlock x:Name="AvoidAbout" Text="Update offline map" FontSize="13" Foreground="{ThemeResource Accent}" Margin="44,0,14,4" Visibility="Collapsed"/>
