@@ -127,6 +127,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
   <ControlTemplate x:Key="KindNumber" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock FontSize="15" FontWeight="Bold" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" VerticalAlignment="Center" Text="12"/></Grid></ControlTemplate>
   <ControlTemplate x:Key="KindFuel" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M4,21 L4,4 A1,1 0 0 1 5,3 L13,3 A1,1 0 0 1 14,4 L14,21 Z M6,5.5 L6,10 L12,10 L12,5.5 Z" Fill="{TemplateBinding Foreground}"/><Path Data="M14,12 L16,12 L16,17.5 A1.5,1.5 0 0 0 19,17.5 L19,9 L16,6" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindCharging" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M14,2 L5,13.5 L11,13.5 L9.5,22 L19,10 L12.8,10 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="KindPlug" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M8.5,2.5 L8.5,8 M15.5,2.5 L15.5,8 M12,17.5 L12,22" Stroke="{TemplateBinding Foreground}" StrokeThickness="2"/><Path Data="M5,8 L19,8 L19,11 A7,7 0 0 1 5,11 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindHydrogen" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M3,4 L3,17 M12,4 L12,17 M3,10.5 L12,10.5" Stroke="{TemplateBinding Foreground}" StrokeThickness="2.4"/><Path Data="M15,14.5 L20,14.5 L20,17.5 L16,17.5 L16,21 L21,21" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindAll" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M4,4 h4 v4 h-4 Z M10,4 h4 v4 h-4 Z M16,4 h4 v4 h-4 Z M4,10 h4 v4 h-4 Z M10,10 h4 v4 h-4 Z M16,10 h4 v4 h-4 Z M4,16 h4 v4 h-4 Z M10,16 h4 v4 h-4 Z M16,16 h4 v4 h-4 Z" Fill="{TemplateBinding Foreground}"/></Canvas></ControlTemplate>
   <ControlTemplate x:Key="KindPost" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M3,5.5 L21,5.5 L21,18.5 L3,18.5 Z M3,6.5 L12,13.5 L21,6.5" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
@@ -432,6 +433,7 @@ LR"(
         <Button x:Name="DriveSound" Grid.Column="3" Style="{StaticResource Flat}" Width="60" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Voice" ToolTipService.ToolTip="Voice"><TextBlock x:Name="DriveSoundSign" Style="{StaticResource Glyph}" FontSize="22"/></Button>
         <Button x:Name="DriveBack" Grid.Column="2" Style="{StaticResource Flat}" Width="52" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Back" ToolTipService.ToolTip="Back"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE76B;"/></Button>
         <Button x:Name="DriveNext" Grid.Column="3" Style="{StaticResource Flat}" Width="52" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Next" ToolTipService.ToolTip="Next"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE76C;"/></Button>
+        <Button x:Name="DriveSearch" Grid.Column="4" Style="{StaticResource Flat}" Width="52" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" AutomationProperties.Name="Search along route" ToolTipService.ToolTip="Search along route"><TextBlock Style="{StaticResource Glyph}" FontSize="22" Text="&#xE721;"/></Button>
         <Button x:Name="DriveLive" Grid.Column="4" Style="{StaticResource Flat}" Width="64" HorizontalContentAlignment="Center" VerticalAlignment="Stretch" Background="{ThemeResource Way}" AutomationProperties.Name="Start from here" ToolTipService.ToolTip="Start from here"><Path Width="22" Height="22" Stretch="Uniform" Fill="White" Data="M16.5,1.5 L1.5,8 L8,10 L10,16.5 Z"/></Button>
       </Grid>
 
@@ -544,6 +546,9 @@ LR"(      <Grid x:Name="AlongBar" Visibility="Collapsed">
         <Border BorderBrush="{ThemeResource Line}" BorderThickness="1"><Grid x:Name="FuelGrid">
           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        </Grid></Border>
+        <Border x:Name="PlugBox" BorderBrush="{ThemeResource Line}" BorderThickness="1,0,1,1"><Grid x:Name="PlugGrid">
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
         </Grid></Border>
         <Button x:Name="PriceRow" Style="{StaticResource Row}" Height="48" Margin="-16,0,-16,8"><Grid>
           <ContentControl Template="{StaticResource KindMoney}" Foreground="{ThemeResource Soft}" IsTabStop="False" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-3,0,0,0"/>

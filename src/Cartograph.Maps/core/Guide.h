@@ -39,7 +39,7 @@ namespace carto
 	{
 		std::string street, number, postcode, town, hours, phone, website;
 		std::vector<std::pair<std::string, std::string>> more; // what else OpenStreetMap says, in its own words: "cuisine", "pizza"
-		uint8_t energies{}; // of a station, see Energy
+		uint16_t energies{}; // of a station, see Energy
 	};
 
 	struct Guide
@@ -85,7 +85,7 @@ namespace carto
 		struct WordBlock { uint64_t at; uint32_t size; std::string first; };
 		struct Hit { uint32_t item; float score; };
 		struct Item;
-		struct Place { Point at; uint32_t kind, town; Category category; uint8_t energies; std::string name; };
+		struct Place { Point at; uint32_t kind, town; Category category; uint16_t energies; std::string name; };
 
 		// The places of a category in a block of items. Those of the last category stay in memory: a map that moves asks for
 		// the same ones again and again.
@@ -93,7 +93,7 @@ namespace carto
 		std::vector<uint8_t> Block(uint64_t at, uint32_t size) const;
 		std::vector<Item> Items(size_t block, bool numbers = true) const; // numbers: also those of the houses
 		void OpenPlaces();
-		uint8_t Sells(size_t item, Category own) const;
+		uint16_t Sells(size_t item, Category own) const;
 		std::vector<Hit> Having(std::string const& word) const; // by item, each once
 
 		Read m_read;
@@ -106,7 +106,7 @@ namespace carto
 		std::vector<WordBlock> m_words;
 		std::vector<std::pair<std::string, Section>> m_sections;
 		std::vector<std::string> m_keys; // of the section "places"
-		std::vector<std::pair<uint32_t, uint8_t>> m_sells; // by item
+		std::vector<std::pair<uint32_t, uint16_t>> m_sells; // by item
 		std::vector<std::pair<uint64_t, uint32_t>> m_more; // place and size, for each block of items
 		mutable std::mutex m_lock;
 		mutable Category m_keptOf{};

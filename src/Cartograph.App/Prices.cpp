@@ -81,11 +81,11 @@ namespace
 std::vector<FuelName> const& Fuels()
 {
 	static std::vector<FuelName> const all{ { E5, L"E5", L"KindFuel" }, { E10, L"E10", L"KindFuel" }, { Diesel, L"Diesel", L"KindFuel" }, { Lpg, L"LPG", L"KindFuel" }, { Cng, L"CNG", L"KindFuel" },
-		{ Electric, L"Electric", L"KindCharging" }, { Hydrogen, L"Hydrogen", L"KindHydrogen" } };
+		{ Electric, L"Electric", L"KindCharging" }, { Hydrogen, L"Hydrogen", L"KindHydrogen" }, { Type2, L"Type 2", L"KindPlug" }, { Ccs, L"CCS", L"KindPlug" }, { Chademo, L"CHAdeMO", L"KindPlug" } };
 	return all;
 }
 
-uint32_t ChosenFuels() { return static_cast<uint32_t>(unbox_value_or<int32_t>(Settings().TryLookup(L"fuels"), 0)) & 127; }
+uint32_t ChosenFuels() { return static_cast<uint32_t>(unbox_value_or<int32_t>(Settings().TryLookup(L"fuels"), 0)) & 1023; }
 void KeepFuels(uint32_t fuels) { Settings().Insert(L"fuels", box_value(static_cast<int32_t>(fuels))); }
 
 Energies EnergiesOf(uint32_t fuels)
@@ -93,6 +93,7 @@ Energies EnergiesOf(uint32_t fuels)
 	auto all = Energies::None;
 	for (auto const& [fuel, energy] : { std::pair{ uint32_t(E5 | E10), Energies::Petrol }, { uint32_t(Diesel), Energies::Diesel }, { uint32_t(Lpg), Energies::Lpg }, { uint32_t(Cng), Energies::Cng }, { uint32_t(Electric), Energies::Electric }, { uint32_t(Hydrogen), Energies::Hydrogen } })
 		if (fuels & fuel) all = all | energy;
+	if (fuels & Electric) for (auto const& [plug, energy] : { std::pair{ uint32_t(Type2), Energies::Type2 }, { uint32_t(Ccs), Energies::Ccs }, { uint32_t(Chademo), Energies::Chademo } }) if (fuels & plug) all = all | energy;
 	return all;
 }
 
@@ -256,8 +257,6 @@ Station const* Prices::At(Spot const& spot) const
 
 namespace
 {
-	constexpr uint32_t Priced = E5 | E10 | Diesel | Lpg | Cng;
-
 	// The price of the first chosen fuel that it has, or else of the first one.
 	std::wstring Short(Station const& s, uint32_t all)
 	{

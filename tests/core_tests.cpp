@@ -1,5 +1,6 @@
 // Tests of the map core, for any compiler: a tile made here is read, turned into shapes, and drawn in software with the
 // same arithmetic as the shaders. With a path as argument the pictures are written there.
+#include "../src/Cartograph.Maps/core/Transit.h"
 #include "../src/Cartograph.Maps/core/Cover.h"
 #include "../src/Cartograph.Maps/core/Guidance.h"
 #include "../src/Cartograph.Maps/core/Index.h"
@@ -226,7 +227,7 @@ Picture Draw(Camera const& cam, std::vector<NamedTile> const& tiles, bool dark, 
 double FillArea(TileMesh const& m, Fill fill)
 {
 	double a = 0;
-	for (auto const& b : m.batches) if (b.line <= Line::Buildings) for (uint32_t i = 0; i < b.indexCount; i += 3)
+	for (auto const& b : m.batches) if (b.line <= Line::Platforms) for (uint32_t i = 0; i < b.indexCount; i += 3)
 	{
 		Vertex const* v[3];
 		for (int k = 0; k < 3; ++k) v[k] = &m.vertices[b.baseVertex + m.indices[b.firstIndex + i + k]];
@@ -369,21 +370,23 @@ int main(int argc, char** argv)
 		water.Add(1, { { { 250, 250 } } }, { { "kind", "lake" }, { "name", "Lake" } });
 		landuse.Add(3, { Rect(1000, 0, 1500, 500) }, { { "kind", "forest" } });
 		landuse.Add(3, { Rect(1000, 600, 1100, 700) }, { { "kind", "farmland" } });
+		landuse.Add(3, { Rect(3000, 600, 3200, 610) }, { { "kind", "platform" } });
 		building.Add(3, { Rect(2000, 0, 2100, 100) }, { { "kind", "building" } });
 		building.Add(3, { Rect(2000, 0, 2050, 50) }, { { "kind", "building_part" } });
 		building.Add(1, { { { 2050, 50 }, { 2060, 90 }, { -5, 90 } } }, { { "kind", "address" }, { "addr_housenumber", "12a" } });
 		road.Add(2, { { { 0, 2000 }, { 4096, 2000 } } }, { { "kind", "major_road" }, { "kind_detail", "secondary_link" }, { "name", "Ring" } });
 		road.Add(2, { { { 0, 3000 }, { 4096, 3000 } } }, { { "kind", "ferry" }, { "name", "Ferry" } });
+		road.Add(2, { { { 3000, 3500 }, { 3040, 3500 } } }, { { "kind", "path" }, { "kind_detail", "steps" } });
 		place.Add(1, { { { 2000, 2000 } } }, { { "kind", "locality" }, { "kind_detail", "town" }, { "name", "Smallville" } });
 		poi.Add(1, { { { 100, 100 } } }, { { "kind", "bus_stop" }, { "name", "Ring" } });
 		earth.Write(tile, "earth"); water.Write(tile, "water"); landuse.Write(tile, "landuse"); building.Write(tile, "buildings");
 		road.Write(tile, "roads"); place.Write(tile, "places"); poi.Write(tile, "pois");
 		TileMesh const m = BuildTile(tile);
-		CHECK(FillArea(m, Fill::Water) == 500 * 500 && FillArea(m, Fill::Green) == 500 * 500 && FillArea(m, Fill::Building) == 100 * 100 && FillArea(m, Fill::Built) == 0);
+		CHECK(FillArea(m, Fill::Water) == 500 * 500 && FillArea(m, Fill::Green) == 500 * 500 && FillArea(m, Fill::Building) == 100 * 100 && FillArea(m, Fill::Built) == 0 && FillArea(m, Fill::Platform) == 200 * 10);
 		auto const has = [&](Line line) { return std::any_of(m.batches.begin(), m.batches.end(), [&](Batch const& b) { return b.line == line; }); };
-		CHECK(has(Line::Medium) && has(Line::Waterway) && !has(Line::Minor) && !has(Line::Major));
+		CHECK(has(Line::Medium) && has(Line::Waterway) && has(Line::Ferry) && has(Line::Path) && has(Line::Steps) && !has(Line::Minor) && !has(Line::Major));
 		auto const named = [&](Text kind, std::string_view text) { return std::any_of(m.names.begin(), m.names.end(), [&](Name const& n) { return n.kind == kind && n.text == text; }); };
-		CHECK(m.names.size() == 3 && named(Text::Water, "Lake") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
+		CHECK(m.names.size() == 4 && named(Text::Water, "Lake") && named(Text::Road, "Ferry") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
 		CHECK(m.numbers.size() == 2 && m.TextOf(m.numbers[1]) == "12a" && m.numbers[0].x == 2050);
 		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
 	}
@@ -456,7 +459,7 @@ int main(int argc, char** argv)
 		Numbers const houses{ { "7", c.center }, { "7", c.center }, { "9", { c.center.x + 60 / c.Scale(), c.center.y } } };
 		CHECK(PlaceLabels(c, {}, shaper, Category::Other, Layers::Usual, houses).names == 2 && PlaceLabels(c, {}, shaper, Category::Other, Layers::Paths, houses).names == 0);
 		// Stations: a region's replace those of the tile, and only what fits to the car is there, with its price.
-		auto const place = [](TileMesh& m, int x, Category category, std::string_view name, std::string_view kind, uint8_t energies) {
+		auto const place = [](TileMesh& m, int x, Category category, std::string_view name, std::string_view kind, uint16_t energies) {
 			m.pois.push_back({ int16_t(x), 1000, uint32_t(m.poiText.size()), category, 20, uint8_t(name.size()), uint8_t(kind.size()), energies });
 			m.poiText.append(name).append(kind);
 		};
@@ -470,6 +473,9 @@ int main(int argc, char** argv)
 		CHECK(PlaceLabels(c, both, shaper, { Category::Other, Energy::Diesel }, Layers::Stations).spots.size() <= 1);
 		auto const electric = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Electric });
 		CHECK(electric.spots.size() == 1 && electric.spots[0].kind == "charging_station");
+		CHECK(Wanted(Category::Stations, Energy::Electric | Energy::Ccs).Has(Category::Charging, Energy::Electric)); // nobody noted its plugs
+		CHECK(!Wanted(Category::Charging, Energy::Electric | Energy::Ccs).Has(Category::Charging, Energy::Electric | Energy::Type2));
+		CHECK(Wanted(Category::Stations, Energy::Diesel | Energy::Electric | Energy::Ccs).Has(Category::Fuel, Energy::Diesel | Energy::Electric | Energy::Type2));
 		auto const gas = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }, Layers::All, {}, { { c.center, "0.99" } });
 		CHECK(gas.spots.size() == 1 && gas.spots[0].name == "Aral" && gas.vertices.size() > PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }).vertices.size());
 		// A place that is there stays there when the map is moved or zoomed in, whether it comes from a tile or a region.
@@ -529,6 +535,30 @@ int main(int argc, char** argv)
 		place(*own, 1060, Category::Fuel, "H2 Tankstelle", "fuel", Energy::Petrol); // the tile doesn't know better, the region does
 		place(*region, 1061, Category::Hydrogen, "H2 Tankstelle", "hydrogen_station", Energy::Hydrogen);
 		CHECK(PlaceLabels(c, both, shaper, Category::Fuel).spots.size() == 1 && PlaceLabels(c, both, shaper, Category::Hydrogen).spots.size() == 1);
+		for (auto const& platform : { Platform{ {}, "1", "Freiberg", Vehicle::Bus }, { {}, "14", "", Vehicle::Train }, { {}, "", "Thekla", Vehicle::Tram } })
+			CHECK(NameOf("Hennersdorf Erbgericht", platform) != "Hennersdorf Erbgericht" && StopOf(NameOf("Hennersdorf Erbgericht", platform)) == "Hennersdorf Erbgericht");
+		{
+			// A stop is one dot from afar. Close up, or with the pin on it, both of its sides are there.
+			auto const stop = std::make_shared<TileMesh>();
+			stop->fromRegion = true;
+			auto const add = [&](int x, std::string const& name, uint8_t rank) {
+				stop->pois.push_back({ int16_t(x), 2048, uint32_t(stop->poiText.size()), Category::Stops, rank, uint8_t(name.size()), 8, 66 });
+				stop->poiText += name + "bus_stop" + "Freiberg" + '\0';
+			};
+			add(2048, "Markt", 20);
+			add(2038, "Markt, Platform 1", Transit::PlatformRank);
+			add(2058, "Markt, Platform 2", Transit::PlatformRank);
+			Camera near;
+			near.width = 600; near.height = 800;
+			near.center = { (8800 + 0.5) / 16384, (5480 + 0.5) / 16384 };
+			near.zoom = 16;
+			std::vector<NamedTile> const one{ { { 14, 8800, 5480 }, stop } };
+			struct Blank : Shaper { Shape shape{ { { -1, -0.5f, 2, 1, 0, 0, 1, 1 } }, 2, 1 }; Shape const& Get(std::string const&, bool, bool) override { return shape; } } blank;
+			CHECK(PlaceLabels(near, one, blank).spots.size() == 1 && PlaceLabels(near, one, blank).spots[0].name == "Markt");
+			CHECK(PlaceLabels(near, one, blank, {}, Layers::All, {}, {}, {}, near.center).spots.size() == 2);
+			near.zoom = 16.5;
+			CHECK(PlaceLabels(near, one, blank).spots.size() == 2);
+		}
 		CHECK(StationKind("fuel", "H2 Tankstelle") == "hydrogen_station" && StationKind("fuel", "Total") == "fuel");
 		CHECK(CategoryOf("charging_station") == Category::Charging && CategoryOf("village") == Category::Other && CategoryOf("locksmith") == Category::Shops && CategoryOf("something") == Category::Services);
 		CHECK(KindsNamed("tankstelle").size() == 1 && KindsNamed("baeck")[0] == "bakery" && KindsNamed("frauenkirche").empty());

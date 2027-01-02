@@ -11,10 +11,12 @@
 #include <winrt/Windows.UI.Xaml.h>
 
 // What the user's car takes, as bits: E5 and E10 are both petrol, but have prices of their own.
-enum Fuel : uint32_t { E5 = 1, E10 = 2, Diesel = 4, Lpg = 8, Cng = 16, Electric = 32, Hydrogen = 64 };
+enum Fuel : uint32_t { E5 = 1, E10 = 2, Diesel = 4, Lpg = 8, Cng = 16, Electric = 32, Hydrogen = 64, Type2 = 128, Ccs = 256, Chademo = 512 };
+constexpr uint32_t Priced = E5 | E10 | Diesel | Lpg | Cng, Plugs = Type2 | Ccs | Chademo; // the plugs count only with Electric
 struct FuelName { Fuel is; wchar_t const* word; wchar_t const* icon; };
-std::vector<FuelName> const& Fuels();
+std::vector<FuelName> const& Fuels(); // the plugs last
 uint32_t ChosenFuels(); // from the settings; 0: all
+inline bool HavePrices(uint32_t fuels) { return !fuels || (fuels & Priced); } // no register tells those of the others
 void KeepFuels(uint32_t fuels);
 winrt::Cartograph::Maps::Energies EnergiesOf(uint32_t fuels);
 

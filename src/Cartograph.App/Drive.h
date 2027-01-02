@@ -22,6 +22,7 @@ struct Drive
 	std::function<void()> ended;          // by its own button
 	std::function<void()> live;           // wanted instead of the preview
 	std::function<void(winrt::Cartograph::Maps::Route const&)> overview; // all of it, until the map is brought back
+	std::function<void()> search;         // for a place to stop at
 	std::function<void()> resized;        // the sign
 	std::function<void(bool dark)> night; // it has become so, or day
 

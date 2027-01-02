@@ -105,12 +105,12 @@ namespace carto
 		Cursor c{ data };
 		for (uint32_t n = c.Count(); n; --n) m_keys.emplace_back(c.Text());
 		uint32_t item = 0;
-		for (uint32_t n = c.Count(); n; --n) { item += c.Small(); m_sells.push_back({ item, uint8_t(c.Small()) }); }
+		for (uint32_t n = c.Count(); n; --n) { item += c.Small(); m_sells.push_back({ item, uint16_t(c.Small()) }); }
 		uint64_t at = section->at + sizeof head + head;
 		for (uint32_t n = c.Count(); n; --n) { m_more.push_back({ at, c.Small() }); at += m_more.back().second; }
 	}
 
-	uint8_t Guide::Sells(size_t item, Category own) const
+	uint16_t Guide::Sells(size_t item, Category own) const
 	{
 		if (!IsStation(own)) return 0;
 		auto const it = std::lower_bound(m_sells.begin(), m_sells.end(), uint32_t(item), [](auto const& a, uint32_t b) { return a.first < b; });
