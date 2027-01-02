@@ -1,6 +1,7 @@
 // The signs on the map that are not letters: dots, the pin, the measured line and the user's place. Their shapes are distance
 // fields in the first rows of the letter texture, so they are drawn together with the names.
 #pragma once
+#include "Style.h"
 #include "Camera.h"
 #include <cstdint>
 #include <limits>
@@ -34,7 +35,9 @@ namespace carto
 		std::vector<Other> others; // the routes that were not chosen, and their numbers
 		struct Ride { std::vector<Point> line, stops; uint8_t vehicle; };
 		std::vector<Ride> rides; // a way by public transport; 0 walks
-		std::vector<Point> stops, dots; // the start of the route and where it stops; places that were found
+		struct Place { Point at; Category category{}; };
+		std::vector<Point> stops; // the start of the route and where it stops
+		std::vector<Place> dots; // places that were found
 		double accuracy{};                                          // of the user's place, in meters
 		double heading{ std::numeric_limits<double>::quiet_NaN() }; // radians, clockwise from north
 

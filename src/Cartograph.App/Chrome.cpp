@@ -919,6 +919,12 @@ void Chrome::WriteFilters()
 	SetText(Find<TextBlock>(L"NearFoldSign"), m_folded ? L"\uE70E" : L"\uE70D");
 }
 
+double Chrome::Across() const
+{
+	auto const v = Now();
+	return std::hypot(m_root.ActualWidth(), m_root.ActualHeight()) * 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom));
+}
+
 fire_and_forget Chrome::FindNear()
 {
 	using Cartograph::Maps::Highlight;
@@ -926,9 +932,8 @@ fire_and_forget Chrome::FindNear()
 	if (kind == Highlight::None || m_bar != Bar::Home) co_return;
 	int const mine = ++m_nears;
 	auto const v = Now();
-	double const across = std::hypot(m_root.ActualWidth(), m_root.ActualHeight()) * 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom));
 	std::vector<Spot> places;
-	try { for (auto const& s : co_await m_map.FindNearbyAsync(kind, v.latitude, v.longitude, std::clamp(across / 2, 15000.0, 100000.0))) places.push_back(s); }
+	try { for (auto const& s : co_await m_map.FindNearbyAsync(kind, v.latitude, v.longitude, std::clamp(Across() / 2, 15000.0, 100000.0))) places.push_back(s); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_nears || m_bar != Bar::Home || m_map.Highlighted() != kind) co_return;
 	m_near = std::move(places);
@@ -943,8 +948,10 @@ void Chrome::ListNear()
 	std::vector<Spot> shown;
 	for (auto const& s : m_near) if (InSight(s)) shown.push_back(s);
 	size_t const count = shown.size();
+	// No more than 200 are told, and then those at the edges may be missing.
+	bool const more = m_near.size() >= 200 && Meters(Now().latitude, Now().longitude, m_near.back().Latitude, m_near.back().Longitude) < Across() / 2;
 	auto const line = Find<TextBlock>(L"NearCount");
-	SetText(line, m_near.empty() ? Now().zoom < 14 ? L"Zoom in" : L"None nearby" : !count ? L"None in view, nearest:" : std::to_wstring(count) + (m_near.size() >= 200 ? L"+ in view" : L" in view"));
+	SetText(line, m_near.empty() ? Now().zoom < 14 ? L"Zoom in" : L"None nearby" : !count ? L"None in view, nearest:" : std::to_wstring(count) + (more ? L"+ in view" : L" in view"));
 	if (!count) shown.assign(m_near.begin(), m_near.begin() + std::min<size_t>(m_near.size(), 5));
 	auto const away = [this](Spot const& s) { return Meters(m_here->first, m_here->second, s.Latitude, s.Longitude); };
 	if (m_here) std::stable_sort(shown.begin(), shown.end(), [&](Spot const& a, Spot const& b) { return away(a) < away(b); });

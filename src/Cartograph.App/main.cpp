@@ -284,7 +284,9 @@ struct App : ApplicationT<App>
 				{
 					co_await resume_after(std::chrono::seconds(2));
 					co_await resume_foreground(dispatcher);
-					if (auto const button = chrome->Root().FindName(name).try_as<Controls::Button>()) Automation::Peers::ButtonAutomationPeer(button).Invoke();
+					auto const named = chrome->Root().FindName(name);
+					auto const list = named.try_as<Controls::Panel>(); // the first one of a list
+					if (auto const button = (list && list.Children().Size() ? list.Children().GetAt(0) : named).try_as<Controls::Button>()) Automation::Peers::ButtonAutomationPeer(button).Invoke();
 				}
 			}
 			if (auto const go = arguments.find(L"drive="); go != arguments.npos && swscanf_s(arguments.c_str() + go, L"drive=%lf", &latitude) == 1)

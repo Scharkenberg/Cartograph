@@ -165,6 +165,7 @@ private:
 	winrt::fire_and_forget FindNear(); // places of the chosen kind, around the middle of the map
 	void ListNear();
 	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot) const; // leaves out the tilt
+	double Across() const; // the map from corner to corner, in meters
 	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map
 	void ZoomBy(double step);
 	void NorthUp();

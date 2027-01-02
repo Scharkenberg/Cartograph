@@ -48,7 +48,7 @@ namespace carto
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
 		void SetRoute(std::vector<Point> route, std::vector<Point> stops, std::vector<Marks::Other> others) { Post([this, route = std::move(route), stops = std::move(stops), others = std::move(others)]() mutable { m_marks.route = std::move(route); m_marks.stops = std::move(stops); m_marks.others = std::move(others); m_dirty = true; }); }
 		void SetRides(std::vector<Marks::Ride> rides) { Post([this, rides = std::move(rides)]() mutable { m_marks.rides = std::move(rides); m_dirty = true; }); }
-		void SetDots(std::vector<Spot> dots) { Post([this, dots = std::move(dots)]() mutable { m_dots = std::move(dots); m_marks.dots.clear(); for (auto const& d : m_dots) m_marks.dots.push_back(d.at); m_dirty = true; }); }
+		void SetDots(std::vector<Spot> dots) { Post([this, dots = std::move(dots)]() mutable { m_dots = std::move(dots); m_marks.dots.clear(); for (auto const& d : m_dots) m_marks.dots.push_back({ d.at, CategoryOf(d.kind) }); m_dirty = true; }); }
 		void SetHere(std::optional<Point> at, double accuracy);
 		void SetHeading(double radians);
 		void Follow(bool follow);
