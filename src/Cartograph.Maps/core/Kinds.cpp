@@ -36,13 +36,13 @@ namespace carto
 				"speech_therapist occupational_therapist healthcare rehabilitation blood_donation counselling centre defibrillator massage audiologist birthing_centre hospice dialysis" },
 			{ Category::Money, "bank atm bureau_de_change money_transfer payment_terminal payment_centre money_lender pawnbroker" },
 			{ Category::Lodging, "hotel hostel motel guest_house lodging apartment chalet camp_site caravan_site alpine_hut wilderness_hut" },
-			{ Category::Leisure, "park garden playground pitch sports_centre stadium swimming_pool swimming_area swimming water_park fitness_centre fitness_station golf_course golf miniature_golf horse_riding ice_rink marina slipway track dance "
+			{ Category::Leisure, "park garden playground pitch climbing_rock sports_centre stadium swimming_pool swimming_area swimming water_park fitness_centre fitness_station golf_course golf miniature_golf horse_riding ice_rink marina slipway track dance "
 				"bowling_alley adult_gaming_centre amusement_arcade beach beach_resort sauna spa_resort picnic_site picnic_table bbq firepit dog_park nature_reserve bird_hide fishing escape_game trampoline_park disc_golf_course tanning_salon "
 				"bathing_place public_bath sports_hall resort leisure outdoor_seating shelter recreation_ground common hackerspace boat_rental casino gambling nightclub" },
 			{ Category::Culture, "museum theatre cinema arts_centre gallery art_gallery library planetarium community_centre events_venue concert_hall music_venue conference_centre exhibition_centre public_bookcase studio cultural_centre music_school" },
 			{ Category::Sights, "attraction castle monument memorial artwork viewpoint zoo theme_park aquarium place_of_worship church cathedral chapel mosque synagogue temple monastery ruins fort landmark archaeological_site manor tower "
 				"wayside_cross wayside_shrine boundary_stone city_gate citywalls building battlefield tomb wreck mine mine_shaft aircraft locomotive tank ship stone pillory cannon historic peak volcano cave_entrance waterfall spring hot_spring "
-				"rock climbing_rock cliff arch geyser windmill watermill lighthouse obelisk bridge observatory water_tower tree_row fountain" },
+				"rock cliff arch geyser windmill watermill lighthouse obelisk bridge observatory water_tower tree_row fountain" },
 			{ Category::Shops, "shop grocery clothing_store alcohol_shop laundry music car supermarket convenience clothes fashion shoes books book butcher florist hairdresser beauty mobile_phone jewelry greengrocer newsagent stationery tobacco "
 				"perfumery gift computer hifi garden_centre car_parts motorcycle travel_agency bookmaker lottery department_store mall furniture electronics hardware doityourself kiosk sports toys bicycle alcohol antiques appliance art baby_goods "
 				"bag bathroom_furnishing bed beverages boat boutique brewing_supplies camera candles cannabis caravan carpet charity cheese chocolate collector copyshop cosmetics craft curtain dairy deli doors dry_cleaning e-cigarette electrical "
