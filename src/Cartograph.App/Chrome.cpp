@@ -1002,6 +1002,9 @@ fire_and_forget Chrome::FindNear()
 	ListNear();
 }
 
+// The icon of a closed place is pale, so that the others stand out.
+static void Pale(Button const& row) { row.Content().as<Grid>().Children().GetAt(0).Opacity(0.4); }
+
 // Those in sight, or else where the nearest ones are.
 void Chrome::ListNear(bool again)
 {
@@ -1089,8 +1092,6 @@ std::wstring Chrome::OpenOf(Spot const& spot, bool& open, double ahead) const
 	return at == m_hours.end() || at->second.empty() ? L"" : OpenText(at->second, open, ahead);
 }
 
-// The icon of a closed place is pale, so that the others stand out.
-static void Pale(Button const& row) { row.Content().as<Grid>().Children().GetAt(0).Opacity(0.4); }
 
 // All kinds: above the saved places while nothing is typed, and to search along a route.
 void Chrome::ListKinds(StackPanel const& list, std::function<void(Cartograph::Maps::Highlight)> choose)
