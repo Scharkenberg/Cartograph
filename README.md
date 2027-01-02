@@ -31,7 +31,7 @@ The app keeps the logs of its last 8 runs, and opens with the log after a crash.
 - **Places**: `SpotTapped` and `SpotHeld` tell what was touched, `Highlighted` brings out a category, `SearchAsync` finds names without the network, and `GetDetailsAsync` tells more.
 - **Regions**: `DownloadRegionAsync` keeps the map of an area, at most 3,000 tiles with OpenFreeMap. `InstallRegionAsync` loads a ready-made region with every address, place and road. Both are in `LocalState\regions` and are drawn before the network is asked. Set `KeyAllowsOffline` only for a CARTO key whose terms permit it; the public ones do not.
 - **Routes**: `FindRouteAsync` works in installed regions, also across those that touch, and `ShowRoutes` draws the result with its alternatives.
-- **Public transport**: `GetDeparturesAsync` and `FindConnectionsAsync` ask Transitous, and without it the timetables that come with the regions. `UsesLiveTransport` turns Transitous off.
+- **Public transport**: `GetDeparturesAsync` and `FindConnectionsAsync` ask Transitous, and without it the timetables that come with the regions. `UsesLiveTransport` turns Transitous off. A chosen connection can remind its user to leave, change and get off: notifications that Windows holds (`Reminders.h`).
 - **Navigation**: `Guidance` turns positions into steps and tells the speed limit, `Guide` moves the map along. `AvoidsCarto` leaves CARTO's tiles out meanwhile, as its public terms forbid navigation in vehicles.
 - **Tracks**: `ShowTracks` draws them. The app records them as `.gpx` files in `LocalState\tracks`.
 

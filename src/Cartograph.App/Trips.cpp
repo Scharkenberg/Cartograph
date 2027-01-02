@@ -1,6 +1,7 @@
 // Public transport around the map: what leaves a stop, on its card, and connections in the place of the route's ways.
 #include "Chrome.h"
 #include "Kinds.h"
+#include "Reminders.h"
 #include "Signs.h"
 #include <algorithm>
 #include <cwctype>
@@ -722,6 +723,7 @@ fire_and_forget Chrome::RenewTrips()
 	{
 		auto const old = std::find_if(m_trips.begin(), m_trips.end(), [&](auto const& t) { return IsSame(t, c); });
 		if (IsSame(c, chosen)) chosen = c;
+		if (m_reminded && IsSame(c, m_reminded) && Remind(c)) m_reminded = c; // by the live times
 		if (old == m_trips.end()) m_trips.push_back(c);
 		else *old = c;
 	}
@@ -875,6 +877,30 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 	auto const style = StyleOf(m_root, L"Row");
 	auto const show = [this](ConnectionStop const& stop) { ShowHalt(stop); };
 	auto const city = SharedCity(trip);
+	bool const reminded = m_reminded && IsSame(trip, m_reminded);
+	if (trip.Arrives() > winrt::clock::now() && (trip.Legs().Size() > 1 || trip.Legs().GetAt(0).By != Vehicle::Walk))
+	{
+		Grid line;
+		AddColumns(line, { 84, 20, 0 });
+		auto const sign = Icon(reminded ? L"\uE73E" : L"\uE823", 16);
+		sign.HorizontalAlignment(HorizontalAlignment::Center);
+		Put(line, sign, 1);
+		auto const text = Words(reminded ? L"Reminders on" : L"Remind me", 13, reminded);
+		text.Margin({ 12, 0, 0, 0 });
+		Put(line, text, 2);
+		Button remind;
+		remind.Name(L"Remind");
+		remind.Style(style);
+		remind.Height(40);
+		remind.Content(line);
+		remind.Click([this, trip, reminded, text](auto&&, auto&&) {
+			if (reminded) ForgetReminders();
+			else if (!Remind(trip)) { text.Text(L"Notifications are off in Windows"); return; }
+			m_reminded = reminded ? nullptr : trip;
+			ListTrips();
+		});
+		list.Children().Append(remind);
+	}
 	uint32_t index = 0;
 	for (auto const& leg : trip.Legs())
 	{
