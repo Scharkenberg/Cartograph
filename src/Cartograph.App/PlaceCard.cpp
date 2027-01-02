@@ -369,7 +369,7 @@ void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictiona
 
 	std::wstring who;
 	for (auto const key : { L"brand", L"operator", L"network" }) // a filling station's operator is its tenant
-		if (auto const v = Listed(Get(more, key)); !v.empty() && !(spot.Kind == L"fuel" && key == std::wstring_view(L"operator")) && v != spot.Name && who.find(v) == who.npos) Add(who, v);
+		if (auto const v = Listed(Get(more, key)); !v.empty() && !(spot.Kind == L"fuel" && key == std::wstring_view(L"operator")) && v != Listed(std::wstring(spot.Name)) && who.find(v) == who.npos) Add(who, v);
 	// At a charger or a cash machine, whose it is and how to pay decides whether one's card works.
 	bool const cards = spot.Kind == L"charging_station" || spot.Kind == L"atm";
 	(cards ? first : w).Line(L"\uE8C7", Payments(more));

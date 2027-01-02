@@ -56,7 +56,7 @@ namespace carto
 		constexpr std::pair<std::string_view, std::string_view> Phrases[]{
 			{ "gas station|petrol station|filling station|petrol|diesel|tankstelle|tanken", "fuel" }, { "charging|charger|ev charging|ladesaule|ladesaeule|ladestation", "charging_station" }, { "hydrogen|wasserstoff", "hydrogen_station" },
 			{ "parkplatz|parkhaus|car park|parking lot", "parking" }, { "rastplatz|raststatte|raststaette|rest stop", "rest_area services" }, { "toilet|wc|restroom|toilette|klo", "toilets" }, { "geldautomat|cash machine|cash", "atm" },
-			{ "sparkasse", "bank atm" }, { "apotheke|drugstore", "pharmacy chemist" }, { "drogerie", "chemist" }, { "arzt|doctor|hausarzt", "doctors clinic" }, { "zahnarzt", "dentist" }, { "tierarzt|vet", "veterinary" },
+			{ "sparkasse", "bank atm" }, { "apotheke", "pharmacy" }, { "drugstore", "pharmacy chemist" }, { "drogerie", "chemist" }, { "arzt|doctor|hausarzt", "doctors clinic" }, { "zahnarzt", "dentist" }, { "tierarzt|vet", "veterinary" },
 			{ "krankenhaus|klinik", "hospital clinic" }, { "defibrillator|aed", "defibrillator" }, { "optiker", "optician" },
 			{ "backerei|baeckerei|backer|baecker", "bakery" }, { "imbiss|takeaway|doner|doener", "fast_food" }, { "essen|food", "restaurant fast_food" }, { "kneipe", "pub bar" }, { "eis|eisdiele|ice cream", "ice_cream" }, { "biergarten|beer garden", "biergarten" },
 			{ "supermarkt|groceries|lebensmittel|einkaufen", "supermarket convenience" }, { "fleischer|metzger", "butcher" }, { "friseur|barber", "hairdresser" }, { "baumarkt|diy", "doityourself hardware" }, { "buchhandlung|bookshop|bookstore", "books" },
@@ -96,8 +96,8 @@ namespace carto
 	{
 		static auto const all = [] {
 			std::unordered_map<std::string_view, int> map;
-			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital castle zoo theme_park stadium", ' ')) map.emplace(word, 0);
-			for (auto const word : Split("museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
+			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium", ' ')) map.emplace(word, 0);
+			for (auto const word : Split("castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
 			for (auto const word : Split("charging_station parking parking_entrance parking_space bicycle_parking motorcycle_parking atm post_box parcel_locker toilets recycling vending_machine picnic_table picnic_site playground pitch shelter bbq firepit "
 				"fitness_station defibrillator artwork memorial wayside_cross wayside_shrine boundary_stone stone fountain drinking_water water_point information bicycle_rental bicycle_repair_station public_bookcase outdoor_seating garden subway_entrance train_station_entrance", ' ')) map.emplace(word, 3);
 			return map;
