@@ -231,6 +231,7 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
 	std::wstring m_nearRows; // what their list shows
 	int m_nears{}; // searches for them so far
+	size_t m_nearRowsMost{ 50 }; // grows when the list is scrolled to its end
 	bool m_nearMost{}; // there are more than FindNearbyAsync gives
 	std::unordered_map<std::wstring, int> m_posts; // how many more chargers stand beside one, by point and name
 	struct Known { winrt::hstring hours; std::wstring gist; };
