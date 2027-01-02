@@ -13,11 +13,7 @@ LR"(
             <TextBlock x:Name="DriveMeters" FontSize="44" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextLineBounds="TrimToBaseline" VerticalAlignment="Bottom" Margin="0,0,0,8"/>
             <TextBlock x:Name="DriveUnit" FontSize="22" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextLineBounds="TrimToBaseline" VerticalAlignment="Bottom" Margin="6,0,0,8"/>
           </StackPanel>
-          <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-            <StackPanel x:Name="DriveShields" Orientation="Horizontal"/>
-            <TextBlock x:Name="DriveRoad" Grid.Column="1" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
-          </Grid>
+          <RichTextBlock x:Name="DriveRoad" FontSize="20" FontWeight="SemiBold" Foreground="{ThemeResource Ink}" IsTextSelectionEnabled="False" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="DriveToward" FontSize="16" Foreground="{ThemeResource Ink}" TextTrimming="CharacterEllipsis" MaxLines="1"/>
         </StackPanel>
         <StackPanel x:Name="DriveBeacons" Grid.Column="2" VerticalAlignment="Center" Margin="0,0,16,0">

@@ -6,6 +6,7 @@
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.h>
+#include <winrt/Windows.UI.Xaml.Documents.h>
 
 using namespace winrt;
 using namespace Windows::UI::Xaml;
@@ -373,18 +374,31 @@ void Drive::WriteSign()
 	m_shown = m_state.Step;
 	Paint(step);
 	ShowTurn(Find<ContentControl>(L"DriveIcon"), m_root.Resources(), step);
-	auto const shields = Find<StackPanel>(L"DriveShields");
-	shields.Children().Clear();
-	auto const numbers = Numbers(step.Ref);
-	for (size_t i = 0; i < numbers.size() && i < 2; ++i) shields.Children().Append(Shield(numbers[i], 18));
-	bool const end = step.Turn == RouteTurn::Arrive || step.Turn == RouteTurn::Stop;
+	bool const end = step.Turn == RouteTurn::Arrive || step.Turn == RouteTurn::Stop, ramp = step.Turn == RouteTurn::RampLeft || step.Turn == RouteTurn::RampRight || step.Turn == RouteTurn::Merge;
 	std::vector<std::wstring> ends;
 	for (auto const& e : m_stops) ends.emplace_back(e.Name);
-	auto const road = WayOn(m_steps, next, ends);
-	SetText(Find<TextBlock>(L"DriveRoad"), road);
+	std::wstring road = WayOn(m_steps, next, ends), line;
+	if (int const side = end ? SideOf(step) : 0) line = side > 0 ? L"On the right" : L"On the left";
+	else if (!end && road != step.Toward) line = step.Toward;
+	if (ramp && !line.empty()) std::swap(road, line); // as on the signs there, where it leads comes first
+	// The numbers stand in the line, so that a long name has all of the next one.
+	Documents::Paragraph words;
+	auto const numbers = Numbers(step.Ref);
+	for (size_t i = 0; i < numbers.size() && i < 2; ++i)
+	{
+		auto const shield = Shield(numbers[i], 18);
+		shield.Margin({ 0, 0, 6, -5 });
+		Documents::InlineUIContainer box;
+		box.Child(shield);
+		words.Inlines().Append(box);
+	}
+	Documents::Run name;
+	name.Text(road);
+	words.Inlines().Append(name);
+	auto const text = Find<RichTextBlock>(L"DriveRoad");
+	text.Blocks().Clear();
+	text.Blocks().Append(words);
 	auto const toward = Find<TextBlock>(L"DriveToward");
-	int const side = end ? SideOf(step) : 0;
-	std::wstring const line = end ? side > 0 ? L"On the right" : side < 0 ? L"On the left" : L"" : road != step.Toward ? std::wstring(step.Toward) : L"";
 	SetText(toward, line);
 	Show(toward, !line.empty());
 	resized(); // the colors of the clock
