@@ -402,15 +402,19 @@ namespace winrt::Cartograph::Maps::implementation
 			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360, WayOf(s.kind) });
 		}
 		m_steps = single_threaded_vector(std::move(steps)).GetView();
+		// A few meters of a path at its end are not worth a word, those of a ferry are.
+		for (uint32_t bit = 0; bit < m_route.against.size(); ++bit)
+			if (m_route.against[bit] > ((1u << bit) & (carto::Avoid::Tolls | carto::Avoid::Motorways | carto::Avoid::Ferries) ? 0 : 20)) m_against |= 1u << bit;
 	}
 
-	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> MapView::FindRouteAsync(array_view<double const> places, RouteMode mode, double heading)
+	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> MapView::FindRouteAsync(array_view<double const> places, RouteMode mode, double heading, RouteOptions options)
 	{
 		std::vector<carto::Point> through;
 		for (uint32_t i = 0; i + 1 < places.size(); i += 2) through.push_back(carto::FromLatLon(places[i], places[i + 1]));
+		carto::Avoid const avoid{ static_cast<uint8_t>(static_cast<uint32_t>(options.Avoid) & 127), static_cast<uint8_t>(std::clamp(options.MaxClimb, 0., 99.)), static_cast<uint8_t>(std::clamp(options.MaxDescent, 0., 99.)) };
 		auto const regions = m_regions;
 		co_await resume_background();
-		auto route = through.size() > 1 ? regions->Way(through, static_cast<carto::Travel>(mode), heading * carto::Pi / 180) : std::nullopt;
+		auto route = through.size() > 1 ? regions->Way(through, static_cast<carto::Travel>(mode), heading * carto::Pi / 180, avoid) : std::nullopt;
 		if (!route) co_return nullptr;
 		co_return make<implementation::Route>(std::move(*route));
 	}

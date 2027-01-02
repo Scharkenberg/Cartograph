@@ -238,6 +238,14 @@ struct App : ApplicationT<App>
 			if (Has(L"foot")) chrome->SetMode(Cartograph::Maps::RouteMode::Foot);
 			if (auto const from = arguments.find(L"from="); from != arguments.npos && swscanf_s(arguments.c_str() + from, L"from=%lf,%lf", &latitude, &longitude) == 2)
 				chrome->StartRoute(Cartograph::Maps::Spot{ L"", L"", latitude, longitude }, chrome->Chosen());
+			if (Has(L"avoid")) // "avoid=traits,climb,descent", else only the options
+			{
+				unsigned traits = 0;
+				double climb = 0, descent = 0;
+				if (auto const at = arguments.find(L"avoid="); at != arguments.npos) swscanf_s(arguments.c_str() + at, L"avoid=%u,%lf,%lf", &traits, &climb, &descent);
+				chrome->ShowAvoid(true);
+				if (traits || climb > 0 || descent > 0) { chrome->Avoid({ static_cast<Cartograph::Maps::RoadTraits>(traits), climb, descent }); chrome->ShowAvoid(true); }
+			}
 			if (Has(L"tohere")) chrome->StartRoute({}, chrome->Chosen());
 			if (Has(L"turns")) chrome->ShowTurns(true);
 			for (bool const aim : { true, false })

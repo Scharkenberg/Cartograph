@@ -15,12 +15,20 @@ namespace winrt::Cartograph::Maps::implementation
 		double West() const { return m_west; }
 		double North() const { return m_north; }
 		double East() const { return m_east; }
+		RoadTraits Against() const { return static_cast<RoadTraits>(m_against); }
+		bool LacksRoadData() const { return m_route.unknown; }
+		bool HasHeights() const { return m_route.hasHeights; }
+		double Climb() const { return m_route.climb; }
+		double Descent() const { return m_route.descent; }
+		double SteepestClimb() const { return m_route.up; }
+		double SteepestDescent() const { return m_route.down; }
 		carto::Route const& Get() const { return m_route; }
 
 	private:
 		carto::Route m_route;
 		Windows::Foundation::Collections::IVectorView<RouteStep> m_steps;
 		double m_south{}, m_west{}, m_north{}, m_east{};
+		uint32_t m_against{};
 	};
 
 	struct MapView : MapViewT<MapView>
@@ -40,8 +48,8 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> GetAddressesAsync(Spot street);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::IReference<Spot>> GetClosestAsync(double latitude, double longitude);
-		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan("")); }
-		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode, double heading);
+		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan(""), {}); }
+		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode, double heading, RouteOptions options);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route>> FindAlternativesAsync(Cartograph::Maps::Route route);
 		void CancelRoutes() { m_regions->GiveUp(); }
 		void ShowRoutes(Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Route> const& routes, uint32_t chosen);

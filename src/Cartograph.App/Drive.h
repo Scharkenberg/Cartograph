@@ -27,7 +27,7 @@ struct Drive
 	std::function<void(bool dark)> night; // it has become so, or day
 
 	// The stops and the destination, for when another way has to be found.
-	void Start(winrt::Cartograph::Maps::Route route, std::vector<winrt::Cartograph::Maps::Spot> stops, winrt::Cartograph::Maps::RouteMode mode, Kind kind);
+	void Start(winrt::Cartograph::Maps::Route route, std::vector<winrt::Cartograph::Maps::Spot> stops, winrt::Cartograph::Maps::RouteMode mode, winrt::Cartograph::Maps::RouteOptions const& options, Kind kind);
 	void Stop();
 	bool IsOn() const { return m_on; }
 	bool KeepsGoing() const { return m_on && m_session; } // with the screen off
@@ -74,6 +74,7 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr };
 	winrt::Cartograph::Maps::Guidance m_guidance{ nullptr };
 	winrt::Cartograph::Maps::RouteMode m_mode{};
+	winrt::Cartograph::Maps::RouteOptions m_options{}; // also of the routes found on the way
 	std::vector<winrt::Cartograph::Maps::Spot> m_stops; // still ahead when the route was found
 	winrt::Cartograph::Maps::GuidanceState m_state{};
 	std::vector<winrt::Cartograph::Maps::RouteStep> m_steps;

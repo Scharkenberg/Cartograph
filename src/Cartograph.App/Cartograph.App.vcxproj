@@ -24,6 +24,7 @@
     <ClCompile Include="Chrome.cpp" />
     <ClCompile Include="Drive.cpp" />
     <ClCompile Include="Signs.cpp" />
+    <ClCompile Include="RouteOptions.cpp" />
     <ClCompile Include="Voice.cpp" />
     <ClCompile Include="Kinds.cpp" />
     <ClCompile Include="LogPage.cpp" />
