@@ -651,6 +651,7 @@ void Chrome::Clear()
 	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, m_right + 72, sheet + (m_wide ? m_bottom + 28 : 28) });
 	if (m_bar == Bar::Area) WriteArea();
 	Find(L"Scale").Margin({ m_left + 12, 0, 0, (m_wide ? m_bottom : sheet) + 10 });
+	Find(L"DriveLimit").Margin({ m_left + 12, 0, 0, (m_wide ? m_bottom : sheet) + 10 });
 }
 
 // ---- the map ----

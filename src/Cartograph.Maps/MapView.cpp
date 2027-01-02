@@ -646,7 +646,7 @@ namespace winrt::Cartograph::Maps::implementation
 		auto const p = m_guidance.Update(carto::FromLatLon(latitude, longitude), accuracy, heading * carto::Pi / 180, speed);
 		auto const at = ToSpot(p.at, {}, {});
 		return { static_cast<uint32_t>(p.step), p.meters, p.left, p.seconds, at.Latitude, at.Longitude, p.bearing * 180 / carto::Pi, p.along, static_cast<uint32_t>(p.point),
-			static_cast<uint32_t>(p.stops), static_cast<uint32_t>(p.beacons), p.then, p.off, p.arrived, static_cast<GuidanceCall>(p.call) };
+			static_cast<uint32_t>(p.stops), static_cast<uint32_t>(p.beacons), static_cast<uint32_t>(p.limit), p.then, p.off, p.arrived, static_cast<GuidanceCall>(p.call) };
 	}
 
 	GuidancePoint Guidance::At(double meters) const

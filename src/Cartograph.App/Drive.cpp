@@ -111,6 +111,7 @@ void Drive::Stop()
 	if (!m_on) return;
 	m_on = false;
 	crashlog::Write(L"drive: ends");
+	Show(Find(L"DriveLimit"), false);
 	m_ticking.Stop();
 	m_voice.Stop();
 	m_location.Precise(false);
@@ -404,6 +405,11 @@ void Drive::Write()
 	Show(Find(L"DrivePace"), m_kind == Kind::Simulated || m_mode != RouteMode::Foot);
 	SetText(Find<TextBlock>(L"DriveSpeed"), m_kind == Kind::Simulated ? std::to_wstring(m_pace) + L"\u00D7" : IsLost() ? std::wstring(L"\u2013") : std::to_wstring(int(m_speed * 3.6 + 0.5)));
 	Show(Find(L"DriveSpeedUnit"), m_kind == Kind::Live);
+	uint32_t const limit = m_state.HasArrived || IsLost() ? 0 : m_state.Limit;
+	Show(Find(L"DriveLimit"), limit > 0);
+	SetText(Find<TextBlock>(L"DriveLimitText"), std::to_wstring(limit));
+	if (limit && m_kind == Kind::Live && m_speed * 3.6 > limit + 3) Find<TextBlock>(L"DriveSpeed").Foreground(SolidColorBrush({ 255, 224, 32, 44 }));
+	else Find<TextBlock>(L"DriveSpeed").ClearValue(TextBlock::ForegroundProperty());
 	SetText(Find<TextBlock>(L"DriveSoundSign"), m_mute ? L"\uE74F" : L"\uE767");
 }
 

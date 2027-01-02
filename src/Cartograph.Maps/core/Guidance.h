@@ -16,6 +16,7 @@ namespace carto
 		double along{};   // meters from the start
 		size_t point{};   // of the route's line, the last one passed
 		size_t stops{};   // passed so far
+		int limit{};      // km/h, 0 when it is not known or there is none
 		int beacons{};    // 3, 2, 1: as on the posts before a motorway's exit; 0 when the turn is far
 		bool then{};      // the step after the next one follows at once
 		bool off{}, arrived{};

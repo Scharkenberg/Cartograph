@@ -118,6 +118,7 @@ namespace Cartograph.Maps
 		UInt32 Passed; // points of the route's line, for MapView.Guide
 		UInt32 Stops; // passed so far
 		UInt32 Beacons; // 3, 2, 1 as on the posts before a motorway's exit; 0 when the next step is far
+		UInt32 Limit; // km/h, 0 when it is not known or there is none
 		Boolean ThenAtOnce; // the step after the next one follows at once
 		Boolean IsOff; // the route was left; time to find another
 		Boolean HasArrived;

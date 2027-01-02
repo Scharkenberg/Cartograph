@@ -52,6 +52,7 @@ namespace carto
 			roads->m_knows = true;
 			for (auto& p : roads->m_profiles) p.is = uint8_t(c.Small());
 			for (auto& b : roads->m_blocks) { b.heightsAt = at; at += b.heightsSize = c.Small(); roads->m_hasHeights |= b.heightsSize > 0; }
+			if (!c.Ends()) for (auto& p : roads->m_profiles) { p.limit = uint8_t(c.Small()); p.limitBack = uint8_t(c.Small()); }
 		}
 		roads->m_read = std::move(read);
 		return roads;
@@ -732,6 +733,7 @@ namespace carto
 					double const from = i ? 0 : leg.from, to = i + 1 < ways.size() ? 1 : leg.to;
 					if (from > 0 || to < 1) line = Cut(line, from, to);
 					if (!i && route.line.size() == 1 && route.steps.size() == 1) route.line[0] = line[0];
+					if (uint8_t const limit = arc.back ? profile.limitBack : profile.limit; by == Travel::Car && (route.limits.empty() || route.limits.back().second != limit)) route.limits.emplace_back(route.line.size() - 1, limit);
 					route.line.insert(route.line.end(), line.begin() + 1, line.end());
 					double const meters = arc.decimeters / 10. * (to - from), seconds = Seconds(w, arc) * (to - from) + (i && seen.node.lights ? by == Travel::Car ? 10 : 5 : 0);
 					if (told != route.steps.size()) { told = route.steps.size(); of = {}; }

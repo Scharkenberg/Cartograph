@@ -569,6 +569,12 @@ static void Drive(std::vector<std::shared_ptr<Roads>> const& regions, string con
 	if (!route) { printf(", no way\n"); return; }
 	printf(", %.1f km, %.1f s, %zu points, %zu steps\n", route->meters / 1000, route->seconds, route->line.size(), route->steps.size());
 	if (route->hasHeights) printf("    %.0f m up, %.0f m down, at most %d %% and %d %%\n", route->climb, route->descent, route->up, route->down);
+	if (!route->limits.empty())
+	{
+		printf("    limits:");
+		for (auto const& [point, limit] : route->limits) printf(" %d", limit);
+		printf("\n");
+	}
 	for (auto const& [name, bit] : bits) if (double const m = route->against[size_t(std::countr_zero(unsigned(bit)))]; m > 0) printf("    still %.0f m of %s\n", m, name.c_str());
 	if (double const m = route->against[7]; m > 0) printf("    still %.0f m too steep\n", m);
 	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive", "stop", "ramp on the left", "ramp on the right", "merge" };

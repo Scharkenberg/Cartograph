@@ -92,6 +92,25 @@ struct Network
 		// For bikes: a big road where they have no part of their own.
 		if ((p.kind <= RoadKind::Secondary || Is(highway, { "trunk_link", "primary_link", "secondary_link" })) && !Has({ "cycleway", "cycleway:both", "cycleway:right" }, { "lane", "track", "share_busway", "shared_lane" }) && !Has({ "bicycle_road", "cyclestreet" }, { "yes" })) p.is |= Avoid::Busy;
 
+		// What the signs say, unless they change with the traffic.
+		if (p.car && !ferry && !Is(t["maxspeed:variable"], { "yes", "obstruction", "peak_traffic", "weather", "environment" }))
+		{
+			auto const Limit = [&](char const* key, uint8_t otherwise) {
+				auto const v = t[key];
+				if (!v) return otherwise;
+				if (Is(v, { "none" })) return uint8_t(255);
+				if (Is(v, { "walk", "DE:walk", "DE:living_street" })) return uint8_t(7);
+				if (Is(v, { "DE:urban" })) return uint8_t(50);
+				if (Is(v, { "DE:rural" })) return uint8_t(100);
+				char* end{};
+				long const number = std::strtol(v, &end, 10);
+				return uint8_t(!*end && number > 0 && number < 255 ? number : 0);
+			};
+			uint8_t const both = Limit("maxspeed", Is(highway, { "living_street" }) ? 7 : 0);
+			p.limit = Limit("maxspeed:forward", both);
+			p.limitBack = Limit("maxspeed:backward", both);
+		}
+
 		auto const one = t["oneway"];
 		bool const against = Is(one, { "-1", "reverse" });
 		if (against || Is(one, { "yes", "1", "true" }) || ((p.kind == RoadKind::Motorway || p.roundabout || Is(highway, { "motorway_link" })) && !Is(one, { "no" })))
@@ -186,7 +205,7 @@ struct Network
 			if (!alone[i][0] && !alone[i][1] && !alone[i][2]) continue;
 			++closedOff;
 			auto p = lines[edges[i].line].profile;
-			if (alone[i][0]) p.car = p.carBack = 0;
+			if (alone[i][0]) p.car = p.carBack = p.limit = p.limitBack = 0;
 			if (alone[i][1]) p.bike = p.bikeBack = 0;
 			if (alone[i][2]) p.foot = 0;
 			lines.push_back({ lines[edges[i].line].id, p, lines[edges[i].line].name, {} });
@@ -408,6 +427,7 @@ struct Network
 			shapeBlocks.insert(shapeBlocks.end(), b.begin(), b.end());
 			for (auto const v : { uint64_t(a.size()), uint64_t(b.size()), uint64_t(low.x), uint64_t(low.y), uint64_t(high.x - low.x), uint64_t(high.y - low.y) }) Num(dir, v);
 		}
+		for (auto const& p : profiles) { Num(tail, p.limit); Num(tail, p.limitBack); }
 		dir.insert(dir.end(), tail.begin(), tail.end());
 		auto out = Zip(dir);
 		size = uint32_t(out.size());

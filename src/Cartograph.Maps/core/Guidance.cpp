@@ -78,6 +78,8 @@ namespace carto
 		// A little ahead, so that the map begins to turn with the road.
 		Point const ahead = At(m_at + std::clamp(speed, 8.0, 30.0)).first;
 		now.bearing = ahead.x != now.at.x || ahead.y != now.at.y ? std::atan2(ahead.x - now.at.x, now.at.y - ahead.y) : At(m_at).second;
+		if (auto const next = std::upper_bound(m_route.limits.begin(), m_route.limits.end(), now.point, [](size_t at, auto const& l) { return at < l.first; }); next != m_route.limits.begin() && !m_astray)
+			now.limit = std::prev(next)->second % 255;
 		if (m_astray)
 		{
 			now.at = p;

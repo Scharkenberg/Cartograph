@@ -3,7 +3,7 @@
 // They follow the directory in a region file (Guide.h): their own directory of GuideHead::roads bytes, then the blocks.
 //   directory: profiles (kind, km/h by car there and back, by bike there and back, on foot, roundabout), node blocks (size,
 //              size of the shapes, x, y, width, height of everything in it); since 2027 also what each profile is (Is...) and
-//              the sizes of the blocks of heights. Then the blocks of nodes, those of shapes and those of heights.
+//              the sizes of the blocks of heights, and then the speed limit of each profile there and back. Then the blocks of nodes, those of shapes and those of heights.
 //   nodes:     where roads meet, in the order of a curve that keeps neighbors together, PerBlock in each block. x and y in the
 //              block; arcs << 4 | has bans << 3 | closed to cars << 2 | outside the region << 1 | traffic lights; each arc: step
 //              to the other node, decimeters, profile << 1 | against the drawn direction; with bans: how many, and the pairs of
@@ -58,6 +58,7 @@ namespace carto
 		double climb{}, descent{}; // meters
 		std::vector<std::pair<double, double>> profile; // meters along the way, and the height there
 		uint8_t up{}, down{}; // the steepest, in percent
+		std::vector<std::pair<size_t, uint8_t>> limits; // for cars: from this point of the line on, as in Roads::Profile
 	};
 
 	struct Roads
@@ -69,6 +70,7 @@ namespace carto
 			RoadKind kind{};
 			uint8_t car{}, carBack{}, bike{}, bikeBack{}, foot{}, roundabout{}; // km/h, 0: not allowed
 			uint8_t is{}; // the first four of Avoid
+			uint8_t limit{}, limitBack{}; // km/h as on the signs, 0: not known, 255: none
 			uint8_t Speed(Travel by, bool back) const { return by == Travel::Car ? back ? carBack : car : by == Travel::Bike ? back ? bikeBack : bike : foot; }
 			auto operator<=>(Profile const&) const = default;
 		};

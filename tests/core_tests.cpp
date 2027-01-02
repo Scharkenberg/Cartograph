@@ -676,6 +676,10 @@ int main(int argc, char** argv)
 		p = jam.Update(jam.At(900).first, 5, Pi / 2, 14);
 		for (int i = 0; i < 4; ++i) p = jam.Update(jam.At(300 + i).first, 10, Pi / 2, 3);
 		CHECK(!p.off && std::abs(p.along - 303) < 20);
+		Route signs = route;
+		signs.limits = { { 0, uint8_t(50) }, { 1, uint8_t(255) } };
+		Guidance limited(signs);
+		CHECK(limited.Update(limited.At(300).first, 10, Pi / 2, 14).limit == 50 && limited.Update(limited.At(first + 100).first, 10, 0, 14).limit == 0);
 		Guidance trembling(route);
 		int told = 0;
 		for (int i = 0; i < 12; ++i) told += trembling.Update(trembling.At(first + (i % 2 ? 25 : -25)).first, 10, std::nan(""), 3).call == Call::Now;

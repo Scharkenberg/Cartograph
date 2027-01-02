@@ -209,6 +209,9 @@ constexpr wchar_t ChromeXaml[] = LR"(
 
   <Border x:Name="Frame" Visibility="Collapsed" IsHitTestVisible="False" BorderBrush="{ThemeResource Ink}" BorderThickness="2"/>
 
+  <Border x:Name="DriveLimit" Visibility="Collapsed" IsHitTestVisible="False" Width="56" Height="56" CornerRadius="28" Background="White" BorderBrush="#C8102E" BorderThickness="7" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+    <TextBlock x:Name="DriveLimitText" FontSize="20" FontWeight="Bold" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+  </Border>
   <StackPanel x:Name="Scale" IsHitTestVisible="False" Background="{ThemeResource Surface}" Opacity="0.85" Padding="4,1,4,4" HorizontalAlignment="Left" VerticalAlignment="Bottom">
     <TextBlock x:Name="ScaleText" FontSize="11" Foreground="{ThemeResource Ink}"/>
     <Border x:Name="ScaleBar" Height="5" HorizontalAlignment="Left" BorderBrush="{ThemeResource Ink}" BorderThickness="1,0,1,1"/>
