@@ -23,13 +23,13 @@ namespace carto
 
 		constexpr std::pair<Category, std::string_view> Kinds[]{
 			{ Category::Other, "road house here place water country state city town village suburb hamlet quarter neighborhood neighbourhood isolated_dwelling locality island square" }, // no places to go through a list for
-			{ Category::Services, "post post_office post_box parcel_locker police fire_station townhall town_hall courthouse embassy school kindergarten childcare college university recycling drinking_water water_point car_repair car_wash "
+			{ Category::Services, "taxi post post_office post_box parcel_locker police fire_station townhall town_hall courthouse embassy school kindergarten childcare college university recycling drinking_water water_point car_repair car_wash "
 				"car_rental bicycle_rental bicycle_repair_station driving_school information cemetery grave_yard" },
 			{ Category::Food, "restaurant fast_food cafe bar beer pub biergarten ice_cream bakery food_court pastry coffee confectionery canteen hookah_lounge juice_bar tea" },
 			{ Category::Fuel, "fuel" },
 			{ Category::Charging, "charging_station" },
 			{ Category::Hydrogen, "hydrogen_station" },
-			{ Category::Stops, "bus railway bus_stop tram_stop station railway_station halt bus_station ferry_terminal subway_entrance aerialway_station taxi aerodrome airport terminal" },
+			{ Category::Stops, "bus railway bus_stop tram_stop station railway_station halt bus_station ferry_terminal subway_entrance aerialway_station aerodrome airport terminal" },
 			{ Category::Toilets, "toilets" },
 			{ Category::Parking, "parking parking_entrance parking_space bicycle_parking motorcycle_parking rest_area services" },
 			{ Category::Health, "hospital pharmacy doctors doctor clinic dentist veterinary chemist optician hearing_aids medical_supply nursing_home social_facility physiotherapist psychotherapist alternative laboratory midwife podiatrist "

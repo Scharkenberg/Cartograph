@@ -372,6 +372,10 @@ namespace winrt::Cartograph::Maps::implementation
 		co_await resume_background();
 		std::vector<Spot> found;
 		if (engine) for (auto const& f : engine->Search(to_string(text))) Add(found, *transport, f);
+		// Who types "Hauptbahnhof" means the station, not the road of that name.
+		for (size_t i = 1; i < found.size(); ++i)
+			if (found[i].Kind == L"station")
+				for (size_t at = i; at && found[at - 1].Kind == L"road" && found[at - 1].Name == found[at].Name; --at) std::swap(found[at - 1], found[at]);
 		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
