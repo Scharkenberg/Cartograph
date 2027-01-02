@@ -152,6 +152,20 @@ namespace
 		return stop.ShortName.size() < stop.Name.size() ? std::wstring(stop.Name.c_str(), stop.Name.size() - stop.ShortName.size()) : std::wstring();
 	}
 
+	// The city of all stops, or nothing where the connection leaves it: then every stop needs its city's name.
+	std::wstring SharedCity(Connection const& trip)
+	{
+		std::wstring city;
+		bool first = true;
+		for (auto const& leg : trip.Legs()) if (leg.By != Vehicle::Walk) for (auto const& stop : { leg.From, leg.To })
+		{
+			if (first) city = CityOf(stop);
+			else if (CityOf(stop) != city) city.clear();
+			first = false;
+		}
+		return city;
+	}
+
 	// The same text without the city that it begins with.
 	std::wstring Without(std::wstring const& city, hstring const& name)
 	{
@@ -173,7 +187,7 @@ namespace
 		auto const name = Words(CityOf(stop) == city ? std::wstring(city.empty() ? stop.Name : stop.ShortName) : std::wstring(stop.Name), end ? 14 : 13, end);
 		name.Margin({ 12, 0, 8, 0 });
 		Put(row, name, 2);
-		if (!stop.Platform.empty() && end) Put(row, Words(PlatformText(by, stop.Platform), 13, false, 0.7), 3);
+		if (!stop.Platform.empty() && end) Put(row, Words(PlatformText(by, stop.Platform), 13), 3);
 		return row;
 	}
 
@@ -340,7 +354,7 @@ void Chrome::ListDepartures()
 		where.VerticalAlignment(VerticalAlignment::Center);
 		where.Margin({ 0, 0, 8, 0 });
 		where.Children().Append(Words(local(d.Toward), 14, open));
-		if (!d.Platform.empty()) where.Children().Append(Words(PlatformText(d.By, d.Platform), 12, false, 0.7));
+		if (!d.Platform.empty()) where.Children().Append(Words(PlatformText(d.By, d.Platform), 13));
 		when.VerticalAlignment(VerticalAlignment::Center);
 		int const minutes = std::max(0, MinutesBetween(now, d.Time));
 		if (d.IsCancelled)
@@ -365,6 +379,13 @@ void Chrome::ListDepartures()
 		}
 		auto const clock = Timed(d.Planned, d.Time, d.IsLive && !d.IsCancelled, minutes < 60 || d.IsCancelled ? 12 : 14);
 		clock.HorizontalAlignment(HorizontalAlignment::Right);
+		if (d.IsLive && !d.IsCancelled) // colors are hard to tell in the sun
+		{
+			auto const live = Icon(L"\uE701", 10);
+			live.Margin({ 0, 0, 4, 0 });
+			ToolTipService::SetToolTip(live, box_value(L"Live"));
+			clock.Children().InsertAt(0, live);
+		}
 		when.Children().Append(clock);
 		Grid line;
 		AddColumns(line, { -1, 0, -1 });
@@ -379,7 +400,7 @@ void Chrome::ListDepartures()
 		row.Style(StyleOf(m_root, L"Row"));
 		row.Height(46);
 		row.Content(line);
-		Automation::AutomationProperties::SetName(row, std::wstring(Word(d.By)) + L" " + std::wstring(d.Line) + L", " + std::wstring(d.Toward) + L", " + Clock(d.Time));
+		Automation::AutomationProperties::SetName(row, std::wstring(Word(d.By)) + L" " + std::wstring(d.Line) + L", " + std::wstring(d.Toward) + L", " + Clock(d.Time) + (d.Platform.empty() ? L"" : L", " + PlatformText(d.By, d.Platform)) + (d.IsCancelled ? L", cancelled" : d.IsLive ? L", live" : L""));
 		row.Click([this, d](auto&&, auto&&) { ShowRide(d); });
 		list.Children().Append(row);
 		if (!open || !m_ride) continue;
@@ -575,9 +596,25 @@ void Chrome::ListTrips()
 		}
 		both.Children().Append(line);
 		both.Children().Append(parts); // over the whole width
+		// Where to go first. Open, the stops below tell it.
+		auto const city = SharedCity(trip);
+		for (auto const& leg : legs)
+		{
+			if (leg.By == Vehicle::Walk || (chosen && m_legsOpen)) continue;
+			Grid from;
+			from.Margin({ 0, 4, 0, 0 });
+			AddColumns(from, { -1, 0, -1 });
+			Put(from, Words(Clock(leg.From.Leaves), 13), 0);
+			auto const name = Words(CityOf(leg.From) == city ? std::wstring(city.empty() ? leg.From.Name : leg.From.ShortName) : std::wstring(leg.From.Name), 13);
+			name.Margin({ 12, 0, 8, 0 });
+			Put(from, name, 1);
+			if (!leg.From.Platform.empty()) Put(from, Words(PlatformText(leg.By, leg.From.Platform), 13), 2);
+			both.Children().Append(from);
+			break;
+		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(64);
+		row.Height(chosen && m_legsOpen ? 64 : 86);
 		row.Opacity(chosen ? 1 : 0.7);
 		row.Content(both);
 		Automation::AutomationProperties::SetName(row, Clock(trip.Leaves()) + L" to " + Clock(trip.Arrives()));
@@ -614,15 +651,7 @@ void Chrome::ListTrips()
 
 void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 {
-	// A city only where the connection leaves it.
-	std::wstring city;
-	bool isFirst = true;
-	for (auto const& leg : trip.Legs()) if (leg.By != Vehicle::Walk) for (auto const& stop : { leg.From, leg.To })
-	{
-		if (isFirst) city = CityOf(stop);
-		else if (CityOf(stop) != city) city.clear();
-		isFirst = false;
-	}
+	auto const city = SharedCity(trip);
 	uint32_t index = 0;
 	for (auto const& leg : trip.Legs())
 	{

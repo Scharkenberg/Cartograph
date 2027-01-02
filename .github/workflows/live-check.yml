@@ -1,0 +1,32 @@
+# How platform numbers and official ids of stops go together. Started by hand only, and gone again afterwards.
+name: Live check
+on: { workflow_dispatch: }
+permissions: { contents: read }
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - id: day
+        run: echo "day=$(( $(date +%s) / 86400 - 1 ))" >> $GITHUB_OUTPUT
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: { path: gtfs.zip, key: "delfi-${{ steps.day.outputs.day }}" }
+      - run: |
+          [ -f gtfs.zip ] || curl -sfL --retry 3 -o gtfs.zip 'https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0'
+          unzip -q gtfs.zip stops.txt; python3 - <<'P'
+          import csv,collections,re
+          k=collections.defaultdict(collections.Counter); ex=collections.defaultdict(list); area=collections.defaultdict(collections.Counter)
+          for r in csv.DictReader(open('stops.txt',encoding='utf-8-sig')):
+              i=r['stop_id'].split(':'); p=(r.get('platform_code') or '').strip()
+              if not r['stop_id'].startswith('de:14') or r['location_type'] not in ('','0'): continue
+              if len(i)<5: k[i[1]]['short']+=1; continue
+              s=i[4]; num=bool(re.fullmatch(r'\d{1,2}[A-Za-z]?',s))
+              if p:
+                  same=s.lstrip('0')==p.lstrip('0'); k[i[1]]['same' if same else 'numDiff' if num else 'other']+=1
+                  if num and not same: ex[i[1]].append((r['stop_id'],r['stop_name'],p))
+              else:
+                  k[i[1]]['none,num' if num else 'none,other']+=1
+                  if num and len(ex[i[1]+'n'])<6: ex[i[1]+'n'].append((r['stop_id'],r['stop_name'],r['stop_desc']))
+                  if num: area[i[1]][i[3]]+=1
+          for d in sorted(k): print(d,dict(k[d]),ex[d][:6],ex[d+'n'],area[d].most_common(4))
+          P

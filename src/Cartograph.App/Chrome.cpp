@@ -730,10 +730,12 @@ void Chrome::WriteSpot()
 	bool const large = kind == L"country" || kind == L"state" || kind == L"city" || kind == L"town" || kind == L"village" || kind == L"water";
 	auto const around = m_map.PinAddress();
 	hstring const town = around.Town.empty() ? m_spot->Town : around.Town;
+	bool const stop = look.icon == std::wstring_view(L"KindStop") || look.icon == std::wstring_view(L"KindTrain");
 	std::wstring address;
 	for (auto const& part : { around.Street, around.Quarter, town })
 	{
 		if (part.empty() || part == name || (kind == L"road" && part == around.Street)) continue;
+		if (stop && !name.empty() && part != around.Street) break; // its departures need the room, and its name tells the town
 		address += (address.empty() ? part == around.Street ? L"Near " : L"" : L", ") + std::wstring(part);
 	}
 	if (!m_details.Street.empty()) // a region knows it exactly
