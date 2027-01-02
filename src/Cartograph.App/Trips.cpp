@@ -788,7 +788,7 @@ void Chrome::ListTrips()
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
 		row.Height(chosen && m_legsOpen ? 64 : 86);
-		row.Opacity(chosen ? 1 : 0.7);
+		row.Opacity(chosen ? 1 : 0.85);
 		row.Content(both);
 		Automation::AutomationProperties::SetName(row, Clock(trip.Leaves()) + L" to " + Clock(trip.Arrives()));
 		row.Click([this, i](auto&&, auto&&) {

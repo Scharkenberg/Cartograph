@@ -2345,7 +2345,7 @@ void Chrome::ListRoutes()
 		both.Children().Append(top);
 		length.VerticalAlignment(VerticalAlignment::Center);
 		TextBlock street;
-		street.Text(streets[i]);
+		street.Text(L"via " + streets[i]);
 		street.FontSize(13);
 		street.TextTrimming(TextTrimming::CharacterEllipsis);
 		street.Margin({ 0, 0, 64, 0 }); // of the time at the right
@@ -2384,9 +2384,9 @@ void Chrome::ListRoutes()
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
 		row.Height((hills ? 88 : chosen ? 72 : 48) + (chosen && !streets[i].empty() ? 16 : 0));
-		row.Opacity(chosen ? 1 : 0.7);
+		row.Opacity(chosen ? 1 : 0.85);
 		row.Content(line);
-		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", " + streets[i]));
+		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", via " + streets[i]));
 		row.Click([this, i](auto&&, auto&&) { Choose(i); });
 		list.Children().Append(row);
 	}
