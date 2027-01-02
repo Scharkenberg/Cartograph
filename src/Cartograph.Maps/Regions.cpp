@@ -387,16 +387,28 @@ namespace carto
 		}
 		auto const start = std::chrono::steady_clock::now();
 		std::vector<Found> all;
+		// "bakery" finds what is one, too, and not only what is called so.
+		std::string folded;
+		Fold(query, folded);
+		auto kinds = KindsNamed(folded);
+		while (!folded.empty() && folded.back() == ' ') folded.pop_back();
+		std::replace(folded.begin(), folded.end(), ' ', '_');
+		if (auto const own = KnownCategory(folded); own && *own != Category::Other) kinds.push_back(folded);
 		for (auto const& g : guides)
 		{
-			try { for (auto& f : g->Find(query, center, most)) all.push_back(std::move(f)); }
+			try
+			{
+				if (!kinds.empty()) for (auto& f : g->Near(center, 15'000, kinds, most)) { f.score = std::log2(1 + f.score / 1000) - 4; all.push_back(std::move(f)); }
+				for (auto& f : g->Find(query, center, most))
+					if (std::none_of(all.begin(), all.end(), [&](Found const& o) { return o.at.x == f.at.x && o.at.y == f.at.y && o.name == f.name; })) all.push_back(std::move(f));
+			}
 			catch (std::exception const& e) { Log(L"search: %hs", e.what()); }
 		}
 		if (!guides.empty()) Log(L"search: %zu found in %zu regions, %lld ms", all.size(), guides.size(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
 		return all;
 	}
 
-	std::optional<Details> Regions::Lookup(Point at, std::string const& name)
+	std::optional<Details> Regions::Lookup(Point at, std::string const& name, std::string const& kind)
 	{
 		std::vector<std::shared_ptr<Guide>> guides;
 		{
@@ -405,7 +417,7 @@ namespace carto
 		}
 		for (auto const& g : guides)
 		{
-			try { if (auto found = g->Lookup(at, name)) return found; }
+			try { if (auto found = g->Lookup(at, name, kind)) return found; }
 			catch (std::exception const& e) { Log(L"place: %hs", e.what()); }
 		}
 		return {};
@@ -462,6 +474,7 @@ namespace carto
 			std::lock_guard const lock(m_lock);
 			guides = Guides();
 		}
+		if (guides.empty()) return std::make_shared<TileMesh>();
 		auto const start = std::chrono::steady_clock::now();
 		auto all = std::make_shared<TileMesh>();
 		for (auto const& g : guides)
@@ -492,7 +505,7 @@ namespace carto
 		return all;
 	}
 
-	std::vector<Detour> Regions::Along(Route const& route, Category category, std::string const& query, double most)
+	std::vector<Detour> Regions::Along(Route const& route, Wanted wanted, std::string const& query, double most)
 	{
 		uint32_t const now = ++m_alongs;
 		std::vector<std::shared_ptr<Guide>> guides;
@@ -502,7 +515,7 @@ namespace carto
 		}
 		auto const start = std::chrono::steady_clock::now();
 		std::vector<Detour> found;
-		try { found = FindAlong(OpenRoads(), guides, route.through, route.by, category, query, most, [&] { return now != m_alongs; }, route.avoid); }
+		try { found = FindAlong(OpenRoads(), guides, route.through, route.by, wanted, query, most, [&] { return now != m_alongs; }, route.avoid); }
 		catch (std::exception const& e) { Log(L"along the route: %hs", e.what()); }
 		Log(L"along the route: %ls%zu found within %.1f km, %lld ms", now != m_alongs ? L"given up, " : L"", found.size(), most / 1000,
 			static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));

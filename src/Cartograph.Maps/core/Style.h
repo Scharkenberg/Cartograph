@@ -3,7 +3,9 @@
 #pragma once
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 namespace carto
 {
@@ -11,19 +13,60 @@ namespace carto
 	enum class Fill : uint8_t { None, Built, Green, Water, Runway, Building, Count };
 	enum class Line : uint8_t { None, Buildings, WaterEdge, Waterway, BuildingEdge, Boundary, RailTunnel, ServiceTunnel, MinorTunnel, MediumTunnel, MajorTunnel, MotorwayTunnel, Path, Rail, Service, Minor, Medium, Major, Motorway, Count };
 	enum class Text : uint8_t { None, Country, State, City, Town, Village, Suburb, Quarter, Water, MajorRoad, Road, Poi, Number, Count };
-	// Kinds of places. The map can highlight those up to Toilets, each in its own color.
-	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets, Shops, Sights };
-	constexpr bool CanHighlight(Category c) { return c > Category::Other && c <= Category::Toilets; }
+	// Kinds of places, each in its own color; the same values as Highlight. Stations: what the user's car runs on, see Energy.
+	enum class Category : uint8_t { Other, Food, Fuel, Stops, Toilets, Shops, Sights, Charging, Hydrogen, Parking, Health, Money, Lodging, Leisure, Culture, Services, Count, Stations = Count };
+
+	// What a station sells, as bits. The same values as Energies.
+	namespace Energy
+	{
+		enum : uint8_t { Petrol = 1, Diesel = 2, Lpg = 4, Cng = 8, Electric = 16, Hydrogen = 32 };
+		constexpr uint8_t Liquid = Petrol | Diesel | Lpg | Cng;
+	}
+	constexpr bool IsStation(Category c) { return c == Category::Fuel || c == Category::Charging || c == Category::Hydrogen; }
+	// When nothing more is known than what kind of station it is.
+	constexpr uint8_t EnergiesOf(Category c) { return c == Category::Fuel ? Energy::Petrol | Energy::Diesel : c == Category::Charging ? Energy::Electric : c == Category::Hydrogen ? Energy::Hydrogen : 0; }
+
+	// Which places someone wants. The energies count for Stations only; none means all.
+	struct Wanted
+	{
+		Category category{};
+		uint8_t energies{};
+		Wanted(Category c = Category::Other, uint8_t e = 0) : category(c), energies(e) {}
+		bool Has(Category own, uint8_t sells) const
+		{
+			if (category == Category::Stations) return IsStation(own) && (!energies || (sells & energies));
+			// A filling station can have a charger or hydrogen, too.
+			if (IsStation(category)) return IsStation(own) && (sells & (category == Category::Fuel ? uint8_t(Energy::Liquid) : EnergiesOf(category)));
+			return own == category;
+		}
+	};
 
 	// What the map shows, as bits. The same values as MapLayers.
 	namespace Layers
 	{
-		enum : uint32_t { Food = 1, Shops = 2, Stops = 4, Sights = 8, OtherPlaces = 16, HouseNumbers = 32, Buildings = 64, Paths = 128, All = 255 };
-		constexpr uint32_t Usual = Stops | Sights | HouseNumbers | Buildings | Paths;
+		enum : uint32_t { Food = 1, Shops = 2, Stops = 4, Sights = 8, OtherPlaces = 16, HouseNumbers = 32, Buildings = 64, Paths = 128, Stations = 256, Parking = 512, Health = 1024, Lodging = 2048, Leisure = 4096, Culture = 8192,
+			Money = 16384, Toilets = 32768, All = 65535 };
+		constexpr uint32_t Places = All & ~(HouseNumbers | Buildings | Paths);
+		constexpr uint32_t Usual = Stops | Sights | Stations | HouseNumbers | Buildings | Paths;
 	}
 	constexpr uint32_t LayerOf(Category c)
 	{
-		return c == Category::Food ? Layers::Food : c == Category::Shops ? Layers::Shops : c == Category::Stops ? Layers::Stops : c == Category::Sights ? Layers::Sights : Layers::OtherPlaces;
+		switch (c)
+		{
+		case Category::Food: return Layers::Food;
+		case Category::Shops: return Layers::Shops;
+		case Category::Stops: return Layers::Stops;
+		case Category::Sights: return Layers::Sights;
+		case Category::Fuel: case Category::Charging: case Category::Hydrogen: return Layers::Stations;
+		case Category::Parking: return Layers::Parking;
+		case Category::Health: return Layers::Health;
+		case Category::Lodging: return Layers::Lodging;
+		case Category::Leisure: return Layers::Leisure;
+		case Category::Culture: return Layers::Culture;
+		case Category::Money: return Layers::Money;
+		case Category::Toilets: return Layers::Toilets;
+		default: return Layers::OtherPlaces;
+		}
 	}
 
 	struct Color { float r{}, g{}, b{}, a{ 1 }; };
@@ -38,7 +81,7 @@ namespace carto
 		std::array<Color, size_t(Fill::Count)> fills;
 		Color waterway, buildingEdge, boundary, path, rail, casing, service, minor, medium, major, motorway;
 		Color accent, here; // what the user marks, and where the user is
-		std::array<Color, 4> kinds; // dots: food, fuel, stops, toilets
+		std::array<Color, size_t(Category::Count) - 1> kinds; // the dots, from Food on
 	};
 
 	Theme const& GetTheme(bool dark);
@@ -59,6 +102,10 @@ namespace carto
 	Line LineFor(std::string_view layer, Attributes const& a);
 	Text TextFor(std::string_view layer, Attributes const& a);
 	Category CategoryFor(Attributes const& a);
-	Category CategoryOf(std::string_view kind); // of a place in a region, in OpenStreetMap's words
+	// In OpenStreetMap's words. What isn't on the list counts as a service.
+	Category CategoryOf(std::string_view kind);
+	std::optional<Category> KnownCategory(std::string_view kind);
+	// The kinds that a folded search text names, in English or German: "gas station", "baeckerei". Mostly none.
+	std::vector<std::string_view> KindsNamed(std::string_view folded);
 	std::string_view KindName(Text kind); // "city", "road"
 }

@@ -40,7 +40,10 @@ namespace carto
 
 	using Numbers = std::vector<std::pair<std::string, Point>>; // of houses
 
+	// What is written above the name of a station near this point: its price.
+	struct Note { Point at; std::string text; };
+
 	// Every place of the highlighted category gets a dot, and comes before all names. Else the layers say which places there are.
 	// House numbers come last; `numbers` are more than those of the tiles.
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Category highlight = Category::Other, uint32_t layers = Layers::All, Numbers const& numbers = {});
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight = {}, uint32_t layers = Layers::All, Numbers const& numbers = {}, std::vector<Note> const& notes = {});
 }

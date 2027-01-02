@@ -46,6 +46,7 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<RegionOffer>> GetRegionOffersAsync();
 		Windows::Foundation::IAsyncAction InstallRegionAsync(hstring id) { return m_regions->Install(id); }
 		Windows::Foundation::IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IMapView<hstring, hstring>> GetMoreAsync(Spot spot);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> GetAddressesAsync(Spot street);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::IReference<Spot>> GetClosestAsync(double latitude, double longitude);
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Route> FindRouteAsync(array_view<double const> places, RouteMode mode) { return FindRouteAsync(places, mode, std::nan(""), {}); }
@@ -86,8 +87,12 @@ namespace winrt::Cartograph::Maps::implementation
 		void SpotTapped(event_token const& token) noexcept { m_spotTapped.remove(token); }
 		event_token SpotHeld(Windows::Foundation::EventHandler<Spot> const& handler) { return m_spotHeld.add(handler); }
 		void SpotHeld(event_token const& token) noexcept { m_spotHeld.remove(token); }
-		Highlight Highlighted() const { return static_cast<Highlight>(m_settings.highlight); }
+		Highlight Highlighted() const { return static_cast<Highlight>(m_settings.highlight.category); }
 		void Highlighted(Highlight value);
+		static Highlight CategoryOf(hstring const& kind) { return static_cast<Highlight>(carto::CategoryOf(to_string(kind))); }
+		Energies CarRunsOn() const { return static_cast<Energies>(m_settings.highlight.energies); }
+		void CarRunsOn(Energies value);
+		void ShowPrices(array_view<Spot const> prices);
 		MapLayers Layers() const { return static_cast<MapLayers>(m_settings.layers); }
 		void Layers(MapLayers value);
 		MapOrigin Origin() const { return static_cast<MapOrigin>(m_origin); }
@@ -136,6 +141,7 @@ namespace winrt::Cartograph::Maps::implementation
 		carto::Settings m_settings;
 		carto::Marks m_marks; // to show them again with a new engine
 		std::vector<carto::Spot> m_dots;
+		std::vector<carto::Note> m_notes;
 		bool m_follows{};
 		carto::Camera m_camera;
 		std::shared_ptr<carto::Engine> m_engine;

@@ -15,8 +15,8 @@ namespace carto
 	// with turns set it turns with the map. Plain ones have no halo, so that the pieces of a line don't rub out each other's ends.
 	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, unused{}; };
 
-	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Count };
-	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, Food, Fuel, Stops, Toilets, Other, Count }; // the palette of the shader
+	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Pump, Bolt, Molecule, Count };
+	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, White, Other, Kinds, Count = Kinds + 15 }; // the palette of the shader; the last ones are the kinds of places, from Food on
 	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
 
 	// Draws the shapes into the first MarkCell rows of the texture.

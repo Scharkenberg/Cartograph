@@ -408,6 +408,25 @@ int main(int argc, char** argv)
 		CHECK(count(PlaceLabels(c, one, shaper, Category::Other, Layers::Usual), "cafe") == 0);
 		Numbers const houses{ { "7", c.center }, { "7", c.center }, { "9", { c.center.x + 60 / c.Scale(), c.center.y } } };
 		CHECK(PlaceLabels(c, {}, shaper, Category::Other, Layers::Usual, houses).names == 2 && PlaceLabels(c, {}, shaper, Category::Other, Layers::Paths, houses).names == 0);
+		// Stations: a region's replace those of the tile, and only what fits to the car is there, with its price.
+		auto const place = [](TileMesh& m, int x, Category category, std::string_view name, std::string_view kind, uint8_t energies) {
+			m.pois.push_back({ int16_t(x), 1000, uint32_t(m.poiText.size()), category, 20, uint8_t(name.size()), uint8_t(kind.size()), energies });
+			m.poiText.append(name).append(kind);
+		};
+		auto const own = std::make_shared<TileMesh>(), region = std::make_shared<TileMesh>();
+		region->fromRegion = true;
+		place(*own, 1000, Category::Fuel, "Aral AG", "fuel", Energy::Petrol | Energy::Diesel);
+		place(*region, 1001, Category::Fuel, "Aral", "fuel", Energy::Petrol | Energy::Lpg);
+		place(*region, 1100, Category::Charging, "", "charging_station", Energy::Electric);
+		std::vector<NamedTile> const both{ { id, own }, { id, region } };
+		CHECK(PlaceLabels(c, both, shaper, {}, Layers::Stations).spots.size() == 2 && PlaceLabels(c, both, shaper, {}, Layers::Food).spots.empty());
+		CHECK(PlaceLabels(c, both, shaper, { Category::Other, Energy::Diesel }, Layers::Stations).spots.size() <= 1);
+		auto const electric = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Electric });
+		CHECK(electric.spots.size() == 1 && electric.spots[0].kind == "charging_station");
+		auto const gas = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }, Layers::All, {}, { { c.center, "0.99" } });
+		CHECK(gas.spots.size() == 1 && gas.spots[0].name == "Aral" && gas.vertices.size() > PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }).vertices.size());
+		CHECK(CategoryOf("charging_station") == Category::Charging && CategoryOf("village") == Category::Other && CategoryOf("locksmith") == Category::Shops && CategoryOf("something") == Category::Services);
+		CHECK(KindsNamed("tankstelle").size() == 1 && KindsNamed("baeck")[0] == "bakery" && KindsNamed("frauenkirche").empty());
 		LinePasses passes;
 		for (size_t i = 0, n = GetLinePasses(GetTheme(true), 17, passes, Layers::Food); i < n; ++i) CHECK(passes[i].line != Line::Path && passes[i].line != Line::BuildingEdge);
 		float road{}, tunnel{};

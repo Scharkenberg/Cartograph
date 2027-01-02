@@ -16,7 +16,7 @@
 
 namespace carto
 {
-	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Category highlight{}; uint32_t layers = Layers::Usual; bool avoidsCarto{}; };
+	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Wanted highlight; uint32_t layers = Layers::Usual; bool avoidsCarto{}; }; // the highlight's energies count for the layer, too
 
 	// One position of someone who is guided, and how the map shows it. Angles in radians; x and y are shares of the map's size.
 	struct GuideStep { Point at; double heading{}; size_t passed{}; bool onRoute{}; double zoom{}, bearing{}, pitch{}, x{ 0.5 }, y{ 0.7 }, seconds{ 1 }; };
@@ -40,7 +40,8 @@ namespace carto
 		std::function<void(Spot spot, bool held)> touched; // the same; a spot without name and kind is a bare place
 
 		// What the user marks. Positions never go into the log.
-		void SetHighlight(Category c) { Post([this, c] { m_settings.highlight = c; m_dirty = m_namesStale = true; }); }
+		void SetHighlight(Wanted w) { Post([this, w] { m_settings.highlight = w; m_dirty = m_namesStale = true; }); }
+		void SetNotes(std::vector<Note> notes) { Post([this, notes = std::make_shared<std::vector<Note> const>(std::move(notes))] { m_notes = notes; m_dirty = m_namesStale = true; }); }
 		void SetLayers(uint32_t layers) { Post([this, layers] { m_settings.layers = layers; m_dirty = m_namesStale = true; }); }
 		void SetPin(std::optional<Point> at);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
@@ -135,6 +136,7 @@ namespace carto
 		// What the regions know around the screen: house numbers, and the places of tiles that lack them. Only the thread that places names uses it, and there is one at a time.
 		struct Nearby { Point from, to; uint32_t changes{}, placeChanges{}; Numbers numbers; std::unordered_map<uint64_t, std::shared_ptr<TileMesh const>> places; };
 		std::shared_ptr<Nearby> m_nearby = std::make_shared<Nearby>();
+		std::shared_ptr<std::vector<Note> const> m_notes;
 
 		std::shared_ptr<Glyphs> m_glyphs;
 		std::shared_ptr<NameStore> m_store;

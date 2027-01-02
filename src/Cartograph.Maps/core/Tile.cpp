@@ -402,7 +402,7 @@ namespace carto
 				if (layer == "poi")
 				{
 					auto const category = CategoryFor(a);
-					if (type != 1 || a.cls == "entrance" || (name.empty() && !CanHighlight(category))) continue;
+					if (type != 1 || a.cls == "entrance" || (name.empty() && !KnownCategory(a.subclass) && !KnownCategory(a.cls))) continue;
 					ReadGeometry(geometry, extent, parts, true);
 					if (parts.empty()) continue;
 					auto const [x, y] = parts[0][0];
@@ -412,7 +412,7 @@ namespace carto
 					if (kind == "restaurant" && !p.cuisine.empty()) kind = std::string(p.cuisine.substr(0, p.cuisine.find(';'))) + "_restaurant";
 					size_t cut = std::min<size_t>(name.size(), 200);
 					while (cut < name.size() && cut && (name[cut] & 0xC0) == 0x80) --cut; // not within a letter
-					Poi const poi{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)) };
+					Poi const poi{ int16_t(x), int16_t(y), uint32_t(out.mesh.poiText.size()), category, uint8_t(rank), uint8_t(cut), uint8_t(std::min<size_t>(kind.size(), 60)), EnergiesOf(category) };
 					out.mesh.poiText.append(name.substr(0, cut)).append(kind, 0, poi.kindSize);
 					out.mesh.pois.push_back(poi);
 					continue;

@@ -48,14 +48,14 @@ namespace carto
 		uint32_t GuideChanges() const { return m_guideChanges; } // another number once there is something new to read
 		std::optional<Guide::Close> Closest(Point at);
 		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string const& street, std::string const& town);
-		std::optional<Details> Lookup(Point at, std::string const& name);
+		std::optional<Details> Lookup(Point at, std::string const& name, std::string const& kind);
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.
 		std::optional<Route> Way(std::vector<Point> const& through, Travel by, double heading = std::numeric_limits<double>::quiet_NaN(), Avoid avoid = {}); // the heading: see FindRoute
 		std::vector<Route> OtherWays(Route const& route); // ended by the next Way
 		void GiveUp() { ++m_ways; ++m_alongs; }
 
 		// Places of a category, or with these words, along a route; see FindAlong. A later call ends it with nothing.
-		std::vector<Detour> Along(Route const& route, Category category, std::string const& query, double most);
+		std::vector<Detour> Along(Route const& route, Wanted wanted, std::string const& query, double most);
 
 		void HideCarto(bool hide) { m_hidesCarto = hide; } // as if its tiles were not here
 		bool Has(TileId t) const { return Depth(t) > 0; }

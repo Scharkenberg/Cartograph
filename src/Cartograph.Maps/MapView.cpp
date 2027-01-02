@@ -155,6 +155,7 @@ namespace winrt::Cartograph::Maps::implementation
 		m_engine->SetLine(m_marks.line);
 		m_engine->SetRoute(m_marks.route, m_marks.stops, m_marks.others);
 		m_engine->SetDots(m_dots);
+		if (!m_notes.empty()) m_engine->SetNotes(m_notes);
 		m_engine->SetHere(m_marks.here, m_marks.accuracy);
 		m_engine->SetHeading(m_marks.heading);
 		m_engine->Follow(m_follows);
@@ -266,8 +267,21 @@ namespace winrt::Cartograph::Maps::implementation
 
 	void MapView::Highlighted(Cartograph::Maps::Highlight value)
 	{
-		m_settings.highlight = static_cast<carto::Category>(value);
+		m_settings.highlight.category = static_cast<carto::Category>(value);
 		if (m_engine) m_engine->SetHighlight(m_settings.highlight);
+	}
+
+	void MapView::CarRunsOn(Energies value)
+	{
+		m_settings.highlight.energies = static_cast<uint8_t>(value);
+		if (m_engine) m_engine->SetHighlight(m_settings.highlight);
+	}
+
+	void MapView::ShowPrices(array_view<Spot const> prices)
+	{
+		m_notes.clear();
+		for (auto const& p : prices) m_notes.push_back({ carto::FromLatLon(p.Latitude, p.Longitude), to_string(p.Name) });
+		if (m_engine) m_engine->SetNotes(m_notes);
 	}
 
 	void MapView::Layers(MapLayers value)
@@ -341,8 +355,18 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		auto const regions = m_regions;
 		co_await resume_background();
-		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name)).value_or(carto::Details{});
-		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website) };
+		auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name), to_string(spot.Kind)).value_or(carto::Details{});
+		co_return PlaceDetails{ to_hstring(d.street), to_hstring(d.number), to_hstring(d.postcode), to_hstring(d.town), to_hstring(d.hours), to_hstring(d.phone), to_hstring(d.website), static_cast<Energies>(d.energies) };
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IMapView<hstring, hstring>> MapView::GetMoreAsync(Spot spot)
+	{
+		auto const regions = m_regions;
+		co_await resume_background();
+		std::map<hstring, hstring> more;
+		if (auto const d = regions->Lookup(carto::FromLatLon(spot.Latitude, spot.Longitude), to_string(spot.Name), to_string(spot.Kind)))
+			for (auto const& [key, value] : d->more) more.emplace(to_hstring(key), to_hstring(value));
+		co_return single_threaded_map(std::move(more)).GetView();
 	}
 
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::IReference<Spot>> MapView::GetClosestAsync(double latitude, double longitude)
@@ -446,9 +470,10 @@ namespace winrt::Cartograph::Maps::implementation
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> MapView::FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters)
 	{
 		auto const regions = m_regions;
+		auto const energies = m_settings.highlight.energies;
 		co_await resume_background();
 		std::vector<AlongSpot> found;
-		if (route) for (auto const& d : regions->Along(get_self<implementation::Route>(route)->Get(), static_cast<carto::Category>(kind), to_string(text), std::clamp(maxDetourMeters, 0., 50'000.)))
+		if (route) for (auto const& d : regions->Along(get_self<implementation::Route>(route)->Get(), carto::Wanted{ static_cast<carto::Category>(kind), energies }, to_string(text), std::clamp(maxDetourMeters, 0., 50'000.)))
 		{
 			auto spot = ToSpot(d.place.at, d.place.name, d.place.kind);
 			spot.Town = to_hstring(d.place.town);

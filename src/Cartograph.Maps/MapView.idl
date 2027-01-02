@@ -11,6 +11,19 @@ namespace Cartograph.Maps
 		Boolean HasAddresses; // a street that GetAddressesAsync knows more about
 	};
 
+	// What a car runs on, and what a station sells.
+	[flags]
+	enum Energies
+	{
+		None = 0x0,
+		Petrol = 0x1,
+		Diesel = 0x2,
+		Lpg = 0x4,
+		Cng = 0x8,
+		Electric = 0x10,
+		Hydrogen = 0x20
+	};
+
 	// What a region knows about a place. Any of them may be empty; the hours are as in OpenStreetMap: "Mo-Fr 08:00-18:00".
 	struct PlaceDetails
 	{
@@ -21,6 +34,7 @@ namespace Cartograph.Maps
 		String Hours;
 		String Phone;
 		String Website;
+		Energies Sells; // at a station
 	};
 
 	// A ready-made region that can be installed. Newer: the published one has later data than the one on the device.
@@ -150,10 +164,10 @@ namespace Cartograph.Maps
 		String Town;
 	};
 
-	// The places that the map can bring out with a dot for each.
-	enum Highlight { None, Food, Fuel, Stops, Toilets };
+	// The places that the map can bring out with a dot for each. Stations: fuel, charging and hydrogen, as far as they fit to Energies.
+	enum Highlight { None, Food, Fuel, Stops, Toilets, Shops, Sights, Charging, Hydrogen, Parking, Health, Money, Lodging, Leisure, Culture, Services, Stations };
 
-	// What the map shows. Hidden things cost nothing. Filling stations and toilets are among the other places.
+	// What the map shows. Hidden things cost nothing. Stations: those that fit to Energies.
 	[flags]
 	enum MapLayers
 	{
@@ -165,7 +179,15 @@ namespace Cartograph.Maps
 		OtherPlaces = 0x10,
 		HouseNumbers = 0x20, // from zoom 17
 		Buildings = 0x40,
-		Paths = 0x80
+		Paths = 0x80,
+		Stations = 0x100,
+		Parking = 0x200,
+		Health = 0x400,
+		Lodging = 0x800,
+		Leisure = 0x1000,
+		Culture = 0x2000,
+		Money = 0x4000,
+		Toilets = 0x8000
 	};
 
 	// Where the tiles on the screen come from: a region on the device or the network, and whose they are. More than one while
@@ -235,8 +257,14 @@ namespace Cartograph.Maps
 
 		// Shown even when its layer is not, and then no other places are.
 		Highlight Highlighted;
+		// The category of one of OpenStreetMap's words; None for a town or a road.
+		static Highlight CategoryOf(String kind);
+		// What the user's car runs on. None: all stations are shown.
+		Energies CarRunsOn;
+		// Something to write above the names of filling stations: each spot's name, at the station closest to it.
+		void ShowPrices(Spot[] prices);
 
-		// At first stops, sights, house numbers, buildings and paths.
+		// At first stops, sights, stations, house numbers, buildings and paths.
 		MapLayers Layers;
 
 		// None until the first tile is there. The event comes on the thread of the control.
@@ -282,6 +310,8 @@ namespace Cartograph.Maps
 		// Address, hours, phone and website of a place that was tapped or found, from the regions on the device. All empty when
 		// they do not know it.
 		Windows.Foundation.IAsyncOperation<PlaceDetails> GetDetailsAsync(Spot spot);
+		// What else OpenStreetMap says about it, in its own words: "cuisine" is "italian;pizza", "fuel:lpg" is "yes".
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IMapView<String, String> > GetMoreAsync(Spot spot);
 		// Each house number of a street that SearchAsync found, as a place, in the order of the numbers.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Spot> > GetAddressesAsync(Spot street);
 		// The address or else the named place closest to a point, as a region knows it: null when there is none within 40 m.

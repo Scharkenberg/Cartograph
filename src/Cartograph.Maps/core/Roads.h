@@ -124,5 +124,5 @@ namespace carto
 	// Places of a category, or with these words, that the route through these points can visit with at most so many more meters,
 	// in the order in which it comes by. Nothing when there is no way, or when `stop` says so.
 	std::vector<Detour> FindAlong(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<std::shared_ptr<Guide>> const& guides, std::vector<Point> const& through, Travel by,
-		Category category, std::string_view query, double most, std::function<bool()> const& stop = {}, Avoid avoid = {});
+		Wanted wanted, std::string_view query, double most, std::function<bool()> const& stop = {}, Avoid avoid = {});
 }
