@@ -2981,7 +2981,7 @@ fire_and_forget Chrome::Install(hstring id)
 	if (problem.empty())
 	{
 		ShowOffers();
-		if (m_bar == Bar::Route && !m_route) FindRoute(); // it may have been missing for this
+		if (m_bar == Bar::Route && !m_route && m_trips.empty()) FindRoute(); // it may have been missing for this
 		co_return;
 	}
 	ShowRegions(true);
