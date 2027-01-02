@@ -1538,10 +1538,10 @@ void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 	m_to = std::move(to);
 	m_vias.clear();
 	m_avoiding.Stop();
-	for (int i = 0; i < 3; ++i) m_options[size_t(i)] = DefaultOptions(static_cast<Cartograph::Maps::RouteMode>(i));
 	m_tripTime.reset();
 	m_tripArrive = false;
 	Find(L"TripPanel").Visibility(Visibility::Collapsed);
+	for (int i = 0; i < int(m_options.size()); ++i) m_options[size_t(i)] = DefaultOptions(static_cast<Cartograph::Maps::RouteMode>(i));
 	ShowTurns(false);
 	ShowAvoid(false);
 	m_map.IsFollowing(false);

@@ -362,8 +362,8 @@ LR"(
         <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
           <Border x:Name="AvoidBar" Visibility="Collapsed" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1"><StackPanel>
             <StackPanel x:Name="AvoidPanel"/>
-            <TextBlock x:Name="AvoidAbout" Text="Update offline map" FontSize="13" Foreground="{ThemeResource Accent}" Margin="48,0,16,8" Visibility="Collapsed"/>
-            <Button x:Name="AvoidKeep" Style="{StaticResource Row}" Height="44" Visibility="Collapsed"><Grid>
+            <TextBlock x:Name="AvoidAbout" Text="Update offline map" FontSize="13" Foreground="{ThemeResource Accent}" Margin="48,0,16,4" Visibility="Collapsed"/>
+            <Button x:Name="AvoidKeep" Style="{StaticResource Row}" Height="40" Visibility="Collapsed"><Grid>
               <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE718;"/><TextBlock Text="Set as default" FontSize="14" VerticalAlignment="Center" Margin="32,0,0,0"/></Grid></Button>
           </StackPanel></Border>
           <StackPanel x:Name="TripTime" Visibility="Collapsed" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">

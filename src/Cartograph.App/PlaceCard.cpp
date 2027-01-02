@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cwchar>
+#include <cwctype>
 #include <ctime>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.System.h>
