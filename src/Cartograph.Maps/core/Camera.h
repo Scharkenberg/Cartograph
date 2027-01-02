@@ -68,8 +68,8 @@ namespace carto
 
 		double PixelsPerMeter() const { return Scale() / 40075016.7 * std::cosh(Pi * (1 - 2 * center.y)); }
 
-		// How much of their height buildings show: they grow while the map tilts and comes closer, and no longer fill the view from zoom 18 on.
-		double Rise() const { return std::min(1.0, pitch / 0.35) * std::clamp((zoom - 16) * 2, 0.0, 1.0) * std::min(1.0, std::exp2(18 - zoom)); }
+		// How much of their height buildings show: they grow while the map tilts and comes closer, and from zoom 17.5 on they stay as high on the screen.
+		double Rise() const { return std::min(1.0, pitch / 0.35) * std::clamp((zoom - 16) * 2, 0.0, 1.0) * std::min(1.0, std::exp2(17.5 - zoom)); }
 
 		// What a pixel of height above the plane adds to clip space x, y, w.
 		std::array<double, 3> UpToClip() const { return { 0, 2 * Distance() / height * std::sin(pitch), -std::cos(pitch) }; }

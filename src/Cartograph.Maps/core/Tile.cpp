@@ -524,7 +524,8 @@ namespace carto
 					if (fill == Fill::None) continue;
 					ReadGeometry(geometry, extent, parts, false);
 					Line const edge = fill == Fill::Water ? Line::WaterEdge : fill == Fill::Building ? Line::BuildingEdge : Line::None;
-					auto const decimeters = [](double v) { return uint16_t(std::clamp(v, 0.0, 1000.0) * 10); };
+					// Above 20 m only a third counts, else towers would hide the streets behind them.
+					auto const decimeters = [](double v) { return uint16_t((std::clamp(v, 0.0, 20.0) + std::clamp(v - 20, 0.0, 1000.0) / 3) * 10); };
 					uint16_t const top = out.walls && fill == Fill::Building ? decimeters(height) : 0;
 					auto const flush = [&] { if (!polygon.empty()) out.fills[size_t(fill)].push_back({ std::move(polygon), top, decimeters(std::min(bottom, height)) }); polygon.clear(); };
 					polygon.clear();

@@ -35,10 +35,11 @@
     <ClCompile Include="Online.cpp" />
     <ClCompile Include="Tracks.cpp" />
     <ClCompile Include="Gpx.cpp" />
+    <ClCompile Include="Points.cpp" />
     <ClCompile Include="LogPage.cpp" />
     <ClCompile Include="CrashLog.cpp" />
     <ClCompile Include="Location.cpp" />
-    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;Gpx.h;Kinds.h;LogPage.h;Online.h;OpenHours.h;PlaceCard.h;Prices.h;Recent.h;Signs.h;Tracks.h;TracksXaml.h;Voice.h" />
+    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;Gpx.h;Kinds.h;LogPage.h;Online.h;OpenHours.h;PlaceCard.h;Points.h;Prices.h;Recent.h;Signs.h;Tracks.h;TracksXaml.h;Voice.h" />
     <ClInclude Include="CrashLog.h" />
     <ClInclude Include="Location.h" />
     <Midl Include="App.idl" />

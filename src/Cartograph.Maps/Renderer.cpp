@@ -310,7 +310,10 @@ namespace carto
 			low = { std::min(low.x, p.x), std::min(low.y, p.y) };
 			high = { std::max(high.x, p.x), std::max(high.y, p.y) };
 		}
-		m_constants.color = theme.fills[size_t(Fill::Building)];
+		// From the color of the flat ones, so that nothing jumps when they begin to rise.
+		float const rise = float(camera.Rise());
+		auto const& flat = theme.fills[size_t(Fill::Building)];
+		m_constants.color = { flat.r + (theme.roof.r - flat.r) * rise, flat.g + (theme.roof.g - flat.g) * rise, flat.b + (theme.roof.b - flat.b) * rise };
 		auto const up = camera.UpToClip();
 		for (auto const& [id, tile] : tiles)
 		{
@@ -329,7 +332,7 @@ namespace carto
 					c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
 					c->IASetIndexBuffer(tile->indices.get(), DXGI_FORMAT_R16_UINT, 0);
 					SetMatrix(camera.TileToClip(id.z, id.x, id.y));
-					for (int i = 0; i < 3; ++i) m_constants.rows[i][3] = float(up[i] * camera.PixelsPerMeter() * camera.Rise());
+					for (int i = 0; i < 3; ++i) m_constants.rows[i][3] = float(up[i] * camera.PixelsPerMeter()) * rise;
 					m_constants.size[0] = float(camera.PixelsPerMeter() * TileExtent * std::exp2(id.z) / camera.Scale());
 					m_constants.size[1] = float(camera.Distance() / 16);
 					Apply();

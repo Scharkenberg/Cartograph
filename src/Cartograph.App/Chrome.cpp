@@ -3,6 +3,7 @@
 #include "CrashLog.h"
 #include "Kinds.h"
 #include "Online.h"
+#include "Points.h"
 #include "Signs.h"
 #include <algorithm>
 #include <cmath>
@@ -1281,8 +1282,7 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 		}
 	}
 	// Coordinates are a place too.
-	else if (double latitude, longitude; swscanf_s(text.c_str(), L"%lf%*[, ]%lf", &latitude, &longitude) == 2 && std::abs(latitude) <= 85 && std::abs(longitude) <= 180)
-		found.push_back({ L"", L"", latitude, longitude });
+	else if (auto const at = ReadCoordinates(text)) found.push_back({ L"", L"", at->first, at->second });
 	else if (text.find_first_not_of(L' ') != text.npos)
 	{
 		try { for (auto const& s : co_await m_map.SearchAsync(text)) found.push_back(s); }

@@ -80,7 +80,7 @@ namespace carto
 	{
 		Color land, text, mutedText, waterText, halo;
 		std::array<Color, size_t(Fill::Count)> fills;
-		Color waterway, buildingEdge, boundary, path, rail, casing, service, minor, medium, major, motorway;
+		Color roof, waterway, buildingEdge, boundary, path, rail, casing, service, minor, medium, major, motorway;
 		Color accent, here; // what the user marks, and where the user is
 		std::array<Color, size_t(Category::Count) - 1> kinds; // the dots, from Food on
 	};

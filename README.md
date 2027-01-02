@@ -4,7 +4,7 @@ Maps for Windows 10 Mobile and other UWP devices, from build 10240 on.
 
 - `src/Cartograph.Maps`: the map control, a Windows Runtime component. `core` holds everything that needs no Windows: reading vector tiles, shapes, style, view and names.
 - `src/Cartograph.App`: an app around it. `Chrome` is all that lies on the map; `ChromeXaml.h` is its look.
-- `tests`: `core_tests.cpp` tests the core and `Gpx.cpp` with any C++20 compiler in a few seconds, on your own machine; `run-app.ps1` is the short start-up check on the build machine.
+- `tests`: `core_tests.cpp` tests the core, `Gpx.cpp` and `Points.cpp` with any C++20 compiler in a few seconds, on your own machine; `run-app.ps1` is the short start-up check on the build machine.
 
 GitHub Actions builds `Cartograph.appxbundle` for ARM64 and x64 and, beside it, `Cartograph-32bit.appxbundle` for ARM32 (the Lumias) and x86; nothing is needed on your own computer. Started by hand, the Build workflow makes one bundle for all four.
 
@@ -29,6 +29,8 @@ Ready-made regions add every town, address and place: `GetRegionOffersAsync` lis
 They hold the roads too: `FindRouteAsync` gives the fastest way by car, by bike or on foot with its turns, without the network and across regions that touch, and `ShowRoutes` draws it with its alternatives.
 
 Public transport: `GetDeparturesAsync` tells what leaves a stop, `FindConnectionsAsync` finds ways with their walks, and `ShowConnection` draws one. With a network, [Transitous](https://transitous.org) answers, which knows delays; it serves only open source without commerce and wants a visible link to [its sources](https://transitous.org/sources). Without one, the timetables do that come with the regions. The workflow "Timetables" makes them every Monday from the data of [DELFI e.V.](https://www.delfi.de) (CC BY 4.0). Where there is a timetable, the map takes its stops from there: one place for each station, with one name. `UsesLiveTransport` turns Transitous off.
+
+The app opens `geo:`, `ms-drive-to:` and `ms-walk-to:` links from other apps, and its search reads coordinates and the links of other maps (`Points.h`). A saved place can be a tile on Start.
 
 The app's own search goes online only when asked to, by its last row or by Enter when nothing was found here: the words and the rough middle of the map then go to [Photon](https://photon.komoot.io), which komoot runs for occasional searches.
 

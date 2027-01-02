@@ -7,6 +7,7 @@
 #include "../src/Cartograph.Maps/core/Places.h"
 #include "../src/Cartograph.Maps/core/Region.h"
 #include "../src/Cartograph.App/Gpx.h"
+#include "../src/Cartograph.App/Points.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -251,9 +252,24 @@ void TestTracks()
 	CHECK(other.places.size() == 1 && other.places[0].name == "Hut" && other.parts[0].size() == 2 && other.parts[0][1].time == 1798876800);
 }
 
+// ---- coordinates ----
+void TestCoordinates()
+{
+	for (auto const* text : { L"51.05, 13.74", L"51.05 13.74", L"51.05\u00B0 N, 13.74\u00B0 E", L"51\u00B0 3' 0\" N 13\u00B0 44' 24\" O", L"E 13.74 N 51.05", L"geo:51.05,13.74?z=17",
+		L"https://www.google.com/maps/place/Zwinger/@50.9,13.5,17z/data=!3d51.05!4d13.74", L"https://maps.google.com/?q=51.05%2C13.74", L"https://www.openstreetmap.org/?mlat=51.05&mlon=13.74#map=17/50/13", L"https://www.openstreetmap.org/#map=17/51.05/13.74" })
+	{
+		auto const at = ReadCoordinates(text);
+		CHECK(at && std::abs(at->first - 51.05) < 1e-4 && std::abs(at->second - 13.74) < 1e-4);
+	}
+	auto const south = ReadCoordinates(L"33.8688 S 151.2093 E");
+	CHECK(south && south->first < 0 && south->second > 0);
+	for (auto const* text : { L"", L"12", L"Hauptstr. 12 3", L"95.0, 13.0", L"https://example.com/12", L"1 2 3 4" }) CHECK(!ReadCoordinates(text));
+}
+
 int main(int argc, char** argv)
 {
 	TestTracks();
+	TestCoordinates();
 	std::string const out = argc > 1 ? argv[1] : "";
 
 	// A region: every tile has its own place in the file, and packed tiles come out whole.
