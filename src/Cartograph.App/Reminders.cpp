@@ -21,7 +21,7 @@ namespace
 	std::wstring Ride(ConnectionLeg const& leg)
 	{
 		auto const platform = PlatformText(leg.By, leg.From.Platform);
-		return std::wstring(leg.Line) + L" to " + leg.Toward + L", " + Clock(leg.From.Leaves) + (platform.empty() ? L"" : L", ") + platform;
+		return std::wstring(leg.Line) + L" to " + std::wstring(leg.Toward) + L", " + Clock(leg.From.Leaves) + (platform.empty() ? L"" : L", ") + platform;
 	}
 }
 
