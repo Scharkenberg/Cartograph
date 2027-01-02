@@ -9,39 +9,55 @@ namespace carto
 		constexpr float Em = 32;      // size of the letters in the texture
 		constexpr int Fine = 3;       // each is first drawn this much larger, for an exact outline; odd, so that one fine pixel is the middle
 		constexpr int Padding = 6;    // room for the halo around them
-		constexpr double Radius = 8;  // the distance that the field covers, in texture pixels
+		constexpr float Radius = 8;   // the distance that the field covers, in texture pixels
 
-		// Squared distance to the nearest zero, along one row or column (Felzenszwalb and Huttenlocher).
-		void Transform(double* f, int n, int stride, std::vector<double>& d, std::vector<double>& z, std::vector<int>& v)
+		// The distance of each texture pixel's middle from the nearest fine pixel that is ink, or is none. Down the columns two
+		// sweeps are enough; along the rows it is the method of Felzenszwalb and Huttenlocher, only for the rows that count.
+		std::vector<float> Distances(std::vector<uint8_t> const& ink, bool wanted, int w, int h)
 		{
-			int k = 0;
-			v[0] = 0; z[0] = -1e20; z[1] = 1e20;
-			for (int q = 0; q < n; ++q) d[q] = f[q * stride];
-			for (int q = 1; q < n; ++q)
+			constexpr int Far = 10000;
+			int const fw = w * Fine, fh = h * Fine;
+			std::vector<int> column(size_t(fw) * h, Far), last(fw, -Far);
+			auto const sweep = [&](int y, int step) {
+				for (int x = 0; x < fw; ++x) if ((ink[size_t(y) * fw + x] != 0) == wanted) last[x] = y;
+				if (y % Fine != Fine / 2) return;
+				int* const row = &column[size_t(y / Fine) * fw];
+				for (int x = 0; x < fw; ++x) row[x] = std::min(row[x], (y - last[x]) * step);
+			};
+			for (int y = 0; y < fh; ++y) sweep(y, 1);
+			std::fill(last.begin(), last.end(), fh + Far);
+			for (int y = fh; y--;) sweep(y, -1);
+
+			std::vector<float> out(size_t(w) * h), until(fw + 1);
+			std::vector<int> lowest(fw);
+			for (int y = 0; y < h; ++y)
 			{
-				double s;
-				do
+				int const* const row = &column[size_t(y) * fw];
+				int k = -1;
+				for (int q = 0; q < fw; ++q)
 				{
-					int const r = v[k];
-					s = (d[q] - d[r] + double(q) * q - double(r) * r) / (2.0 * (q - r));
-				} while (s <= z[k] && --k > -1);
-				++k;
-				v[k] = q; z[k] = s; z[k + 1] = 1e20;
+					if (row[q] >= Far / 2) continue; // nothing in this column
+					float from = -1e9f;
+					for (; k >= 0; --k)
+					{
+						int const r = lowest[k];
+						from = float(row[q] * row[q] - row[r] * row[r] + q * q - r * r) / float(2 * (q - r));
+						if (from > (k ? until[k - 1] : -1e9f)) break;
+					}
+					if (k >= 0) until[k] = from; // here the next one takes over
+					lowest[++k] = q;
+				}
+				int const count = k + 1;
+				k = 0;
+				for (int x = 0; x < w; ++x)
+				{
+					int const q = x * Fine + Fine / 2;
+					while (k + 1 < count && until[k] < float(q)) ++k;
+					int const dx = q - lowest[k], dy = row[lowest[k]];
+					out[size_t(y) * w + x] = std::sqrt(float(dx * dx + dy * dy));
+				}
 			}
-			for (int q = 0, j = 0; q < n; ++q)
-			{
-				while (z[j + 1] < q) ++j;
-				f[q * stride] = d[v[j]] + double(q - v[j]) * (q - v[j]);
-			}
-		}
-
-		void Distances(std::vector<double>& grid, int w, int h)
-		{
-			int const n = std::max(w, h);
-			std::vector<double> d(n), z(n + 1);
-			std::vector<int> v(n);
-			for (int x = 0; x < w; ++x) Transform(&grid[x], h, w, d, z, v);
-			for (int y = 0; y < h; ++y) Transform(&grid[size_t(y) * w], w, 1, d, z, v);
+			return out;
 		}
 	}
 
@@ -144,22 +160,14 @@ namespace carto
 		if (w > AtlasSize || m_y + h > AtlasSize) return slot; // full: MakeRoom comes before the next placement
 
 		int const fw = w * Fine, fh = h * Fine;
-		std::vector<double> outside(size_t(fw) * fh, 1e20), inside(size_t(fw) * fh, 0);
-		for (int y = 0; y < gh; ++y) for (int x = 0; x < gw; ++x)
-		{
-			if (!ink[size_t(y) * gw + x]) continue;
-			size_t const at = size_t(box.top - top * Fine + y) * fw + (box.left - left * Fine + x);
-			outside[at] = 0;
-			inside[at] = 1e20;
-		}
-		Distances(outside, fw, fh);
-		Distances(inside, fw, fh);
+		std::vector<uint8_t> fine(size_t(fw) * fh);
+		for (int y = 0; y < gh; ++y) std::copy_n(&ink[size_t(y) * gw], gw, &fine[size_t(box.top - top * Fine + y) * fw + (box.left - left * Fine)]);
+		auto const outside = Distances(fine, true, w, h), inside = Distances(fine, false, w, h);
 		for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
 		{
 			// Between the middles of two pixels; the outline runs half a pixel before the nearest one.
-			size_t const at = size_t(y * Fine + Fine / 2) * fw + x * Fine + Fine / 2;
-			double const o = std::sqrt(outside[at]), i = std::sqrt(inside[at]), d = (o > 0 ? o - 0.5 : 0.5 - i) / Fine;
-			m_pixels[size_t(m_y + y) * AtlasSize + m_x + x] = uint8_t(std::lround(std::clamp(127.5 - d * 127.5 / Radius, 0.0, 255.0)));
+			float const o = outside[size_t(y) * w + x], i = inside[size_t(y) * w + x], d = (o > 0 ? o - 0.5f : 0.5f - i) / Fine;
+			m_pixels[size_t(m_y + y) * AtlasSize + m_x + x] = uint8_t(std::clamp(127.5f - d * 127.5f / Radius, 0.f, 255.f) + 0.5f);
 		}
 		constexpr float t = 1.0f / AtlasSize;
 		slot = { left / Em, top / Em, w / Em, h / Em, m_x * t, m_y * t, (m_x + w) * t, (m_y + h) * t };
