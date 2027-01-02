@@ -224,6 +224,9 @@ namespace carto
 			{
 				return !against ? 1 : against & (Avoid::Tolls | Avoid::Motorways | Avoid::Ferries) ? 1000 : toEnd < 300 ? 4 : 10;
 			}
+			// A ship along a river or lake goes a few times a day, and not in winter: nobody walks by way of it unless there is no other.
+			// A ferry to the other side is short.
+			double Ship(Way const& w, Roads::Arc const& a) const { return by != Travel::Car && a.decimeters > 5000 && ProfileOf(w, a).kind == RoadKind::Ferry ? 4 : 1; }
 			// The same road, as seen from its other end.
 			std::optional<Way> Reverse(Way const& w)
 			{
@@ -372,13 +375,13 @@ namespace carto
 				for (auto const& g : goals)
 				{
 					auto const arc = See(g.way.region, g.way.node).Arcs()[g.way.arc];
-					if (double const s = Seconds(g.way, arc) * Price(Against(g.way, arc), 0); s < NoWay) ends.push_back({ g.way, s * g.part, g.part, g.away });
-					if (auto const r = Reverse(g.way)) { auto const back = See(r->region, r->node).Arcs()[r->arc]; if (double const s = Seconds(*r, back) * Price(Against(*r, back), 0); s < NoWay) ends.push_back({ *r, s * (1 - g.part), 1 - g.part, g.away }); }
+					if (double const s = Seconds(g.way, arc) * Ship(g.way, arc) * Price(Against(g.way, arc), 0); s < NoWay) ends.push_back({ g.way, s * g.part, g.part, g.away });
+					if (auto const r = Reverse(g.way)) { auto const back = See(r->region, r->node).Arcs()[r->arc]; if (double const s = Seconds(*r, back) * Ship(*r, back) * Price(Against(*r, back), 0); s < NoWay) ends.push_back({ *r, s * (1 - g.part), 1 - g.part, g.away }); }
 				}
 				std::vector<std::pair<Way, double>> froms; // where on the arc it starts
 				auto const Begin = [&](Way const& w, double part, double away) {
 					auto const arc = See(w.region, w.node).Arcs()[w.arc];
-					double const s = Seconds(w, arc) * Price(Against(w, arc), 0);
+					double const s = Seconds(w, arc) * Ship(w, arc) * Price(Against(w, arc), 0);
 					if (s >= NoWay) return;
 					froms.push_back({ w, part });
 					for (auto const& e : ends) if (e.way == w && e.part >= part && s * (e.part - part) + away + e.away < bestCost) { bestCost = s * (e.part - part) + away + e.away; bestWay = w; bestTo = e.part; bestParent = None; }
@@ -418,6 +421,7 @@ namespace carto
 						double seconds = Seconds(next, a);
 						if (seconds >= NoWay || (i == back && at.node.count > 1)) continue;
 						double now = cost + (i == back && by == Travel::Car ? 60 : 0); // turning round at a dead end
+						seconds *= Ship(next, a);
 						if (avoid) seconds *= Price(Against(next, a), std::min(Left(here), std::hypot(here.x - begin.x, here.y - begin.y) * k));
 						if (dear)
 							if (auto const it = dear->ways.find(Key(next)); it != dear->ways.end())
@@ -474,7 +478,7 @@ namespace carto
 				arc.back ^= towards;
 				double const s = Seconds(w, arc);
 				if (s >= NoWay) return {};
-				return Cost{ s, arc.decimeters / 10., s * Price(Against(w, arc, towards), NoWay) } * part;
+				return Cost{ s, arc.decimeters / 10., s * Ship(w, arc) * Price(Against(w, arc, towards), NoWay) } * part;
 			}
 			bool Spread(Around& around, bool backward, Corridor const& corridor)
 			{

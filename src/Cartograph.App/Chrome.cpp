@@ -2285,8 +2285,10 @@ void Chrome::ListRoutes()
 		if (!chosen && turns) continue; // the turns take their place
 		std::vector<std::pair<double, std::wstring>> roads; // meters on each
 		std::vector<std::pair<double, Road>> band;
+		auto signs = route.Against();
 		for (auto const& s : route.Steps())
 		{
+			if (s.Turn == Cartograph::Maps::RouteTurn::Ferry) signs = signs | Cartograph::Maps::RoadTraits::Ferries;
 			auto const numbers = Numbers(s.Ref);
 			auto const road = numbers.empty() ? Road::Other : ClassOf(numbers.front());
 			if (m_mode != Cartograph::Maps::RouteMode::Car) {} // the kind of road says little there
@@ -2309,8 +2311,8 @@ void Chrome::ListRoutes()
 		top.Orientation(Orientation::Horizontal);
 		top.Children().Append(time);
 		for (size_t r = 0; m_mode == Cartograph::Maps::RouteMode::Car && r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
-		// What it could not keep clear of.
-		for (auto const& t : TraitsOf(route.Against()))
+		// What it could not keep clear of, and always a ferry: nobody here knows when it goes.
+		for (auto const& t : TraitsOf(signs))
 		{
 			ContentControl sign;
 			sign.Template(m_root.Resources().Lookup(box_value(t.icon)).as<ControlTemplate>());
@@ -2640,7 +2642,7 @@ fire_and_forget Chrome::TellHours(std::vector<std::pair<Button, Cartograph::Maps
 		bool open = true;
 		auto hours = OpenOf(f.Spot, open, f.MetersFromStart / std::max(1.0, m_route.Meters()) * m_route.Seconds());
 		if (!hours.empty()) hours[0] = static_cast<wchar_t>(std::towlower(hours[0]));
-		if (auto const gist = GistOf(f.Spot); !gist.empty()) hours += (hours.empty() ? L"" : L", ") + gist; // last, as a narrow row ends early
+		if (auto const gist = GistOf(f.Spot); !gist.empty()) hours = hours.empty() || hours == L"open 24 hours" ? gist : hours + L", " + gist; // last, as a narrow row ends early
 		if (hours.empty()) continue;
 		auto const about = row.Content().as<Grid>().Children().GetAt(1).as<StackPanel>().Children().GetAt(1).as<TextBlock>();
 		about.Text(about.Text() + L", " + hours);
