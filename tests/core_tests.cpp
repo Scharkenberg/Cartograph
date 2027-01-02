@@ -606,7 +606,7 @@ int main(int argc, char** argv)
 		for (auto const& s : set.spots) if (s.kind == "cafe") CHECK(Meters(s.at, c.center) < 1);
 
 		// The marks stand where they should, and the distance fields are whole.
-		std::vector<uint8_t> atlas(size_t(AtlasSize) * MarkCell);
+		std::vector<uint8_t> atlas(size_t(AtlasSize) * MarkRows);
 		DrawMarkShapes(atlas.data());
 		CHECK(atlas[32 * AtlasSize + 32] > 200 && atlas[0] == 0 && atlas[20 * AtlasSize + 64 + 32] < 100 && atlas[30 * AtlasSize + 64 + 32] > 128);
 		Marks marks;
@@ -629,7 +629,7 @@ int main(int argc, char** argv)
 		if (!out.empty())
 		{
 			std::ofstream f(out + "/marks.pgm", std::ios::binary);
-			f << "P5\n" << AtlasSize << " " << MarkCell << "\n255\n";
+			f << "P5\n" << AtlasSize << " " << MarkRows << "\n255\n";
 			f.write(reinterpret_cast<char const*>(atlas.data()), std::streamsize(atlas.size()));
 		}
 	}

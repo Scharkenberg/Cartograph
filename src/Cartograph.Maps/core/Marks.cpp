@@ -5,6 +5,8 @@ namespace carto
 {
 	namespace
 	{
+		constexpr int MarksInRow = AtlasSize / MarkCell;
+
 		double Dot(Point a, Point b) { return a.x * b.x + a.y * b.y; }
 
 		// How far a point lies outside a polygon; negative inside.
@@ -26,6 +28,15 @@ namespace carto
 		{
 			double const x = std::max(left - p.x, p.x - right), y = std::max(top - p.y, p.y - bottom);
 			return x > 0 && y > 0 ? std::hypot(x, y) : std::max(x, y);
+		}
+
+		double Ring(Point p, double x, double y, double radius, double half) { return std::abs(std::hypot(p.x - x, p.y - y) - radius) - half; }
+
+		double Stroke(Point p, Point a, Point b, double half)
+		{
+			Point const e{ b.x - a.x, b.y - a.y }, w{ p.x - a.x, p.y - a.y };
+			double const t = std::clamp(Dot(w, e) / Dot(e, e), 0.0, 1.0);
+			return std::hypot(w.x - e.x * t, w.y - e.y * t) - half;
 		}
 
 		constexpr double PinHead = 20, PinRadius = 13, PinTip = 56;
@@ -54,15 +65,56 @@ namespace carto
 				return std::min(std::max(body, -window), hose);
 			}
 			case MarkShape::Molecule: return std::min({ Box(p, 8, 10, 16, 48), Box(p, 28, 10, 36, 48), Box(p, 8, 25, 36, 33), Box(p, 41, 36, 56, 41), Box(p, 51, 36, 56, 49), Box(p, 41, 45, 56, 50), Box(p, 41, 45, 46, 58), Box(p, 41, 54, 57, 59) }); // H2
+			case MarkShape::Bus:
+			{
+				double const lights = std::min(Ring(p, 20, 42, 0, 3.5), Ring(p, 44, 42, 0, 3.5));
+				return std::min(std::max({ Box(p, 11, 6, 53, 50), -Box(p, 17, 14, 47, 32), -lights }), std::min(Box(p, 14, 48, 23, 58), Box(p, 41, 48, 50, 58)));
+			}
+			case MarkShape::Train: return std::min({ std::max({ Box(p, 13, 4, 51, 46), -Box(p, 19, 12, 45, 27), -Ring(p, 32, 37, 0, 4) }), Stroke(p, { 22, 46 }, { 13, 59 }, 2.5), Stroke(p, { 42, 46 }, { 51, 59 }, 2.5), Box(p, 17, 51, 47, 55) });
+			case MarkShape::Fork: return std::min({ Box(p, 12, 5, 16, 26), Box(p, 20, 5, 24, 59), Box(p, 28, 5, 32, 26), Box(p, 12, 22, 32, 28), Box(p, 41, 5, 51, 36), Box(p, 46, 30, 51, 59) });
+			case MarkShape::Cup: return std::min({ Box(p, 9, 13, 44, 46), std::max(Ring(p, 44, 27, 10, 3), 43 - p.x), Box(p, 7, 52, 48, 57) });
+			case MarkShape::Bag: return std::min(Box(p, 11, 22, 53, 57), std::max(Ring(p, 32, 20, 11, 2.5), p.y - 23));
+			case MarkShape::Bed: return std::min({ Box(p, 5, 13, 10, 53), Box(p, 5, 36, 59, 44), Box(p, 54, 30, 59, 53), Box(p, 28, 23, 59, 40), Ring(p, 19, 28, 0, 6) });
+			case MarkShape::Cross: return std::min(Box(p, 24, 8, 40, 56), Box(p, 8, 24, 56, 40));
+			case MarkShape::Church: return std::min({ Box(p, 29.5, 3, 34.5, 22), Box(p, 24, 8, 40, 12.5), std::max(Outside<5>({ { { 32, 18 }, { 51, 36 }, { 51, 59 }, { 13, 59 }, { 13, 36 } } }, p), -Box(p, 27, 44, 37, 62)) });
+			case MarkShape::Columns: return std::min({ Outside<3>({ { { 32, 5 }, { 59, 21 }, { 5, 21 } } }, p), Box(p, 11, 25, 18, 46), Box(p, 28.5, 25, 35.5, 46), Box(p, 46, 25, 53, 46), Box(p, 6, 50, 58, 57) });
+			case MarkShape::Tree: return std::min({ Outside<3>({ { { 32, 4 }, { 48, 28 }, { 16, 28 } } }, p), Outside<3>({ { { 32, 18 }, { 55, 48 }, { 9, 48 } } }, p), Box(p, 28.5, 46, 35.5, 60) });
+			case MarkShape::Camera: return std::min(std::max(std::min(Box(p, 5, 17, 59, 53), Box(p, 22, 10, 42, 20)), -Ring(p, 32, 35, 0, 12)), Ring(p, 32, 35, 0, 6.5));
+			case MarkShape::Letter: return std::max(Box(p, 6, 14, 58, 51), -std::min(Stroke(p, { 6, 17 }, { 32, 37 }, 2.5), Stroke(p, { 58, 17 }, { 32, 37 }, 2.5)));
 			default: return std::abs(p.y - 32) - 10;
 			}
+		}
+	}
+
+	std::optional<MarkShape> SymbolOf(Category category, std::string_view kind)
+	{
+		auto const any = [&](std::initializer_list<std::string_view> kinds) { return std::find(kinds.begin(), kinds.end(), kind) != kinds.end(); };
+		if (any({ "station", "halt", "railway", "railway_station", "subway", "train_station_entrance" })) return MarkShape::Train;
+		if (any({ "cafe", "bakery", "ice_cream", "confectionery", "coffee", "tea", "pastry" })) return MarkShape::Cup;
+		if (any({ "place_of_worship", "church", "cathedral", "chapel", "mosque", "synagogue", "temple", "monastery" })) return MarkShape::Church;
+		if (any({ "castle", "monument", "memorial", "ruins", "fort", "townhall", "town_hall", "courthouse", "archaeological_site", "museum" })) return MarkShape::Columns;
+		if (any({ "camp_site", "caravan_site" })) return MarkShape::Tree;
+		switch (category)
+		{
+		case Category::Fuel: return MarkShape::Pump;
+		case Category::Charging: return MarkShape::Bolt;
+		case Category::Hydrogen: return MarkShape::Molecule;
+		case Category::Food: return MarkShape::Fork;
+		case Category::Stops: return MarkShape::Bus;
+		case Category::Shops: return MarkShape::Bag;
+		case Category::Lodging: return MarkShape::Bed;
+		case Category::Health: return MarkShape::Cross;
+		case Category::Culture: return MarkShape::Columns;
+		case Category::Leisure: return MarkShape::Tree;
+		case Category::Sights: return MarkShape::Camera;
+		default: return kind.starts_with("post") || kind == "parcel_locker" ? std::optional(MarkShape::Letter) : std::nullopt;
 		}
 	}
 
 	void DrawMarkShapes(uint8_t* pixels)
 	{
 		for (int s = 0; s < int(MarkShape::Count); ++s) for (int y = 0; y < MarkCell; ++y) for (int x = 0; x < MarkCell; ++x)
-			pixels[y * AtlasSize + s * MarkCell + x] = uint8_t(std::clamp(std::lround(127.5 - Distance(MarkShape(s), { x + 0.5, y + 0.5 }) * 127.5 / 8), 0L, 255L));
+			pixels[(s / MarksInRow * MarkCell + y) * AtlasSize + s % MarksInRow * MarkCell + x] = uint8_t(std::clamp(std::lround(127.5 - Distance(MarkShape(s), { x + 0.5, y + 0.5 }) * 127.5 / 8), 0L, 255L));
 	}
 
 	namespace
@@ -71,8 +123,8 @@ namespace carto
 		Uv Cell(MarkShape shape)
 		{
 			constexpr float t = 1.0f / AtlasSize;
-			float const x = float(shape) * MarkCell;
-			return { (x + 0.5f) * t, 0.5f * t, (x + MarkCell - 0.5f) * t, (MarkCell - 0.5f) * t };
+			float const x = float(int(shape) % MarksInRow * MarkCell), y = float(int(shape) / MarksInRow * MarkCell);
+			return { (x + 0.5f) * t, (y + 0.5f) * t, (x + MarkCell - 0.5f) * t, (y + MarkCell - 0.5f) * t };
 		}
 	}
 

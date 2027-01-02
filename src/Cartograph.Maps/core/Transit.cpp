@@ -247,7 +247,9 @@ namespace carto
 					every[goal] += n;
 					sum += n;
 					if (n * 10 < runs && !own.usual) own.usual = own.goals.size();
-					if (auto text = WithoutCity(m_names[goal]); std::find(own.goals.begin(), own.goals.end(), text) == own.goals.end()) own.goals.push_back(std::move(text));
+					auto text = WithoutCity(m_names[goal]);
+					std::erase(text, ','); // they are listed with commas
+					if (std::find(own.goals.begin(), own.goals.end(), text) == own.goals.end()) own.goals.push_back(std::move(text));
 				}
 				if (!own.usual) own.usual = own.goals.size();
 				one.lines.push_back(std::move(own));

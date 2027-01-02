@@ -173,7 +173,7 @@ namespace carto
 		// The name is there when it has room, the dot always.
 		// A stop of a timetable is one dot from afar. Close up, or while it is open, each of its platforms is there instead, whatever
 		// is next to it, because that is where people have to go.
-		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; int grade{}; uint32_t mix{}; };
+		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; int grade{}; uint32_t mix{}; char const* letters{}; std::optional<MarkShape> symbol{}; };
 		auto const isPlatform = [](Poi const& p) { return p.category == Category::Stops && p.energies && p.rank == Transit::PlatformRank; };
 		auto const numberOf = [](std::string_view name) {
 			auto const at = name.rfind(' ');
@@ -183,7 +183,7 @@ namespace carto
 		bool const some = highlight.category != Category::Other;
 		auto const& placeStyle = GetTextStyle(Text::Poi);
 		Wanted const stations{ Category::Stations, highlight.energies };
-		auto const sizeOf = [&](Dot const& d) { return (isPlatform(*d.poi) ? numberOf(d.mesh->NameOf(*d.poi)).empty() ? 10 : 17 : IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
+		auto const sizeOf = [&](Dot const& d) { return (isPlatform(*d.poi) ? numberOf(d.mesh->NameOf(*d.poi)).empty() ? 10 : 17 : IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : d.letters || d.symbol ? 16 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
 		double const margin = 60 * dpi; // those just outside count, too
 		std::vector<Dot> dots;
 		auto const write = [&](Shape const& shape, Dot const& d, double size, double down, uint8_t color, uint8_t plain) {
@@ -223,7 +223,13 @@ namespace carto
 					if (replaced && !tile.mesh->fromRegion && p.category == Category::Stops && replaced(tile, p)) continue;
 					// A railway station comes before the bus station next to it.
 					bool const rail = !own && (kind == "station" || kind == "railway_station" || kind == "halt" || kind == "railway");
-					Dot const dot{ tile.mesh.get(), &p, anchor, at, grade, rail ? 0 : Mix(tile.mesh->NameOf(p)) };
+					Dot dot{ tile.mesh.get(), &p, anchor, at, grade, rail ? 0 : Mix(tile.mesh->NameOf(p)) };
+					// What it is shows on its disc. Among chosen places that says nothing, and small things stay small.
+					if (IsStation(p.category) || (!some && own < SmallThing))
+					{
+						dot.letters = p.category == Category::Parking ? "P" : p.category == Category::Toilets ? "WC" : p.category == Category::Money ? "\u20AC" : nullptr;
+						if (!dot.letters) dot.symbol = SymbolOf(p.category, kind);
+					}
 					if (p.category == Category::Stops && p.energies)
 					{
 						// Another stop of this name is far away.
@@ -278,16 +284,16 @@ namespace carto
 				double const dot = sizeOf(d);
 				begin(d.mesh->NameOf(*d.poi), 1, world(d.anchor));
 				AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1));
-				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::OnKind, 0, 0, true);
-				if (!isPlatform(*d.poi)) continue;
-				if (auto const number = numberOf(d.mesh->NameOf(*d.poi)); !number.empty())
+				auto const number = isPlatform(*d.poi) ? numberOf(d.mesh->NameOf(*d.poi)) : std::string(d.letters ? d.letters : "");
+				if (!number.empty())
 				{
-					double const size = PixelSize({ .size = 10 }, dpi);
+					double const size = PixelSize({ .size = number == "WC" ? 7.f : 10.f }, dpi);
 					Shape const& shape = shaper.Get(number, true, false);
 					float top = 1e9f, bottom = -1e9f; // in the middle of the disc, by its ink
 					for (auto const& g : shape.glyphs) { top = std::min(top, g.y); bottom = std::max(bottom, g.y + g.height); }
 					write(shape, d, size, std::round(-(top + bottom) / 2 * size), uint8_t(MarkColor::OnKind), 1);
 				}
+				else if (d.symbol && !isPlatform(*d.poi)) AddMark(out.vertices, *d.symbol, d.anchor, dot * 0.66, MarkColor::OnKind, 0, 0, true);
 			}
 		};
 		// Those that people find their way by, platforms too, have their names before the roads do, and all other places after them.
@@ -391,7 +397,9 @@ namespace carto
 			std::unordered_map<std::string, std::vector<Point>> stops; // where their names are
 			for (auto const& d : dots)
 			{
-				auto const& [mesh, poi, anchor, at, grade, mix] = d;
+				auto const* const mesh = d.mesh;
+				auto const* const poi = d.poi;
+				Point const anchor = d.anchor, at = d.at;
 				if (!some && isMain(d) != main) continue;
 				double const dot = sizeOf(d);
 				std::string name(mesh->NameOf(*poi)), text = name;
