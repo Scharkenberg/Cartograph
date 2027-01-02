@@ -2640,7 +2640,7 @@ fire_and_forget Chrome::TellHours(std::vector<std::pair<Button, Cartograph::Maps
 		bool open = true;
 		auto hours = OpenOf(f.Spot, open, f.MetersFromStart / std::max(1.0, m_route.Meters()) * m_route.Seconds());
 		if (!hours.empty()) hours[0] = static_cast<wchar_t>(std::towlower(hours[0]));
-		if (auto const gist = GistOf(f.Spot); !gist.empty()) hours = gist + (hours.empty() ? L"" : L", ") + hours;
+		if (auto const gist = GistOf(f.Spot); !gist.empty()) hours += (hours.empty() ? L"" : L", ") + gist; // last, as a narrow row ends early
 		if (hours.empty()) continue;
 		auto const about = row.Content().as<Grid>().Children().GetAt(1).as<StackPanel>().Children().GetAt(1).as<TextBlock>();
 		about.Text(about.Text() + L", " + hours);
