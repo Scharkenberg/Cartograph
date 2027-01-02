@@ -1,5 +1,5 @@
 # Pictures of any screens, from a bundle that is already built. Started by hand: "cases" has the launch arguments of main.cpp,
-# one picture each, apart by semicolons; each line is a machine of its own, and the Dresden region is installed there first.
+# one picture each, apart by semicolons; each line is a machine of its own, and the Dresden region is installed there first, unless a case says "fresh".
 name: Pictures
 on:
   workflow_dispatch:
@@ -36,4 +36,5 @@ jobs:
         env: { CASES: "${{ matrix.line }}" }
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          tests\run-app.ps1 -Folder dist -Cases (@('map log dark region=dresden size=360,640') + $env:CASES.Split(';')) -Seconds 20
+          $first = if ($env:CASES -match '\bfresh\b') { @() } else { @('map log dark region=dresden size=360,640') }
+          tests\run-app.ps1 -Folder dist -Cases ($first + $env:CASES.Split(';')) -Seconds 20
