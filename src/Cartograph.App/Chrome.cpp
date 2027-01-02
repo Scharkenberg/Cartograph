@@ -547,7 +547,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	size(std::clamp(unbox_value_or<int32_t>(settings.TryLookup(L"mapText"), 1), 0, 2));
 	for (int32_t i = 0; i < 3; ++i) Find<Primitives::ToggleButton>(sizes[i].first).Click([size, i](auto&&, auto&&) { Settings().Insert(L"mapText", box_value(i)); size(i); });
 	// A mouse's wheel or two fingers do the same, so a phone has them only when asked.
-	keep(L"ZoomRow", L"zoomButtons", Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() == L"Windows.Desktop", [this](bool on) { m_zooms = on; Arrange(); });
+	keep(L"ZoomRow", L"zoomButtons", Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() != L"Windows.Mobile", [this](bool on) { m_zooms = on; Arrange(); });
 	keep(L"AwakeRow", L"awake", true, {});
 	Find<ToggleSwitch>(L"VoiceRow").Toggled([this](Windows::Foundation::IInspectable const& sender, auto&&) { m_drive.Mute(!sender.as<ToggleSwitch>().IsOn()); });
 	Windows::System::Power::PowerManager::EnergySaverStatusChanged([this, dispatcher = m_root.Dispatcher()](auto&&, auto&&) {
@@ -666,7 +666,8 @@ void Chrome::Clear()
 	// The frame keeps clear of the sheet, the clock, the buttons and the makers' names.
 	Find(L"Frame").Margin({ m_left + (m_wide ? m_sheet.ActualWidth() + 28 : 12), m_top + 12, m_right + 68, sheet + (m_wide ? m_bottom + 28 : 28) });
 	if (m_bar == Bar::Area) WriteArea();
-	Find(L"Scale").Margin({ m_left + 12, 0, 0, (m_wide ? m_bottom : sheet) + 10 });
+	bool const beside = m_wide && m_top + m_sheet.ActualHeight() > m_root.ActualHeight() - m_bottom - 56; // a sheet in the corner can reach down to the scale
+	Find(L"Scale").Margin({ m_left + (beside ? m_sheet.ActualWidth() + 24 : 12), 0, 0, (m_wide ? m_bottom : sheet) + 10 });
 	Find(L"DriveLimit").Margin({ m_left + 12, 0, 0, m_sheet.ActualHeight() + (m_wide ? m_bottom + 22 : 10) }); // above the bar, which lies in the corner of a wide window
 }
 
@@ -2418,7 +2419,7 @@ void Chrome::ListRoutes()
 		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height((hills ? 82 : chosen ? 66 : 44) + (chosen && !streets[i].empty() ? 16 : 0));
+		row.Height((hills ? 82 : chosen ? 66 : 44) + (streets[i].empty() ? 0 : chosen ? 16 : 10));
 		row.Opacity(chosen ? 1 : 0.85);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", via " + streets[i]));
@@ -3124,6 +3125,10 @@ void Chrome::CastShadows()
 		auto const host = Find(L"Shadows");
 		auto const compositor = ElementCompositionPreview::GetElementVisual(host).Compositor();
 		auto const all = compositor.CreateContainerVisual();
+		auto const ring = compositor.CreateNineGridBrush(); // only the rim casts one, or it would darken what shows through a panel
+		ring.Source(compositor.CreateColorBrush(Windows::UI::Colors::Black()));
+		ring.SetInsets(14);
+		ring.IsCenterHollow(true);
 		m_blurs = compositor.CreateContainerVisual();
 		all.Children().InsertAtBottom(m_blurs);
 		for (auto const name : names)
@@ -3135,6 +3140,7 @@ void Chrome::CastShadows()
 			shadow.BlurRadius(14);
 			shadow.Offset({ 0, 2, 0 });
 			shadow.Color(Windows::UI::Colors::Black());
+			shadow.Mask(ring);
 			sprite.Shadow(shadow);
 			all.Children().InsertAtTop(sprite);
 			m_shadows.push_back({ Find(name), sprite, blur, {}, -1 });
@@ -3182,7 +3188,7 @@ void Chrome::PaintGlass()
 	if (m_blurs) m_blurs.IsVisible(glass == Glass::Blurred);
 	auto const looks = m_root.Resources().ThemeDictionaries();
 	auto const paint = [&](wchar_t const* look, Color color) { looks.Lookup(box_value(look)).as<ResourceDictionary>().Lookup(box_value(L"Glass")).as<SolidColorBrush>().Color(color); };
-	uint8_t const alpha = glass == Glass::Solid ? 255 : glass == Glass::Clear ? 228 : 196;
+	uint8_t const alpha = glass == Glass::Solid ? 255 : glass == Glass::Clear ? 236 : 200;
 	paint(L"Light", { alpha, 255, 255, 255 });
 	paint(L"Dark", m_black ? Color{ 255, 0, 0, 0 } : Color{ alpha, 32, 38, 45 });
 	if (glass == m_glass) return;
