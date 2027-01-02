@@ -11,6 +11,19 @@ namespace Cartograph.Maps
 		Boolean HasAddresses; // a street that GetAddressesAsync knows more about
 	};
 
+	// What a car runs on, and what a station sells.
+	[flags]
+	enum Energies
+	{
+		None = 0x0,
+		Petrol = 0x1,
+		Diesel = 0x2,
+		Lpg = 0x4,
+		Cng = 0x8,
+		Electric = 0x10,
+		Hydrogen = 0x20
+	};
+
 	// What a region knows about a place. Any of them may be empty; the hours are as in OpenStreetMap: "Mo-Fr 08:00-18:00".
 	struct PlaceDetails
 	{
@@ -153,19 +166,6 @@ namespace Cartograph.Maps
 
 	// The places that the map can bring out with a dot for each. Stations: fuel, charging and hydrogen, as far as they fit to Energies.
 	enum Highlight { None, Food, Fuel, Stops, Toilets, Shops, Sights, Charging, Hydrogen, Parking, Health, Money, Lodging, Leisure, Culture, Services, Stations };
-
-	// What a car runs on, and what a station sells.
-	[flags]
-	enum Energies
-	{
-		None = 0x0,
-		Petrol = 0x1,
-		Diesel = 0x2,
-		Lpg = 0x4,
-		Cng = 0x8,
-		Electric = 0x10,
-		Hydrogen = 0x20
-	};
 
 	// What the map shows. Hidden things cost nothing. Stations: those that fit to Energies.
 	[flags]
