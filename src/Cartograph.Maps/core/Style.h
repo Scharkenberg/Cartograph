@@ -117,7 +117,8 @@ namespace carto
 	int Grade(std::string_view kind); // which place stays when two are too close: 0 (what people travel to and find their way by) before 1, 2, 3 and SmallThing
 	constexpr int SmallThing = 4; // rocks, statues, mailboxes: many, and in the way until one stands near them
 	constexpr double LandmarkZoom = 13; // where those of grade 0 begin
-	constexpr double SmallThingZoom = 17;
+	// Where the places of each grade begin: a few more with every step closer, so that the map is never a swarm of dots.
+	constexpr double PlaceZoom(int grade) { return grade <= 0 ? LandmarkZoom : grade == 1 ? 15 : grade == 2 ? 15.7 : grade == 3 ? 16.4 : 17; }
 
 	// Whether a place of this kind is one that timetables know: no taxi rank, and no way down to the platforms.
 	bool IsStop(std::string_view kind);

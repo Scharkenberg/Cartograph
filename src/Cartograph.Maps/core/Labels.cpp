@@ -72,6 +72,7 @@ namespace carto
 
 		struct Candidate { Name const* name; TileId tile; double importance; };
 
+		constexpr double StreetZoom = 14; // from there on people look for streets
 		constexpr double LinesZoom = 17.25, FewGoalsZoom = 18, GoalsZoom = 19; // from there on a platform tells its lines, where they go if it has few, and where many go
 	}
 
@@ -110,9 +111,24 @@ namespace carto
 		return lines;
 	}
 
+	std::vector<uint64_t> MarkFresh(LabelSet& set, std::vector<uint64_t> const& before)
+	{
+		std::vector<uint64_t> keys;
+		for (size_t i = 0; i < set.parts.size(); ++i)
+		{
+			auto const [key, first] = set.parts[i];
+			keys.push_back(key);
+			if (before.empty() || std::binary_search(before.begin(), before.end(), key)) continue;
+			size_t const end = i + 1 < set.parts.size() ? set.parts[i + 1].first : set.vertices.size();
+			for (size_t v = first; v < end; ++v) set.vertices[v].fresh = 1;
+		}
+		std::sort(keys.begin(), keys.end());
+		return keys;
+	}
+
 	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes, std::function<bool(NamedTile const&, Poi const&)> const& replaced, std::optional<Point> open)
 	{
-		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {} };
+		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {}, {} };
 		double const scale = camera.Scale(), dpi = camera.dpi;
 
 		std::vector<Candidate> candidates;
@@ -121,7 +137,11 @@ namespace carto
 			auto const& style = GetTextStyle(name.kind);
 			if (camera.zoom < style.minZoom || camera.zoom > style.maxZoom) continue;
 			if (name.kind == Text::RoadNumber && camera.zoom < (name.rank == 0 ? 7 : name.rank == 1 ? 9.5 : 12)) continue;
-			candidates.push_back({ &name, tile.id, double(name.kind) * 100 + name.rank });
+			double importance = double(name.kind) * 100 + name.rank;
+			// Among streets their names come first. Then the numbers, and ponds and fountains last.
+			if (camera.zoom >= StreetZoom && name.kind == Text::RoadNumber) importance = double(Text::Poi) * 100 + name.rank;
+			if (camera.zoom >= StreetZoom && name.kind == Text::Water && name.line.size() == 1) importance = double(Text::Poi) * 100 + 50;
+			candidates.push_back({ &name, tile.id, importance });
 		}
 		// Ties are broken by the text, so that the choice does not depend on which tile came first.
 		std::sort(candidates.begin(), candidates.end(), [](auto const& a, auto const& b) {
@@ -135,10 +155,15 @@ namespace carto
 
 		auto const onScreen = [&](Point p) { return p.x > 0 && p.y > 0 && p.x < camera.width && p.y < camera.height; };
 		auto const world = [&](Point plane) { return Point{ camera.center.x + plane.x / scale, camera.center.y + plane.y / scale }; };
+		auto const begin = [&](std::string_view text, int part, std::optional<Point> at = {}, std::optional<size_t> first = {}) {
+			uint64_t key = Mix(text) * 31ull + uint64_t(part);
+			if (at) key = (key * 1099511628211ull ^ uint64_t(std::lround(at->x * 67108864))) * 1099511628211ull ^ uint64_t(std::lround(at->y * 67108864));
+			out.parts.push_back({ key, first.value_or(out.vertices.size()) });
+		};
 		auto const repeated = [&](Candidate const& c, Point p) {
 			auto const it = placed.find(c.name->text);
 			if (it == placed.end()) return false;
-			double const apart = (c.name->kind >= Text::RoadNumber ? 260 : 1e9) * dpi;
+			double const apart = (c.name->kind == Text::RoadNumber && camera.zoom >= StreetZoom ? 420 : c.name->kind >= Text::RoadNumber ? 260 : 1e9) * dpi;
 			return std::any_of(it->second.begin(), it->second.end(), [&](Point o) { return std::hypot(o.x - p.x, o.y - p.y) < apart; });
 		};
 
@@ -167,7 +192,6 @@ namespace carto
 		};
 		auto const placeDots = [&] {
 			if (!some && camera.zoom < LandmarkZoom) return;
-			bool const all = some || camera.zoom >= placeStyle.minZoom;
 			std::string opened; // the stop with the pin
 			double least = std::max(2 * dpi, scale * std::cosh(Pi * (1 - 2 * camera.center.y)) / 40'075'017);
 			if (open && camera.zoom >= PlatformsOpen) for (auto const& tile : tiles) for (auto const& p : tile.mesh->pois) if (p.category == Category::Stops && p.energies)
@@ -185,9 +209,10 @@ namespace carto
 				{
 					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent };
 					if (tile.mesh->fromRegion && IsStation(p.category)) regional.push_back({ tile.mesh.get(), &p, anchor, {} });
-					int const own = Grade(tile.mesh->KindOf(p)), grade = own + !p.nameSize;
-					if (!all && grade) continue;
-					if (!some && own == SmallThing && camera.zoom < SmallThingZoom) continue;
+					auto const kind = tile.mesh->KindOf(p);
+					// Everyone who rides needs the stops, so they come with the first places.
+					int const own = Grade(kind), grade = (p.category == Category::Stops ? std::min(own, 1) : own) + !p.nameSize;
+					if (!some && camera.zoom < PlaceZoom(grade)) continue;
 					bool const urgent = !grade && p.category == Category::Health && (layers & Layers::Places); // a hospital, also where the layer with every doctor is off
 					if (some ? !highlight.Has(p.category, p.energies) : (!(layers & LayerOf(p.category)) && !urgent) || (IsStation(p.category) && !stations.Has(p.category, p.energies))) continue;
 					// Without a name, those that people look for anyway.
@@ -196,7 +221,9 @@ namespace carto
 					Point const at = camera.ToScreen(world(anchor));
 					if (at.x < -margin || at.y < -margin || at.x > camera.width + margin || at.y > camera.height + margin) continue;
 					if (replaced && !tile.mesh->fromRegion && p.category == Category::Stops && replaced(tile, p)) continue;
-					Dot const dot{ tile.mesh.get(), &p, anchor, at, grade, Mix(tile.mesh->NameOf(p)) };
+					// A railway station comes before the bus station next to it.
+					bool const rail = !own && (kind == "station" || kind == "railway_station" || kind == "halt" || kind == "railway");
+					Dot const dot{ tile.mesh.get(), &p, anchor, at, grade, rail ? 0 : Mix(tile.mesh->NameOf(p)) };
 					if (p.category == Category::Stops && p.energies)
 					{
 						// Another stop of this name is far away.
@@ -233,7 +260,9 @@ namespace carto
 			}
 			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) { return std::tuple(a.grade, a.mix, a.anchor.x, a.anchor.y) < std::tuple(b.grade, b.mix, b.anchor.x, b.anchor.y); });
 			bool const wide = !some || highlight.category == Category::Stations || IsStation(highlight.category);
-			dots = Thin(dots, (camera.zoom >= 18 ? wide ? 19 : 12 : wide ? 26 : 16) * dpi);
+			// Further out there is room for the name of nearly every one, and close up all are there.
+			double const room = some ? 0 : std::clamp((17 - camera.zoom) / 2, 0., 1.) * 24;
+			dots = Thin(dots, (camera.zoom >= 18 ? wide ? 19 : 12 : wide ? 26 + room : 16) * dpi);
 			// The lowest one of a stop comes first and gets its name.
 			std::sort(platforms.begin(), platforms.end(), [](Dot const& a, Dot const& b) { return std::tuple(-a.at.y, a.mix) < std::tuple(-b.at.y, b.mix); });
 			dots.insert(dots.begin(), platforms.begin(), platforms.end());
@@ -247,6 +276,7 @@ namespace carto
 			for (auto const& d : dots)
 			{
 				double const dot = sizeOf(d);
+				begin(d.mesh->NameOf(*d.poi), 1, world(d.anchor));
 				AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1));
 				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::OnKind, 0, 0, true);
 				if (!isPlatform(*d.poi)) continue;
@@ -260,8 +290,8 @@ namespace carto
 				}
 			}
 		};
-		// Those that people find their way by have their names before the roads do, and all other places after them.
-		auto const isMain = [](Dot const& d) { return !d.grade; };
+		// Those that people find their way by, platforms too, have their names before the roads do, and all other places after them.
+		auto const isMain = [&](Dot const& d) { return !d.grade || isPlatform(*d.poi); };
 		// Which lines leave from a platform, as small signs in the color of their vehicle. Very close up each one has a row that
 		// tells where it goes. They stand below the platform or else above it, and where neither has room its card tells them.
 		auto const nameLines = [&](Dot const& d, double& half, double& above, double& below) {
@@ -339,6 +369,7 @@ namespace carto
 					Box const box{ d.at.x - width / 2 - gap, d.at.y + top, d.at.x + width / 2 + gap, d.at.y + top + height };
 					if (!taken.Free(box)) continue;
 					taken.Take(box);
+					begin(d.mesh->NameOf(*d.poi), goals ? 3 : 4, world(d.anchor));
 					double const x = std::round(d.at.x - width / 2) - d.at.x, y = std::round(d.at.y + top) - d.at.y;
 					for (auto const& p : pieces)
 					{
@@ -388,9 +419,11 @@ namespace carto
 					Shape const& shape = shaper.Get(text, placeStyle.strong, true);
 					double const hw = shape.width * size / 2 + 3 * dpi, top = at.y + dot / 2 + dpi, height = shape.height * size;
 					Box const box{ at.x - hw, top, at.x + hw, top + height };
-					if (!shape.glyphs.empty() && taken.Free(box))
+					double const air = some || isPlatform(*poi) ? 0 : 3 * dpi; // around it, so that names don't run together
+					if (!shape.glyphs.empty() && taken.Free({ box.l - air, box.t, box.r + air, box.b + air }))
 					{
 						taken.Take(box);
+						begin(text, 2, world(anchor));
 						for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
 							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2 + ToRow(top + height / 2 + g.base * size)),
 								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(some ? 0 : 1), {} });
@@ -409,7 +442,7 @@ namespace carto
 
 		for (auto const& c : candidates)
 		{
-			if (!dotted && c.name->kind >= Text::Water) { dotted = true; placeDots(); nameDots(true); }
+			if (!dotted && c.importance >= double(Text::Water) * 100) { dotted = true; placeDots(); nameDots(true); }
 			if (out.names >= 120) break;
 			auto const& style = GetTextStyle(c.name->kind);
 			double const side = scale / std::exp2(c.tile.z), size = PixelSize(style, dpi);
@@ -436,6 +469,7 @@ namespace carto
 				if (shape.glyphs.empty() || !taken.Free(box)) continue;
 				taken.Take(box);
 				placed[c.name->text].push_back(at);
+				begin(c.name->text, 5);
 				for (auto const& g : shape.glyphs) corners(g, anchor, g.x, g.y, 1, 0, false, ToRow(at.y + g.base * size));
 				out.spots.push_back({ world(anchor), float(-hw), float(-hh), float(hw), float(hh), c.name->text, std::string(KindName(c.name->kind)) });
 				++out.names;
@@ -475,7 +509,7 @@ namespace carto
 				double const l = std::max(1e-6, std::hypot(b.x - a.x, b.y - a.y));
 				return std::pair{ Point{ (b.x - a.x) / l, (b.y - a.y) / l }, l / size };
 			};
-			double const step = std::max(300 * dpi, width * 2);
+			double const step = isNumber && camera.zoom >= StreetZoom ? 75 * dpi : std::max(300 * dpi, width * 2); // the numbers give way to the names
 			for (int k = 0; k < 40; ++k)
 			{
 				double const shift = (k + 1) / 2 * step;
@@ -491,6 +525,7 @@ namespace carto
 					Box const box{ at.x - hw - rim, at.y - hh - rim, at.x + hw + rim, at.y + hh + rim };
 					if (!taken.Free(box)) continue;
 					taken.Take(box);
+					begin(c.name->text, 6);
 					auto const ink = c.name->rank == 0 ? MarkColor::White : MarkColor::SignInk;
 					AddPlate(out.vertices, center, x - hw - rim, y - hh - rim, x + hw + rim, y + hh + rim, ink);
 					AddPlate(out.vertices, center, x - hw, y - hh, x + hw, y + hh, c.name->rank == 0 ? MarkColor::SignBlue : c.name->rank == 1 ? MarkColor::SignYellow : MarkColor::White);
@@ -528,6 +563,7 @@ namespace carto
 				if (!fits) { out.vertices.resize(mark); continue; }
 				for (auto const& b : boxes) taken.Take(b);
 				placed[c.name->text].push_back(at);
+				begin(c.name->text, 7, {}, mark);
 				++out.names;
 			}
 		}
@@ -552,7 +588,8 @@ namespace carto
 		std::sort(houses.begin(), houses.end(), [](House const& a, House const& b) { return std::tuple(Mix(a.text), a.anchor.x, a.anchor.y) < std::tuple(Mix(b.text), b.anchor.x, b.anchor.y); });
 		double const size = PixelSize(style, dpi);
 		// From further out they stand closer together than one can read, so fewer are shown.
-		double const apart = std::clamp(17 - camera.zoom, 0., 1.) * 5 * dpi;
+		double const apart = std::clamp(17 - camera.zoom, 0., 1.5) * 8 * dpi;
+		auto const color = uint8_t(camera.zoom < 17 ? MarkColor::Faint : MarkColor::Muted);
 		houses = Thin(houses, 14 * dpi + apart * 2);
 		size_t count = 0;
 		for (auto const& h : houses)
@@ -566,9 +603,10 @@ namespace carto
 			if (shape.glyphs.empty() || !taken.Free(box)) continue;
 			taken.Take(box);
 			same.push_back(h.at);
+			begin(h.text, 8, world(h.anchor));
 			for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
 				out.vertices.push_back({ float(h.anchor.x), float(h.anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + ToRow(h.at.y + g.base * size)),
-					i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, 1, {} });
+					i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, color, {} });
 			++count;
 		}
 		out.names += count;

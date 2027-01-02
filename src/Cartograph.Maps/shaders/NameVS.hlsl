@@ -8,4 +8,5 @@ void main(float2 anchor : POSITION, float2 offset : OFFSET, float2 uv : TEXCOORD
 	o.xy += at * turn.zw * o.w;
 	uvOut = float3(uv, (float)q.z);
 	c = palette[q.y];
+	c.a *= lerp(1, size.w, (float)q.w);
 }

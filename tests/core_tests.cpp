@@ -395,6 +395,18 @@ int main(int argc, char** argv)
 		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
 	}
 
+	// Of a path that crosses a square only the part outside is a line.
+	for (int const end : { 1400, 2000 })
+	{
+		Layer square, path;
+		square.Add(3, { Rect(1000, 1000, 1500, 1500) }, { { "kind", "pedestrian" } });
+		path.Add(2, { { { 1000, 1200 }, { 1400, 1200 }, { end, 1200 } } }, { { "kind", "path" } });
+		Bytes tile;
+		path.Write(tile, "roads"); square.Write(tile, "landuse");
+		TileMesh const m = BuildTile(tile);
+		CHECK(std::any_of(m.batches.begin(), m.batches.end(), [](Batch const& b) { return b.line == Line::Path; }) == (end == 2000));
+	}
+
 	// Damaged data is refused, never read past its end.
 	for (int round = 0; round < 4000; ++round)
 	{
@@ -460,6 +472,15 @@ int main(int argc, char** argv)
 		LabelSet const set = PlaceLabels(c, one, shaper);
 		CHECK(count(set, "cafe") == 1);
 		CHECK(count(PlaceLabels(c, one, shaper, Category::Other, Layers::Usual), "cafe") == 0);
+		// What was there before doesn't fade in again when the map moves.
+		auto moved = c;
+		moved.center.x += 20 / c.Scale();
+		LabelSet then = PlaceLabels(moved, one, shaper), first = set;
+		auto const fresh = [](LabelSet const& s) { return std::count_if(s.vertices.begin(), s.vertices.end(), [](LabelVertex const& v) { return v.fresh; }); };
+		MarkFresh(then, MarkFresh(first, {}));
+		CHECK(!fresh(first) && !fresh(then));
+		MarkFresh(then, { 1 });
+		CHECK(fresh(then) == std::ptrdiff_t(then.vertices.size()));
 		Numbers const houses{ { "7", c.center }, { "7", c.center }, { "9", { c.center.x + 60 / c.Scale(), c.center.y } } };
 		CHECK(PlaceLabels(c, {}, shaper, Category::Other, Layers::Usual, houses).names == 2 && PlaceLabels(c, {}, shaper, Category::Other, Layers::Paths, houses).names == 0);
 		// Stations: a region's replace those of the tile, and only what fits to the car is there, with its price.

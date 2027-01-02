@@ -166,6 +166,7 @@ namespace carto
 			// Each part is cut into pieces whose vertices a 16-bit index can name.
 			std::array<Part, size_t(Line::Count)> parts;
 			std::array<std::vector<Area>, size_t(Fill::Count)> fills; // kept until the end, to be drawn in order
+			std::vector<Ring> paths; // kept until the squares are known
 			TileMesh mesh;
 			bool walls{};
 
@@ -364,8 +365,36 @@ namespace carto
 				}
 			}
 
+			// On a square people walk as they like, so the lines across it say nothing. Whether all of a side lies on one:
+			bool OnSquare(std::array<int32_t, 2> const& a, std::array<int32_t, 2> const& b) const
+			{
+				auto const within = [&](Area const& area, double t) {
+					auto const at = [&](int axis) { return std::clamp(a[axis] + (b[axis] - a[axis]) * t, 0.5, TileExtent - 0.5); };
+					double const x = at(0), y = at(1);
+					bool inside = false;
+					for (auto const& r : area.rings) for (size_t i = 0, j = r.size() - 1; i < r.size(); j = i++)
+						if ((r[i][1] > y) != (r[j][1] > y) && x < r[i][0] + (y - r[i][1]) * (r[j][0] - r[i][0]) / (r[j][1] - r[i][1])) inside = !inside;
+					return inside;
+				};
+				auto const& squares = fills[size_t(Fill::Square)];
+				for (double const t : { 0.1, 0.5, 0.9 }) if (std::none_of(squares.begin(), squares.end(), [&](Area const& s) { return within(s, t); })) return false;
+				return true;
+			}
+
 			TileMesh Finish()
 			{
+				for (auto const& way : paths)
+				{
+					Ring run;
+					auto const flush = [&] { if (run.size() > 1) AddWay(Line::Path, run); run.clear(); };
+					for (size_t i = 0; i + 1 < way.size(); ++i)
+					{
+						if (OnSquare(way[i], way[i + 1])) { flush(); continue; }
+						if (run.empty()) run.push_back(way[i]);
+						run.push_back(way[i + 1]);
+					}
+					flush();
+				}
 				auto& houses = fills[size_t(Fill::Building)];
 				if (walls) std::stable_sort(houses.begin(), houses.end(), [](Area const& a, Area const& b) { return CellOf(a) < CellOf(b); });
 				for (size_t k = 0; k < fills.size(); ++k) for (auto const& area : fills[k]) AddFill(Fill(k), area);
@@ -554,7 +583,8 @@ namespace carto
 					{
 						DropRepeats(way, false);
 						if (line == Line::Steps) out.AddSteps(way);
-						out.AddWay(line == Line::Steps ? Line::Path : line, way);
+						if (line == Line::Path && a.brunnel.empty()) out.paths.push_back(std::move(way));
+						else out.AddWay(line == Line::Steps ? Line::Path : line, way);
 					}
 				}
 				else if (type == 3)

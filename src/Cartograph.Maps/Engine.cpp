@@ -390,7 +390,8 @@ namespace carto
 	void Engine::Frame(double seconds)
 	{
 		auto const start = Clock::now();
-		m_dirty = false;
+		m_fresh = m_saving ? 1 : std::min(1.0, m_fresh + seconds / 0.15);
+		m_dirty = m_fresh < 1;
 		Advance(seconds);
 
 		++m_frame;
@@ -436,7 +437,7 @@ namespace carto
 		if (first) Log(L"frame %llu: drawing %zu tiles", static_cast<unsigned long long>(m_frame), tiles.size());
 		m_markVertices.clear();
 		m_marks.Build(m_camera, m_markVertices);
-		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, m_settings.layers, m_renderer->HasWalls() && !m_saving);
+		m_renderer->Draw(m_camera, tiles, GetTheme(m_settings.dark), m_markVertices, m_settings.layers, m_renderer->HasWalls() && !m_saving, float(m_fresh));
 		double const work = Seconds(Clock::now() - start) * 1000;
 
 		if (start - m_powerChecked > 2s)
@@ -542,13 +543,14 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, transport = m_transport, nearby = m_nearby, notes = m_notes, whole](auto&&) mutable {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, transport = m_transport, nearby = m_nearby, notes = m_notes, before = m_shownNames, whole](auto&&) mutable {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
 			std::pair<int, int> changed{};
 			Whereabouts where;
 			std::optional<Address> address;
+			std::vector<uint64_t> shown;
 			try
 			{
 				where = places->Find(camera, tiles);
@@ -604,6 +606,7 @@ namespace carto
 					return it->second;
 				};
 				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced, pin);
+				shown = MarkFresh(set, *before);
 				changed = glyphs->TakeChanged();
 				if (whole) changed = { 0, Glyphs::AtlasSize };
 				auto const at = glyphs->Pixels().begin();
@@ -611,7 +614,7 @@ namespace carto
 			}
 			catch (...) { Log(L"names: %ls", to_message().c_str()); } // a map without names is better than none
 			Log(L"names: %zu placed, %zu to tap, in %.0f ms", set.names, set.spots.size(), Seconds(Clock::now() - begin) * 1000);
-			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), changed, pin, address, place = to_hstring(where.place), region = to_hstring(where.region)]() mutable {
+			self->Post([self = self.get(), set = std::move(set), rows = std::move(rows), shown = std::move(shown), changed, pin, address, place = to_hstring(where.place), region = to_hstring(where.region)]() mutable {
 				self->m_placing = false;
 				self->m_dirty = true;
 				{
@@ -629,6 +632,8 @@ namespace carto
 				if (!self->m_renderer) return;
 				if (!rows.empty()) self->m_renderer->SetAtlas(rows, changed.first, changed.second);
 				self->m_nameCount = set.names;
+				if (std::any_of(set.vertices.begin(), set.vertices.end(), [](LabelVertex const& v) { return v.fresh; })) self->m_fresh = 0;
+				self->m_shownNames = std::make_shared<std::vector<uint64_t> const>(std::move(shown));
 				self->m_spots = std::move(set.spots);
 				self->m_renderer->SetLabels(std::move(set));
 			});

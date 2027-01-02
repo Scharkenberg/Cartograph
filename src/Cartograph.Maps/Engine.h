@@ -153,6 +153,8 @@ namespace carto
 		std::shared_ptr<Places> m_places = std::make_shared<Places>(); // for the thread that places names
 		bool m_placing{}, m_namesStale{ true }, m_newAtlas{ true };
 		Clock::time_point m_placedAt{};
+		std::shared_ptr<std::vector<uint64_t> const> m_shownNames = std::make_shared<std::vector<uint64_t>>();
+		double m_fresh{ 1 }; // how much of the newest names is there
 
 		std::map<uint32_t, Finger> m_fingers;
 		enum class Gesture { None, Pan, Pinch, Tilt } m_gesture{};

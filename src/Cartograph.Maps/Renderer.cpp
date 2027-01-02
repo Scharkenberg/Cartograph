@@ -169,7 +169,7 @@ namespace carto
 		m_context->UpdateSubresource(m_constantBuffer.get(), 0, nullptr, &m_constants, 0, 0);
 	}
 
-	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers, bool walls)
+	void Renderer::Draw(Camera const& camera, std::vector<std::pair<TileId, GpuTile const*>> const& tiles, Theme const& theme, std::vector<LabelVertex> const& marks, uint32_t layers, bool walls, float fresh)
 	{
 		auto* const c = m_context.get();
 		if (!m_target)
@@ -260,6 +260,8 @@ namespace carto
 		m_constants.palette[5].a = 0.2f;
 		auto const Mix = [](float a, float b) { return a * 0.5f + b * 0.5f; };
 		m_constants.palette[size_t(MarkColor::Other)] = { Mix(theme.here.r, theme.land.r), Mix(theme.here.g, theme.land.g), Mix(theme.here.b, theme.land.b) };
+		auto const Fade = [](float a, float b) { return a * 0.7f + b * 0.3f; };
+		m_constants.palette[size_t(MarkColor::Faint)] = { Fade(theme.mutedText.r, theme.land.r), Fade(theme.mutedText.g, theme.land.g), Fade(theme.mutedText.b, theme.land.b) };
 		std::copy(theme.kinds.begin(), theme.kinds.end(), m_constants.palette + size_t(MarkColor::Kinds));
 		m_constants.palette[size_t(MarkColor::White)] = { 1, 1, 1 };
 		auto const Ride = [](uint32_t rgb) { return Color{ float(rgb >> 16) / 255, float(rgb >> 8 & 255) / 255, float(rgb & 255) / 255 }; };
@@ -278,6 +280,7 @@ namespace carto
 			m_constants.size[0] = float(std::exp2(camera.zoom - zoom));
 			m_constants.size[1] = float((center.x - camera.center.x) * camera.Scale());
 			m_constants.size[2] = float((center.y - camera.center.y) * camera.Scale());
+			m_constants.size[3] = fresh;
 			m_constants.turn[0] = float(std::cos(camera.bearing - bearing));
 			m_constants.turn[1] = float(std::sin(camera.bearing - bearing));
 			Apply();

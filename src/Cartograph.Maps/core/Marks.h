@@ -14,10 +14,10 @@ namespace carto
 
 	// The anchor lies on the map, in pixels from LabelSet::center at LabelSet::zoom. The offset is in screen pixels;
 	// with turns set it turns with the map. Plain ones have no halo, so that the pieces of a line don't rub out each other's ends.
-	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, unused{}; };
+	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, fresh{}; }; // fresh: fades in
 
 	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Pump, Bolt, Molecule, Count };
-	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, White, Other, Kinds, Rides = Kinds + 15, SignBlue = Rides + 8, SignYellow, SignInk, OnKind, Count }; // the palette of the shader; Kinds: the kinds of places, from Food on; Rides: those of carto::Vehicle; then road numbers, and what stands on the color of a kind
+	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, White, Other, Faint, Kinds, Rides = Kinds + 15, SignBlue = Rides + 8, SignYellow, SignInk, OnKind, Count }; // the palette of the shader; Kinds: the kinds of places, from Food on; Rides: those of carto::Vehicle; then road numbers, and what stands on the color of a kind
 	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
 
 	// Draws the shapes into the first MarkCell rows of the texture.

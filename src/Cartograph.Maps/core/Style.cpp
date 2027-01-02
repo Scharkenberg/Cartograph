@@ -49,7 +49,7 @@ namespace carto
 			if (!casing) add(line, color, width);
 			else if (width > 1.5f) add(line, line < Line::Path ? pale(t.casing) : t.casing, width + std::min(1.6f, width - 1.5f));
 		};
-		float const service = Grow(z, 14, 0.6, 18, 7), minor = Grow(z, 12.5, 0.5, 18, 13), medium = Grow(z, 9.5, 0.5, 18, 18);
+		float const service = Grow(z, 14, 0.6, 18, 7), minor = Grow(z, 12.5, 0.9, 18, 13), medium = Grow(z, 9.5, 0.5, 18, 18);
 		float const major = Grow(z, 7, 0.5, 18, 22), motorway = Grow(z, 5, 0.5, 18, 24);
 
 		add(Line::WaterEdge, t.fills[size_t(Fill::Water)], 1);
@@ -69,7 +69,10 @@ namespace carto
 		add(Line::Platform, t.fills[size_t(Fill::Platform)], Grow(z, 14, 1, 18, 14));
 		if (layers & Layers::Paths)
 		{
-			add(Line::Path, t.path, Grow(z, 13.5, 0.8, 18, 3));
+			// From afar there are more of them than streets, so they stay in the background there.
+			float const ink = float(std::clamp(0.45 + (z - 14) * 0.4, 0.45, 1.0));
+			auto const faded = [&](float c, float land) { return land + (c - land) * ink; };
+			add(Line::Path, { faded(t.path.r, t.land.r), faded(t.path.g, t.land.g), faded(t.path.b, t.land.b) }, Grow(z, 13.5, 0.8, 18, 3));
 			add(Line::Steps, t.path, z >= 15.5 ? 1.2f : 0);
 		}
 		for (bool const casing : { true, false })

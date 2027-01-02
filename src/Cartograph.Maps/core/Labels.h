@@ -35,7 +35,12 @@ namespace carto
 		std::vector<LabelVertex> vertices; // four to a letter
 		size_t names{};
 		std::vector<Spot> spots;
+		struct Part { uint64_t key; size_t first; }; // a name or a sign: the same key wherever the map is, and its first vertex
+		std::vector<Part> parts;
 	};
+
+	// Marks what was not there `before`, so that it fades in. Returns the keys of all, sorted, for the next time.
+	std::vector<uint64_t> MarkFresh(LabelSet& set, std::vector<uint64_t> const& before);
 
 	struct NamedTile { TileId id; std::shared_ptr<TileMesh const> mesh; };
 
