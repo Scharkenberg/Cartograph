@@ -213,7 +213,7 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
-	bool m_transit{}, m_legsOpen{}, m_tripArrive{}, m_settingTrip{}, m_allDepartures{};
+	bool m_transit{}, m_legsOpen{}, m_tripArrive{}, m_settingTrip{}, m_allDepartures{}, m_departuresKnown{};
 	std::vector<winrt::Cartograph::Maps::Connection> m_trips;
 	size_t m_trip{}; // the chosen one
 	std::optional<winrt::Windows::Foundation::DateTime> m_tripTime; // none: now
