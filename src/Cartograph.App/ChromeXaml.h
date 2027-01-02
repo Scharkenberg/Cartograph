@@ -339,7 +339,7 @@ LR"(
           </StackPanel>
         </StackPanel>
         <StackPanel x:Name="SpotDepartures"/>
-        <StackPanel x:Name="SpotSells"/>
+)" LR"(        <StackPanel x:Name="SpotSells"/>
         <Grid x:Name="SpotHoursRow" Padding="14,4,14,8" Visibility="Collapsed">
           <TextBlock Style="{StaticResource Glyph}" Width="32" TextAlignment="Center" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,1,0,0" Foreground="{ThemeResource Soft}" Text="&#xE823;"/>
           <StackPanel Margin="44,0,0,0"><TextBlock x:Name="SpotOpen" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource Stops}"/><TextBlock x:Name="SpotClosed" FontSize="14" FontWeight="SemiBold" Foreground="{ThemeResource Accent}"/><TextBlock x:Name="SpotHours" FontSize="14" Foreground="{ThemeResource Ink}" TextWrapping="Wrap"/></StackPanel></Grid>
