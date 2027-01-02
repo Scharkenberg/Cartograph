@@ -193,6 +193,23 @@ TrackSums SumOf(Gpx const& track)
 	return sums;
 }
 
+TrackPlace PlaceOn(Gpx const& track, TrackPoint const& here, double last)
+{
+	double const down = 111195, across = down * std::cos(here.latitude * Degree);
+	TrackPlace best{ 1e9, 0 };
+	double done = 0, least = 1e9;
+	for (auto const& part : track.parts)
+		for (size_t i = 1; i < part.size(); ++i)
+		{
+			double const x = (part[i - 1].longitude - here.longitude) * across, y = (part[i - 1].latitude - here.latitude) * down;
+			double const ex = (part[i].longitude - part[i - 1].longitude) * across, ey = (part[i].latitude - part[i - 1].latitude) * down, l = std::hypot(ex, ey);
+			double const t = l > 0 ? std::clamp(-(x * ex + y * ey) / (l * l), 0.0, 1.0) : 0, off = std::hypot(x + ex * t, y + ey * t), at = done + l * t;
+			if (double const worth = off + std::abs(at - last) * 0.02; worth < least) { least = worth; best = { off, at }; }
+			done += l;
+		}
+	return best;
+}
+
 std::vector<double> HeightsOf(Gpx const& track, size_t count)
 {
 	std::vector<double> heights;

@@ -249,6 +249,10 @@ void TestTracks()
 	auto const sums = SumOf(whole);
 	CHECK(std::abs(sums.meters - 1112) < 2 && sums.seconds == 1000 && sums.climb > 90 && sums.climb < 105 && sums.descent == 0);
 	CHECK(Thinned(whole.parts[0], 3).size() == 2 && HeightsOf(whole, 50).size() == 50);
+	Gpx back = whole; // there and back: the same place is passed twice
+	back.parts[0].insert(back.parts[0].end(), whole.parts[0].rbegin(), whole.parts[0].rend());
+	CHECK(std::abs(PlaceOn(back, { 50.962, 14.07 }, 200).done - 222) < 2 && std::abs(PlaceOn(back, { 50.962, 14.07 }, 1900).done - 2002) < 3);
+	CHECK(std::abs(PlaceOn(back, { 50.962, 14.071 }, 0).off - 70) < 2);
 	auto const other = ReadGpx("<gpx><wpt lon='14.1' lat='50.9'><name>Hut</name></wpt><rte><rtept lat='50.9' lon='14'/><rtept lat='51' lon='14'><time>2027-01-02T09:00:00+01:00</time></rtept></rte></gpx>");
 	auto const places = ReadGpx(GpxOf({ { "Home & garden", "", 51.05, 13.74 }, { "Zwinger", "museum", 51.0531, 13.7337 } })).places;
 	CHECK(places.size() == 2 && places[0].name == "Home & garden" && places[1].kind == "museum" && places[1].longitude == 13.7337);
