@@ -44,6 +44,8 @@ namespace carto
 		std::map<std::wstring, std::shared_ptr<Transit const>> m_open; // by file
 		std::chrono::steady_clock::time_point m_asked{};
 		std::string m_askedFor; // the regions
+		std::vector<std::shared_ptr<Transit const>> m_list; // of Timetables, as of m_listed
+		uint32_t m_listed{};
 		bool m_renewing{};
 		std::atomic<uint32_t> m_changes{};
 		std::atomic<uint32_t> m_searches{};

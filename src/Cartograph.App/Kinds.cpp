@@ -76,7 +76,7 @@ KindLook LookOf(Cartograph::Maps::Spot const& spot)
 		{ L"KindSchool", L" school university college kindergarten childcare library driving_school music_school public_bookcase " },
 		{ L"KindWorship", L" place_of_worship church cathedral chapel mosque synagogue temple monastery wayside_cross wayside_shrine cemetery grave_yard " },
 		{ L"KindCulture", L" castle monument memorial ruins fort townhall town_hall courthouse archaeological_site " },
-		{ L"KindPark", L" camp_site caravan_site " }, { L"KindTown", L" country state city town village suburb hamlet quarter neighborhood neighbourhood " },
+		{ L"KindPark", L" camp_site caravan_site " }, { L"KindTown", L" country state province region county municipality city town village suburb hamlet quarter neighborhood neighbourhood " },
 		{ L"KindPin", L" police fire_station recycling drinking_water water_point water island locality square information embassy car_repair car_wash car_rental bicycle_rental bicycle_repair_station here " } };
 	auto const category = Cartograph::Maps::MapView::CategoryOf(spot.Kind);
 	KindLook look{ L"KindPin", plain };
