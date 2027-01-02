@@ -1,10 +1,10 @@
 #include "StartTiles.h"
 #include "CrashLog.h"
 #include "Kinds.h"
+#include "Signs.h"
 #include <algorithm>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.Notifications.h>
 
@@ -50,7 +50,6 @@ namespace
 	// A page every five minutes, later where nothing has left, sooner where all it tells has. Gives their number.
 	int Schedule(TileUpdater const& tile, std::wstring const& title, std::vector<Departure> const& all)
 	{
-		auto const clock = Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime();
 		DateTime const now = winrt::clock::now();
 		int pages = 0;
 		for (DateTime at = now; at < now + std::chrono::hours(24); ++pages)
@@ -62,7 +61,7 @@ namespace
 			for (auto d = first; d != last; ++d)
 			{
 				auto const platform = PlatformText(d->By, d->Platform);
-				lines += Line(clock.Format(d->Planned) + L" " + d->Line + L" " + d->Toward + (platform.empty() ? L"" : L", ") + platform, title.empty() ? L"caption" : L"captionSubtle");
+				lines += Line(Clock(d->Planned) + L" " + d->Line + L" " + d->Toward + (platform.empty() ? L"" : L", ") + platform, title.empty() ? L"caption" : L"captionSubtle");
 			}
 			DateTime const ends = (last - 1)->Planned + std::chrono::minutes(1);
 			if (at == now)

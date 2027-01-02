@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cwchar>
 #include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -23,6 +24,8 @@ double Meters(double lat0, double lon0, double lat1, double lon1)
 void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_view(block.Text()) != text) block.Text(hstring(text)); }
 
 Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
+
+std::wstring Clock(Windows::Foundation::DateTime time) { return std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(time)); }
 
 std::wstring Length(double meters)
 {

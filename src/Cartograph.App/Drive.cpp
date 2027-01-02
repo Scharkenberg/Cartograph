@@ -3,7 +3,6 @@
 #include "Signs.h"
 #include <algorithm>
 #include <cmath>
-#include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Xaml.Documents.h>
@@ -415,7 +414,7 @@ void Drive::Write()
 		return;
 	}
 	auto const arrival = clock::now() + std::chrono::minutes(Minutes(m_state.SecondsLeft));
-	SetText(Find<TextBlock>(L"DriveArrival"), Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(arrival));
+	SetText(Find<TextBlock>(L"DriveArrival"), Clock(arrival));
 	SetText(Find<TextBlock>(L"DriveLeft"), m_state.HasArrived ? L"" : TimeText(m_state.SecondsLeft) + L"\u2003" + Length(Rounded(m_state.MetersLeft)));
 	// On foot the speed says nothing.
 	Show(Find(L"DrivePace"), m_kind == Kind::Simulated || m_mode != RouteMode::Foot);

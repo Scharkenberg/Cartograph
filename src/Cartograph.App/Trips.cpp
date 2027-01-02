@@ -74,7 +74,6 @@ namespace
 		return badge;
 	}
 
-	std::wstring Clock(DateTime time) { return std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(time)); }
 	int MinutesBetween(DateTime from, DateTime to) { return static_cast<int>(std::chrono::floor<std::chrono::minutes>(to - from).count()); }
 
 	// The planned time, and how late it is when that is known; on time it is green.

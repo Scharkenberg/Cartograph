@@ -1,11 +1,11 @@
 #include "Reminders.h"
 #include "CrashLog.h"
 #include "Kinds.h"
+#include "Signs.h"
 #include <algorithm>
 #include <vector>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.UI.Notifications.h>
 
 using namespace winrt;
@@ -15,8 +15,6 @@ using Windows::Foundation::DateTime;
 
 namespace
 {
-	std::wstring Clock(DateTime time) { return std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(time)); }
-
 	// "11 to Pillnitz, 14:32, Platform 1"
 	std::wstring Ride(ConnectionLeg const& leg)
 	{

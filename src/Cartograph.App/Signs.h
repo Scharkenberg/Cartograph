@@ -13,6 +13,7 @@ winrt::Windows::UI::Xaml::Style StyleOf(winrt::Windows::UI::Xaml::Controls::Grid
 std::wstring Length(double meters);
 int Minutes(double seconds); // as TimeText shows them, for sums that add up
 std::wstring TimeText(double seconds);
+std::wstring Clock(winrt::Windows::Foundation::DateTime time); // as the user has set it in Windows
 
 // What to do in words, its icon, and whether that is drawn the other way round.
 struct Sign { std::wstring words; wchar_t const* icon; bool mirrored; };
