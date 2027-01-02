@@ -438,8 +438,8 @@ namespace winrt::Cartograph::Maps::implementation
 			auto const at = m_route.line.at(s.point);
 			// Some meters on, as the first bit of a line is often drawn crooked.
 			size_t on = s.point;
-			double const far = 15 / 40'075'017. * std::cosh(carto::Pi * (1 - 2 * at.y));
-			while (on + 1 < m_route.line.size() && std::hypot(m_route.line[on].x - at.x, m_route.line[on].y - at.y) < far) ++on;
+			double const away = 15 / 40'075'017. * std::cosh(carto::Pi * (1 - 2 * at.y));
+			while (on + 1 < m_route.line.size() && std::hypot(m_route.line[on].x - at.x, m_route.line[on].y - at.y) < away) ++on;
 			double const heading = std::atan2(m_route.line[on].x - at.x, at.y - m_route.line[on].y) * 180 / carto::Pi;
 			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360, WayOf(s.kind), heading });
 		}

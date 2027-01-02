@@ -874,8 +874,9 @@ void Chrome::WriteFilters()
 			chip.IsChecked(on);
 			chip.Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
 			// The chosen one is in sight, also when it was chosen in the search.
-			if (auto const row = chip.Parent().as<FrameworkElement>().Parent().try_as<ScrollViewer>(); on && row)
-				if (double const from = row.HorizontalOffset(), width = row.ActualWidth(); width > 0 && (left < from || left + 68 > from + width)) row.ChangeView(std::max(0.0, left - 56), nullptr, nullptr);
+			if (on)
+				if (auto const row = Find<ScrollViewer>(along ? L"AlongChipRow" : L"ChipRow"); row.ActualWidth() > 0)
+					if (double const from = row.HorizontalOffset(), width = row.ActualWidth(); left < from || left + 68 > from + width) row.ChangeView(std::max(0.0, left - 56), nullptr, nullptr);
 			if (shown) left += 56;
 			if (kind != Highlight::Stations) continue;
 			auto const tile = chip.Content().as<Border>();
