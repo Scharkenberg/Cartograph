@@ -136,7 +136,7 @@ struct App : ApplicationT<App>
 		Window::Current().Activate();
 		crashlog::Write(L"app: window active");
 		Windows::UI::Core::SystemNavigationManager::GetForCurrentView().BackRequested([this](auto&&, Windows::UI::Core::BackRequestedEventArgs const& back) { GoBack(back); });
-		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=") || Has(L"track") || Has(L"link=")) PrepareTest();
+		if (Has(L"size=") || Has(L"settings") || Has(L"showlog") || Has(L"layers") || Has(L" area") || Has(L"show=") || Has(L"find=") || Has(L"here=") || Has(L"track") || Has(L"link=") || Has(L"turning")) PrepareTest();
 	}
 
 	static void Describe()
@@ -220,7 +220,7 @@ struct App : ApplicationT<App>
 	}
 
 	// For tests: "size=width,height" makes the window as small as a phone, "everything" shows all kinds of places, "settings" and "area" open those,
-	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, and "find" searches once the map has come
+	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, "turning" turns the map for ten seconds, "blur" blurs below the panels even where it is slow, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
 	// by "bike", on "foot" or by public "transit" ("timetable": without the network; "trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
@@ -241,6 +241,16 @@ struct App : ApplicationT<App>
 		if (auto const at = arguments.find(L"link="); at != arguments.npos) Open(hstring(arguments.substr(at + 5, arguments.find(L' ', at) - at - 5))); // as from another app
 		if (Has(L"opened")) chrome->OpenRegion(1);
 		if (Has(L"showlog")) ShowLog(0);
+		if (Has(L"turning")) // what a moving map costs; "stats" in the log tell it
+		{
+			co_await resume_after(std::chrono::seconds(4));
+			for (int i = 0; i < 600; ++i)
+			{
+				co_await resume_after(std::chrono::milliseconds(15));
+				co_await resume_foreground(dispatcher);
+				map.SetView(map.Latitude(), map.Longitude(), map.Zoom(), i * 0.3, 0);
+			}
+		}
 		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
 		if (Has(L"track")) // a made-up walk along the Elbe; "track=stop" ends it, "track=back" goes back on it

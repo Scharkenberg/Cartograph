@@ -574,7 +574,7 @@ void Chrome::ListDepartures()
 		when.Children().Append(clock);
 		Grid line;
 		AddColumns(line, { -1, 0, -1 });
-		line.ColumnDefinitions().GetAt(0).MinWidth(48);
+		line.ColumnDefinitions().GetAt(0).MinWidth(44);
 		auto const badge = Badge(d.By, d.Line);
 		badge.MaxWidth(88); // "FlixBus 1254"
 		badge.Margin({ 0, 0, 5, 0 });
