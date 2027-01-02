@@ -36,5 +36,5 @@ jobs:
         env: { CASES: "${{ matrix.line }}" }
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "$_" }
-          $first = if ($env:CASES -match '\bfresh\b') { @() } else { @('map log dark region=dresden size=360,640') }
+          [string[]] $first = if ($env:CASES -match '\bfresh\b') { @() } else { @('map log dark region=dresden size=360,640') }
           tests\run-app.ps1 -Folder dist -Cases ($first + $env:CASES.Split(';')) -Seconds 20

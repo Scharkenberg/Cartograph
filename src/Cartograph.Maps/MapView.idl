@@ -283,7 +283,8 @@ namespace Cartograph.Maps
 		OfflineCarto = 0x1,
 		OfflineOpenFreeMap = 0x2,
 		OnlineCarto = 0x4,
-		OnlineOpenFreeMap = 0x8
+		OnlineOpenFreeMap = 0x8,
+		Missing = 0x10 // nothing to show: the network doesn't answer
 	};
 
 	enum RegionState { Loading, Paused, Ready, Failed };

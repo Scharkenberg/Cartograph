@@ -411,6 +411,7 @@ namespace carto
 			tiles.emplace_back(t, &entry.tile);
 			origin |= entry.origin;
 		}
+		if (!origin && std::any_of(wanted.begin(), wanted.end(), [this](TileId t) { auto const it = m_tiles.find(t.Key()); return it != m_tiles.end() && it->second.attempts; })) origin = Origin::Missing;
 		if (origin && origin != m_origin)
 		{
 			m_origin = origin;

@@ -23,7 +23,7 @@ namespace carto
 	struct GuideStep { Point at; double heading{}; size_t passed{}; bool onRoute{}; double zoom{}, bearing{}, pitch{}, x{ 0.5 }, y{ 0.7 }, seconds{ 1 }; };
 
 	// Where tiles come from, as bits. The same values as MapOrigin.
-	namespace Origin { enum : uint32_t { OfflineCarto = 1, OfflineFree = 2, OnlineCarto = 4, OnlineFree = 8 }; }
+	namespace Origin { enum : uint32_t { OfflineCarto = 1, OfflineFree = 2, OnlineCarto = 4, OnlineFree = 8, Missing = 16 }; }
 
 	struct Engine : std::enable_shared_from_this<Engine>
 	{

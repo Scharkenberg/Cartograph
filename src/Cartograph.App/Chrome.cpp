@@ -511,6 +511,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		if (m_bar == Bar::Layers || m_bar == Bar::Area) Back();
 		ShowSettings(true);
 	});
+	Find<Button>(L"RouteMaps").Click([this](auto&&, auto&&) { ShowSettings(true); });
 	Find<Button>(L"SettingsClose").Click([this](auto&&, auto&&) { ShowSettings(false); });
 	Find<Button>(L"SourceRow").Click([this](auto&&, auto&&) { askForKey(); });
 	Find<Button>(L"PriceRow").Click([this](auto&&, auto&&) { askForPriceKey(); });
@@ -792,6 +793,22 @@ void Chrome::NorthUp()
 	Go(v);
 }
 
+// By a fifth of the window, with the arrow keys. A list or a slider in use keeps them.
+bool Chrome::Pan(int right, int down)
+{
+	if (m_bar == Bar::Drive) return false;
+	for (auto at = Input::FocusManager::GetFocusedElement().try_as<DependencyObject>(); at && at != m_root; at = VisualTreeHelper::GetParent(at))
+		if (at.try_as<ScrollViewer>() || at.try_as<Slider>()) return false;
+	auto v = Soon();
+	constexpr double k = 3.14159265358979 / 180;
+	double const step = std::min(m_root.ActualWidth(), m_root.ActualHeight()) / 5 / (512 * std::exp2(v.zoom)) * 360, c = std::cos(v.bearing * k), s = std::sin(v.bearing * k);
+	v.longitude += step * (right * c - down * s);
+	v.latitude = std::clamp(v.latitude - step * (right * s + down * c) * std::cos(v.latitude * k), -85.0, 85.0);
+	m_map.IsFollowing(false);
+	Go(v);
+	return true;
+}
+
 void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 {
 	using Windows::System::VirtualKey;
@@ -805,6 +822,14 @@ void Chrome::Key(Windows::UI::Core::KeyEventArgs const& e)
 	case VirtualKey::Add: case static_cast<VirtualKey>(0xBB): ZoomBy(1); break;
 	case VirtualKey::Subtract: case static_cast<VirtualKey>(0xBD): ZoomBy(-1); break;
 	case VirtualKey::N: if (m_bar == Bar::Drive) m_drive.SwitchNorth(); else NorthUp(); break;
+	case VirtualKey::F:
+		if (!(Window::Current().CoreWindow().GetKeyState(VirtualKey::Control) & Windows::UI::Core::CoreVirtualKeyStates::Down) || !(m_bar == Bar::Home || (m_bar == Bar::Spot && !m_below))) return;
+		Search(L"", true);
+		break;
+	case VirtualKey::Left: if (!Pan(-1, 0)) return; break;
+	case VirtualKey::Right: if (!Pan(1, 0)) return; break;
+	case VirtualKey::Up: if (!Pan(0, -1)) return; break;
+	case VirtualKey::Down: if (!Pan(0, 1)) return; break;
 	case VirtualKey::Escape: if (!Back()) return; break;
 	default: return;
 	}
@@ -1223,7 +1248,8 @@ void Chrome::WriteOrigin()
 	bool const here = offline || online;
 	if (here && !m_credited && !m_crediting.IsEnabled()) m_crediting.Start(); // the map is there
 	// OpenStreetMap is named until the first touch, for five seconds at most. After that the (i) tells.
-	SetText(Find<TextBlock>(L"OriginText"), !here ? hstring() : !m_credited ? L"\u00A9 OpenStreetMap, " + makers : makers);
+	hstring const state = from(MapOrigin::Missing) ? L"No connection" : !here ? L"Loading\u2026" : offline && online ? L"Partly offline" : offline ? L"Offline" : L"Online";
+	SetText(Find<TextBlock>(L"OriginText"), !here ? state : !m_credited ? L"\u00A9 OpenStreetMap, " + makers : makers);
 	// The (i) is filled when all of the map is on the device, and a ring in the same green when a part is.
 	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
 	show(L"InfoOffline", offline && !online);
@@ -1231,7 +1257,6 @@ void Chrome::WriteOrigin()
 	show(L"InfoSign", !offline || online);
 	show(L"InfoPartly", offline && online);
 	show(L"InfoOnline", !offline);
-	hstring const state = !here ? L"No map" : offline && online ? L"Partly offline" : offline ? L"Offline" : L"Online";
 	SetText(Find<TextBlock>(L"OriginAbout"), state);
 	Automation::AutomationProperties::SetName(Find(L"CreditOpen"), state + L", " + makers); // for those who don't see the color
 }
@@ -2187,11 +2212,13 @@ fire_and_forget Chrome::FindRoute(bool live)
 	ListRoutes();
 	ListSteps();
 	about.Text(L"");
+	Find(L"RouteMaps").Visibility(Visibility::Collapsed);
 	if (!m_from || !m_to)
 	{
 		bool installed = false;
 		for (auto const& r : m_map.Regions()) installed = installed || r.HasPlaces;
 		time.Text(L"Offline map required");
+		Find(L"RouteMaps").Visibility(Visibility::Visible);
 		if (installed || m_transit) Find(L"RouteState").Visibility(Visibility::Collapsed); // the empty field says it
 		co_return;
 	}
@@ -2223,7 +2250,9 @@ fire_and_forget Chrome::FindRoute(bool live)
 			bool inside = false;
 			for (auto const& r : regions) inside = inside || (r.HasPlaces && e.Latitude >= r.South && e.Latitude <= r.North && e.Longitude >= r.West && e.Longitude <= r.East);
 			if (inside) continue;
-			about.Text(NameOf(e) + L": no offline map");
+			time.Text(L"Offline map required");
+			about.Text(NameOf(e));
+			Find(L"RouteMaps").Visibility(Visibility::Visible);
 			break;
 		}
 		co_return;
@@ -2949,7 +2978,12 @@ fire_and_forget Chrome::Install(hstring id)
 	try { co_await m_map.InstallRegionAsync(id); }
 	catch (hresult_error const& e) { problem = L"Download failed: " + std::wstring(e.message()); }
 	m_installing.clear();
-	if (problem.empty()) { ShowOffers(); co_return; }
+	if (problem.empty())
+	{
+		ShowOffers();
+		if (m_bar == Bar::Route && !m_route) FindRoute(); // it may have been missing for this
+		co_return;
+	}
 	ShowRegions(true);
 	auto const about = Find<TextBlock>(L"RegionsAbout");
 	about.Text(problem);

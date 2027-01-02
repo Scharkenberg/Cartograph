@@ -195,6 +195,7 @@ private:
 	bool InSight(winrt::Cartograph::Maps::Spot const& spot, bool soon = false) const; // on the free part of the map
 	void ZoomBy(double step);
 	void NorthUp();
+	bool Pan(int right, int down);
 	void Key(winrt::Windows::UI::Core::KeyEventArgs const& e);
 	void ShowStats(bool show);
 	void Tick();

@@ -409,6 +409,8 @@ LR"(
           <StackPanel x:Name="RouteState" Margin="14,12">
             <TextBlock x:Name="RouteTime" FontSize="14" Foreground="{ThemeResource Ink}" TextWrapping="Wrap"/>
             <TextBlock x:Name="RouteAbout" FontSize="13" Foreground="{ThemeResource Soft}" TextWrapping="Wrap"/>
+            <Button x:Name="RouteMaps" Style="{StaticResource Row}" Height="44" Margin="-14,6,-14,-12" Visibility="Collapsed"><Grid>
+              <TextBlock Style="{StaticResource Glyph}" Text="&#xE896;" HorizontalAlignment="Left"/><TextBlock Text="Offline maps" FontSize="14" Margin="30,0,0,0" VerticalAlignment="Center"/></Grid></Button>
           </StackPanel>
           <StackPanel x:Name="RouteOptions"/>
           <StackPanel x:Name="RouteSteps"/>

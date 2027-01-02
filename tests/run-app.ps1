@@ -1,5 +1,6 @@
 # A short check on the build machine: installs the bundle, opens the map twice, and prints the log and a picture of each.
-# The workflow "Pictures" gives other cases; there "cut=5" takes the network from the app after five seconds, and "cut=0" before it starts.
+# The workflow "Pictures" gives other cases; there "cut=5" takes the network from the app after five seconds, and "cut=0" before it starts;
+# "keys={TAB}^f" types on the keyboard, as SendKeys writes it.
 param([string] $Folder, [int] $Seconds = 8, [string[]] $Cases = (
 	'map log dark offline=51.03,13.70,51.07,13.78 size=360,640 layers view=51.0504,13.7373,17,0,0',
 	'map log light basic size=1000,600 view=51.0504,13.7373,17.5,0,0 find=frauenkirche pick'))
@@ -32,6 +33,7 @@ foreach ($arguments in $Cases) {
 	if ($wait -eq 0) { Cut-Network }
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
 	if ($wait -gt 0) { Start-Sleep $wait; Cut-Network; Start-Sleep ($Seconds - 3 - $wait) } else { Start-Sleep ($Seconds - 3) }
+	if ($arguments -match 'keys=(\S+)') { [Windows.Forms.SendKeys]::SendWait($Matches[1]) }
 	$before = (Get-Process -Id $id -ErrorAction SilentlyContinue).TotalProcessorTime.TotalMilliseconds
 	Start-Sleep 3
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
