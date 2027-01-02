@@ -10,16 +10,16 @@ namespace carto
 
 		constexpr Theme Dark{
 			Rgb(0x0B0D10), Rgb(0xE8EAED), Rgb(0xA3A9B1), Rgb(0x7FA3BF), Rgb(0x0B0D10),
-			{ Rgb(0), Rgb(0x111418), Rgb(0x122018), Rgb(0x14283A), Rgb(0x1B1F25), Rgb(0x1A1E24) },
-			Rgb(0x282F38), Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x343B45), Rgb(0x464E5A), Rgb(0x0B0D10),
+			{ Rgb(0), Rgb(0x111418), Rgb(0x122018), Rgb(0x1D2229), Rgb(0x14283A), Rgb(0x1D2229), Rgb(0x1B1F25), Rgb(0x1A1E24), Rgb(0x343C47) },
+			Rgb(0x282F38), Rgb(0x14283A), Rgb(0x262C34), Rgb(0x5A6270), Rgb(0x515C69), Rgb(0x464E5A), Rgb(0x0B0D10),
 			Rgb(0x2E343C), Rgb(0x3A424D), Rgb(0x46505C), Rgb(0x566170), Rgb(0x6D7888),
 			Rgb(0xFF5C9E), Rgb(0x4DA3FF),
 			{ Rgb(0xF29B4B), Rgb(0xE0C04A), Rgb(0x4FBF95), Rgb(0xB79AE8), Rgb(0x6FB1E3), Rgb(0xD9A27A), Rgb(0x9BD14A), Rgb(0x45C7DB), Rgb(0x8FA8F0), Rgb(0xF0808E), Rgb(0xC2B59B), Rgb(0x8C9BEF), Rgb(0x7CC46A), Rgb(0xE08FC0), Rgb(0xA3A9B1) }
 		};
 		constexpr Theme Light{
 			Rgb(0xF3F5F7), Rgb(0x23272C), Rgb(0x5F666E), Rgb(0x3F6F92), Rgb(0xFFFFFF),
-			{ Rgb(0), Rgb(0xEAEDF0), Rgb(0xDCEBD3), Rgb(0xB5D3E7), Rgb(0xDFE2E5), Rgb(0xE1E5E9) },
-			Rgb(0xE4E8EC), Rgb(0xB5D3E7), Rgb(0xCDD3D9), Rgb(0x9A9FA6), Rgb(0xD3D8DD), Rgb(0xB9BCC0), Rgb(0xCAD0D6),
+			{ Rgb(0), Rgb(0xEAEDF0), Rgb(0xDCEBD3), Rgb(0xFFFFFF), Rgb(0xB5D3E7), Rgb(0xFFFFFF), Rgb(0xDFE2E5), Rgb(0xE1E5E9), Rgb(0xC6CED7) },
+			Rgb(0xE4E8EC), Rgb(0xB5D3E7), Rgb(0xCDD3D9), Rgb(0x9A9FA6), Rgb(0xA9B1BA), Rgb(0xB9BCC0), Rgb(0xCAD0D6),
 			Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFFFFF), Rgb(0xFFF3CF), Rgb(0xFFDF9E),
 			Rgb(0xC8186A), Rgb(0x1A73E8),
 			{ Rgb(0xC75B12), Rgb(0x8A6D00), Rgb(0x14795A), Rgb(0x6F4BB8), Rgb(0x266EAA), Rgb(0x8A5A3C), Rgb(0x4B7F00), Rgb(0x007A90), Rgb(0x3B55B8), Rgb(0xC0283B), Rgb(0x6B5D40), Rgb(0x4A4FA8), Rgb(0x3E7D32), Rgb(0xA03A78), Rgb(0x5F666E) }
@@ -54,6 +54,7 @@ namespace carto
 
 		add(Line::WaterEdge, t.fills[size_t(Fill::Water)], 1);
 		add(Line::Waterway, t.waterway, Grow(z, 9, 0.6, 18, 10));
+		add(Line::Ferry, t.waterText, Grow(z, 10, 0.6, 16, 1.5));
 		add(Line::BuildingEdge, t.buildingEdge, z >= 15 && (layers & Layers::Buildings) ? 0.8f : 0);
 		float const rail = Grow(z, 10, 0.5, 18, 3);
 		add(Line::RailTunnel, pale(t.rail), rail);
@@ -65,7 +66,12 @@ namespace carto
 			road(Line::MajorTunnel, pale(t.major), major, casing);
 			road(Line::MotorwayTunnel, pale(t.motorway), motorway, casing);
 		}
-		if (layers & Layers::Paths) add(Line::Path, t.path, Grow(z, 14.5, 0.6, 18, 2.5));
+		add(Line::Platform, t.fills[size_t(Fill::Platform)], Grow(z, 14, 1, 18, 14));
+		if (layers & Layers::Paths)
+		{
+			add(Line::Path, t.path, Grow(z, 13.5, 0.6, 18, 2.5));
+			add(Line::Steps, t.path, z >= 15.5 ? 1.2f : 0);
+		}
 		for (bool const casing : { true, false })
 		{
 			road(Line::Service, t.service, service, casing);
@@ -130,7 +136,7 @@ namespace carto
 			else if (p.kind == "major_road") a.cls = Any(detail, { "trunk", "primary", "secondary", "tertiary" }) ? detail : "primary";
 			else if (p.kind == "minor_road") a.cls = Any(detail, { "service", "driveway", "parking_aisle", "alley", "drive-through", "emergency_access" }) ? "service" : "minor";
 			else if (p.kind == "rail") a.cls = detail == "disused" ? "" : "rail";
-			else if (p.kind == "path") a.cls = Any(detail, { "pier", "corridor" }) ? "" : "path";
+			else if (Any(p.kind, { "path", "ferry" })) { a.cls = p.kind; a.subclass = detail; }
 		}
 		else if (layer == "places")
 		{
@@ -165,6 +171,12 @@ namespace carto
 			if (Any(a.cls, { "residential", "suburb", "neighbourhood", "commercial", "industrial", "retail", "hospital", "school", "university", "college", "railway", "military" })) return Fill::Built;
 		}
 		if (layer == "aeroway") return Fill::Runway;
+		if (layer == "transportation" || layer == "landuse")
+		{
+			if (a.cls == "platform" || a.subclass == "platform") return Fill::Platform;
+			if (Any(a.cls, { "pier", "bridge" })) return Fill::Pier;
+			if (Any(a.cls, { "path", "pedestrian" })) return Fill::Square;
+		}
 		return Fill::None;
 	}
 
@@ -176,9 +188,12 @@ namespace carto
 		if (layer == "aeroway") return Line::Minor;
 		if (layer != "transportation") return Line::None;
 		if (Any(a.cls, { "rail", "transit" })) return tunnel ? Line::RailTunnel : Line::Rail;
-		if (Any(a.cls, { "path", "track" })) return Line::Path; // in an underpass too: the road above is drawn over it
+		if (a.cls == "ferry") return Line::Ferry;
+		if (a.subclass == "platform") return Line::Platform;
+		if (a.subclass == "steps") return Line::Steps;
+		if (Any(a.cls, { "path", "track", "pier" })) return Line::Path; // in an underpass too: the road above is drawn over it
 		bool const known = Any(a.cls, { "motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service", "raceway", "busway" });
-		if (!known) return Line::None; // ferries, piers, roads under construction
+		if (!known) return Line::None; // roads under construction
 		if (a.cls == "motorway") return tunnel ? Line::MotorwayTunnel : Line::Motorway;
 		if (Any(a.cls, { "trunk", "primary" })) return tunnel ? Line::MajorTunnel : Line::Major;
 		if (Any(a.cls, { "secondary", "tertiary" })) return tunnel ? Line::MediumTunnel : Line::Medium;
@@ -192,7 +207,7 @@ namespace carto
 		if (layer == "transportation_name")
 		{
 			if (Any(a.cls, { "motorway", "trunk", "primary", "secondary" })) return Text::MajorRoad;
-			return Any(a.cls, { "tertiary", "minor", "service" }) ? Text::Road : Text::None;
+			return Any(a.cls, { "tertiary", "minor", "service", "path", "track", "ferry" }) ? Text::Road : Text::None;
 		}
 		if (layer != "place") return Text::None;
 		if (a.cls == "country") return Text::Country;

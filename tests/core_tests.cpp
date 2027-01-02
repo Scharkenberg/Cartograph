@@ -226,7 +226,7 @@ Picture Draw(Camera const& cam, std::vector<NamedTile> const& tiles, bool dark, 
 double FillArea(TileMesh const& m, Fill fill)
 {
 	double a = 0;
-	for (auto const& b : m.batches) if (b.line <= Line::Buildings) for (uint32_t i = 0; i < b.indexCount; i += 3)
+	for (auto const& b : m.batches) if (b.line <= Line::Platforms) for (uint32_t i = 0; i < b.indexCount; i += 3)
 	{
 		Vertex const* v[3];
 		for (int k = 0; k < 3; ++k) v[k] = &m.vertices[b.baseVertex + m.indices[b.firstIndex + i + k]];
@@ -369,21 +369,23 @@ int main(int argc, char** argv)
 		water.Add(1, { { { 250, 250 } } }, { { "kind", "lake" }, { "name", "Lake" } });
 		landuse.Add(3, { Rect(1000, 0, 1500, 500) }, { { "kind", "forest" } });
 		landuse.Add(3, { Rect(1000, 600, 1100, 700) }, { { "kind", "farmland" } });
+		landuse.Add(3, { Rect(3000, 600, 3200, 610) }, { { "kind", "platform" } });
 		building.Add(3, { Rect(2000, 0, 2100, 100) }, { { "kind", "building" } });
 		building.Add(3, { Rect(2000, 0, 2050, 50) }, { { "kind", "building_part" } });
 		building.Add(1, { { { 2050, 50 }, { 2060, 90 }, { -5, 90 } } }, { { "kind", "address" }, { "addr_housenumber", "12a" } });
 		road.Add(2, { { { 0, 2000 }, { 4096, 2000 } } }, { { "kind", "major_road" }, { "kind_detail", "secondary_link" }, { "name", "Ring" } });
 		road.Add(2, { { { 0, 3000 }, { 4096, 3000 } } }, { { "kind", "ferry" }, { "name", "Ferry" } });
+		road.Add(2, { { { 3000, 3500 }, { 3040, 3500 } } }, { { "kind", "path" }, { "kind_detail", "steps" } });
 		place.Add(1, { { { 2000, 2000 } } }, { { "kind", "locality" }, { "kind_detail", "town" }, { "name", "Smallville" } });
 		poi.Add(1, { { { 100, 100 } } }, { { "kind", "bus_stop" }, { "name", "Ring" } });
 		earth.Write(tile, "earth"); water.Write(tile, "water"); landuse.Write(tile, "landuse"); building.Write(tile, "buildings");
 		road.Write(tile, "roads"); place.Write(tile, "places"); poi.Write(tile, "pois");
 		TileMesh const m = BuildTile(tile);
-		CHECK(FillArea(m, Fill::Water) == 500 * 500 && FillArea(m, Fill::Green) == 500 * 500 && FillArea(m, Fill::Building) == 100 * 100 && FillArea(m, Fill::Built) == 0);
+		CHECK(FillArea(m, Fill::Water) == 500 * 500 && FillArea(m, Fill::Green) == 500 * 500 && FillArea(m, Fill::Building) == 100 * 100 && FillArea(m, Fill::Built) == 0 && FillArea(m, Fill::Platform) == 200 * 10);
 		auto const has = [&](Line line) { return std::any_of(m.batches.begin(), m.batches.end(), [&](Batch const& b) { return b.line == line; }); };
-		CHECK(has(Line::Medium) && has(Line::Waterway) && !has(Line::Minor) && !has(Line::Major));
+		CHECK(has(Line::Medium) && has(Line::Waterway) && has(Line::Ferry) && has(Line::Path) && has(Line::Steps) && !has(Line::Minor) && !has(Line::Major));
 		auto const named = [&](Text kind, std::string_view text) { return std::any_of(m.names.begin(), m.names.end(), [&](Name const& n) { return n.kind == kind && n.text == text; }); };
-		CHECK(m.names.size() == 3 && named(Text::Water, "Lake") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
+		CHECK(m.names.size() == 4 && named(Text::Water, "Lake") && named(Text::Road, "Ferry") && named(Text::MajorRoad, "Ring") && named(Text::Town, "Smallville"));
 		CHECK(m.numbers.size() == 2 && m.TextOf(m.numbers[1]) == "12a" && m.numbers[0].x == 2050);
 		CHECK(m.pois.size() == 1 && m.pois[0].category == Category::Stops && m.KindOf(m.pois[0]) == "bus_stop");
 	}
