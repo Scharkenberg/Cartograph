@@ -269,8 +269,9 @@ namespace carto
 			// Further out there is room for the name of nearly every one, and close up all are there.
 			double const room = some ? 0 : std::clamp((17 - camera.zoom) / 2, 0., 1.) * 24;
 			dots = Thin(dots, (camera.zoom >= 18 ? wide ? 19 : 12 : wide ? 26 + room : 16) * dpi);
-			// The lowest one of a stop comes first and gets its name.
-			std::sort(platforms.begin(), platforms.end(), [](Dot const& a, Dot const& b) { return std::tuple(-a.at.y, a.mix) < std::tuple(-b.at.y, b.mix); });
+			// The one of a stop that is nearest to the middle comes first and gets its name: at the edges the app's panels may lie over it.
+			auto const off = [&](Dot const& d) { return std::hypot(d.at.x - camera.width / 2, d.at.y - camera.height / 2); };
+			std::sort(platforms.begin(), platforms.end(), [&](Dot const& a, Dot const& b) { return std::tuple(off(a), a.mix) < std::tuple(off(b), b.mix); });
 			dots.insert(dots.begin(), platforms.begin(), platforms.end());
 			std::erase_if(dots, [&](Dot const& d) {
 				double const half = sizeOf(d) / 2;
