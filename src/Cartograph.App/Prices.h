@@ -40,7 +40,7 @@ struct Prices
 	void SetKey(std::wstring key, std::optional<std::pair<double, double>> at);
 	bool HasKey() const { return !m_key.empty(); }
 	PriceState State() const { return m_state[0]; } // of Tankerkönig
-	std::wstring pretend; // for tests, what Tankerkönig answers: "fine", "refused", "limit" or "offline"
+	std::wstring pretend; // for tests, what Tankerkönig answers: "fine", "closed", "refused", "limit" or "offline"
 	void Want(double latitude, double longitude); // around there, when they are not there yet or too old
 	Station const* At(winrt::Cartograph::Maps::Spot const& spot) const;
 	std::wstring Text(winrt::Cartograph::Maps::Spot const& spot) const; // what it asks for the chosen fuel; may be empty

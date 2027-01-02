@@ -165,12 +165,12 @@ Windows::Foundation::IAsyncOperation<hstring> Prices::Ask(size_t source, std::ws
 {
 	if (source == 0 && !pretend.empty())
 	{
-		if (pretend != L"fine") co_return hstring(pretend);
+		if (pretend != L"fine" && pretend != L"closed") co_return hstring(pretend);
 		// One that is open, and has no E5, where it was asked for, and one that is closed.
 		double latitude = 0, longitude = 0;
 		swscanf_s(link.c_str() + link.find(L'?'), L"?lat=%lf&lng=%lf", &latitude, &longitude);
 		wchar_t text[500];
-		swprintf_s(text, LR"({"ok":true,"stations":[{"lat":%f,"lng":%f,"diesel":1.659,"e5":false,"e10":1.719,"isOpen":true},{"lat":%f,"lng":%f,"diesel":1.599,"e5":1.749,"e10":1.689,"isOpen":false}]})", latitude, longitude, latitude + 0.004, longitude);
+		swprintf_s(text, LR"({"ok":true,"stations":[{"lat":%f,"lng":%f,"diesel":1.659,"e5":false,"e10":1.719,"isOpen":%ls},{"lat":%f,"lng":%f,"diesel":1.599,"e5":1.749,"e10":1.689,"isOpen":false}]})", latitude, longitude, pretend == L"fine" ? L"true" : L"false", latitude + 0.004, longitude);
 		co_return hstring(text);
 	}
 	using namespace Windows::Web::Http;
