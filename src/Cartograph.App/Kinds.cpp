@@ -59,11 +59,20 @@ std::vector<Category> const& Categories()
 	return all;
 }
 
+int Daily(std::wstring_view name)
+{
+	return name == L"Home" || name == L"Zuhause" ? 0 : name == L"Work" || name == L"Arbeit" ? 1 : 2;
+}
+
 KindLook LookOf(Cartograph::Maps::Spot const& spot)
 {
 	constexpr Color plain{ 255, 95, 102, 110 }, pin{ 255, 200, 24, 106 };
 	std::wstring const kind(spot.Kind), word = L" " + kind + L" ";
-	if (kind.empty()) return { L"KindPin", pin };
+	if (kind.empty())
+	{
+		static constexpr wchar_t const* icons[]{ L"KindHouse", L"KindWork", L"KindPin" };
+		return { icons[Daily(spot.Name)], pin };
+	}
 	if (kind == L"road")
 	{
 		std::wstring_view const name = spot.Name;

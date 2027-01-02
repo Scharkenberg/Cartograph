@@ -8,6 +8,9 @@
 // OpenStreetMap's word for what a place is, as people would say it.
 std::wstring Kind(std::wstring kind);
 
+// 0 for home, 1 for work, by the name that the user gave the place, and 2 for the others.
+int Daily(std::wstring_view name);
+
 struct KindLook { wchar_t const* icon; winrt::Windows::UI::Color color; }; // one of the templates of ChromeXaml.h
 KindLook LookOf(winrt::Cartograph::Maps::Spot const& spot);
 

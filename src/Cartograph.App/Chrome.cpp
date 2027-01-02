@@ -337,6 +337,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		box.Text(Find<TextBlock>(L"SpotName").Text());
 		Find(L"SpotName").Visibility(Visibility::Collapsed);
 		box.Visibility(Visibility::Visible);
+		Find(L"SpotDaily").Visibility(Visibility::Visible);
 		box.Focus(FocusState::Programmatic);
 		box.SelectAll();
 	});
@@ -345,6 +346,8 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		e.Handled(true);
 		Find<Button>(L"SpotRename").Focus(FocusState::Programmatic);
 	});
+	for (auto const& [button, name] : { std::pair{ L"SpotHome", L"Home" }, { L"SpotWork", L"Work" } })
+		Find<Button>(button).Click([this, name](auto&&, auto&&) { Find<TextBox>(L"SpotNameBox").Text(name); Rename(); });
 	Find<TextBox>(L"SpotNameBox").LostFocus([this](auto&&, auto&&) { Rename(); });
 	Find<Button>(L"SpotPhone").Click([this](auto&&, auto&&) {
 		std::wstring number = L"tel:";
@@ -1016,7 +1019,8 @@ void Chrome::ListNear(bool again)
 	shown.resize(m_folded ? 0 : std::min<size_t>(shown.size(), 50)); // a longer list is a matter for the map
 	// Rows are slow to make, and a small move of the map often leaves them as they are.
 	std::wstring rows;
-	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + OpenOf(s) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
+	bool open = true;
+	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + OpenOf(s, open) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
 	FindHours(shown);
 	if (rows == m_nearRows) return;
 	m_nearRows = std::move(rows);
@@ -1025,14 +1029,16 @@ void Chrome::ListNear(bool again)
 	for (auto const& s : shown)
 	{
 		std::wstring about = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
+		open = true;
 		if (auto const price = s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring(); !price.empty()) about = price;
-		else if (auto open = OpenOf(s); !open.empty())
+		else if (auto hours = OpenOf(s, open); !hours.empty())
 		{
-			if (!about.empty()) { open[0] = static_cast<wchar_t>(std::towlower(open[0])); about += L", "; }
-			about += open;
+			if (!about.empty()) { hours[0] = static_cast<wchar_t>(std::towlower(hours[0])); about += L", "; }
+			about += hours;
 		}
 		else if (about.empty()) about = s.Town;
 		auto const row = PlaceRow(s, about, tell ? Length(away(s)) : L"");
+		if (!open) Pale(row);
 		row.Click([this, s](auto&&, auto&&) {
 			bool const there = InSight(s);
 			Select(s, false);
@@ -1053,27 +1059,35 @@ void Chrome::ListNear(bool again)
 fire_and_forget Chrome::FindHours(std::vector<Spot> places)
 {
 	int const mine = m_nears;
-	bool any = false;
+	size_t const before = m_hours.size();
 	for (auto const& s : places)
 	{
-		auto const key = Coordinates(s.Latitude, s.Longitude) + std::wstring(s.Name);
-		if (m_hours.contains(key)) continue;
-		hstring hours;
-		try { hours = (co_await m_map.GetDetailsAsync(s)).Hours; }
-		catch (hresult_error const&) {} // already in the log
+		co_await ReadHours(s);
 		if (mine != m_nears || m_bar != Bar::Home) co_return;
-		any |= !hours.empty();
-		m_hours.emplace(key, hours);
 	}
-	if (any) ListNear(false);
+	if (m_hours.size() > before) ListNear(false);
 }
 
-std::wstring Chrome::OpenOf(Spot const& spot) const
+static std::wstring HoursKey(Spot const& s) { return Coordinates(s.Latitude, s.Longitude) + std::wstring(s.Name); }
+
+IAsyncAction Chrome::ReadHours(Spot spot)
 {
-	auto const at = m_hours.find(Coordinates(spot.Latitude, spot.Longitude) + std::wstring(spot.Name));
-	bool open;
-	return at == m_hours.end() || at->second.empty() ? L"" : OpenText(at->second, open);
+	auto const key = HoursKey(spot);
+	if (m_hours.contains(key)) co_return;
+	hstring hours;
+	try { hours = (co_await m_map.GetDetailsAsync(spot)).Hours; }
+	catch (hresult_error const&) {} // already in the log
+	m_hours.emplace(key, hours);
 }
+
+std::wstring Chrome::OpenOf(Spot const& spot, bool& open, double ahead) const
+{
+	auto const at = m_hours.find(HoursKey(spot));
+	return at == m_hours.end() || at->second.empty() ? L"" : OpenText(at->second, open, ahead);
+}
+
+// The icon of a closed place is pale, so that the others stand out.
+static void Pale(Button const& row) { row.Content().as<Grid>().Children().GetAt(0).Opacity(0.4); }
 
 // All kinds: above the saved places while nothing is typed, and to search along a route.
 void Chrome::ListKinds(StackPanel const& list, std::function<void(Cartograph::Maps::Highlight)> choose)
@@ -1431,7 +1445,9 @@ void Chrome::ListNames(bool online)
 			list.Children().Append(line);
 		};
 		if (!m_places.empty()) head(L"\uE735", L"Saved", L"\uE74E", L"Save to file", [this] { ExportPlaces(); });
-		for (auto const& p : m_places) add(p.spot, [this, p] {
+		auto places = m_places;
+		std::stable_sort(places.begin(), places.end(), [](Place const& a, Place const& b) { return Daily(a.spot.Name) < Daily(b.spot.Name); });
+		for (auto const& p : places) add(p.spot, [this, p] {
 			bool const end = m_pick != Pick::Nothing;
 			Select(p.spot, false);
 			if (end) return;
@@ -1810,6 +1826,7 @@ void Chrome::Rename()
 	auto const box = Find<TextBox>(L"SpotNameBox");
 	if (box.Visibility() == Visibility::Collapsed) return;
 	box.Visibility(Visibility::Collapsed);
+	Find(L"SpotDaily").Visibility(Visibility::Collapsed);
 	Find(L"SpotName").Visibility(Visibility::Visible);
 	auto const at = m_spot ? Saved(*m_spot) : m_places.end();
 	if (at == m_places.end() || box.Text().empty() || box.Text() == Find<TextBlock>(L"SpotName").Text()) return;
@@ -2541,6 +2558,7 @@ fire_and_forget Chrome::FindAlong()
 void Chrome::ListFound()
 {
 	auto const list = Find<StackPanel>(L"AlongResults");
+	std::vector<std::pair<Button, Cartograph::Maps::AlongSpot>> rows;
 	for (size_t const end = std::min(m_found.size(), m_listed + 25); m_listed < end; ++m_listed)
 	{
 		auto const f = m_found[m_listed];
@@ -2548,6 +2566,27 @@ void Chrome::ListFound()
 		auto const row = PlaceRow(f.Spot, Length(f.MetersFromStart) + L" from start" + (price.empty() ? L"" : L", " + price), f.DetourMeters < 50 || f.DetourSeconds < 30 ? std::wstring() : L"+" + TimeText(f.DetourSeconds));
 		row.Click([this, spot = f.Spot](auto&&, auto&&) { ShowSpot(spot); }); // its first button adds the stop
 		list.Children().Append(row);
+		if (price.empty()) rows.emplace_back(row, f);
+	}
+	TellHours(std::move(rows));
+}
+
+// Whether they are open when the user gets there, if the trip began now.
+fire_and_forget Chrome::TellHours(std::vector<std::pair<Button, Cartograph::Maps::AlongSpot>> rows)
+{
+	int const mine = m_alongs;
+	for (auto const& [row, f] : rows)
+	{
+		co_await ReadHours(f.Spot);
+		if (mine != m_alongs || !m_route) co_return;
+		bool open = true;
+		auto hours = OpenOf(f.Spot, open, f.MetersFromStart / std::max(1.0, m_route.Meters()) * m_route.Seconds());
+		if (hours.empty()) continue;
+		hours[0] = static_cast<wchar_t>(std::towlower(hours[0]));
+		auto const about = row.Content().as<Grid>().Children().GetAt(1).as<StackPanel>().Children().GetAt(1).as<TextBlock>();
+		about.Text(about.Text() + L", " + hours);
+		Automation::AutomationProperties::SetName(row, Automation::AutomationProperties::GetName(row) + L", " + hours);
+		if (!open) Pale(row);
 	}
 }
 

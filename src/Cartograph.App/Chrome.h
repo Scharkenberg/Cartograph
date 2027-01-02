@@ -175,7 +175,9 @@ private:
 	winrt::fire_and_forget FindNear(); // places of the chosen kind, around the middle of the map
 	void ListNear(bool again = true);
 	winrt::fire_and_forget FindHours(std::vector<winrt::Cartograph::Maps::Spot> places);
-	std::wstring OpenOf(winrt::Cartograph::Maps::Spot const& spot) const; // now, as far as its hours are known
+	winrt::Windows::Foundation::IAsyncAction ReadHours(winrt::Cartograph::Maps::Spot spot);
+	winrt::fire_and_forget TellHours(std::vector<std::pair<winrt::Windows::UI::Xaml::Controls::Button, winrt::Cartograph::Maps::AlongSpot>> rows);
+	std::wstring OpenOf(winrt::Cartograph::Maps::Spot const& spot, bool& open, double ahead = 0) const; // in so many seconds, as far as its hours are known
 	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot, View const& v) const; // leaves out the tilt
 	double Across() const; // the map from corner to corner, in meters
 	bool InSight(winrt::Cartograph::Maps::Spot const& spot) const; // on the free part of the map

@@ -209,11 +209,11 @@ namespace
 	}
 }
 
-std::wstring OpenText(std::wstring_view hours, bool& open)
+std::wstring OpenText(std::wstring_view hours, bool& open, double ahead)
 {
-	std::time_t const now = std::time(nullptr);
+	std::time_t const then = std::time(nullptr) + static_cast<int32_t>(ahead);
 	std::tm local{};
-	localtime_s(&local, &now);
+	localtime_s(&local, &then);
 	int const day = (local.tm_wday + 6) % 7;
 	auto const state = IsOpen(hours, day, local.tm_hour * 60 + local.tm_min);
 	if (!state) return {};
