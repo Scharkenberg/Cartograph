@@ -141,7 +141,7 @@ namespace carto
 		};
 
 		// Places are dots with the name below. One rule for all of them, whoever they come from: what people travel to and find
-		// their way by, such as railway stations and hospitals, begins at one zoom, and everything else at a closer one. What was
+		// their way by, such as railway stations and hospitals, begins at one zoom, everything else at a closer one, and small things closer still. What was
 		// chosen begins much further out. Where they are too close together, the more prominent one stays; close up, all are there.
 		// The name is there when it has room, the dot always.
 		// A stop of a timetable is one dot from afar. Close up, or while it is open, each of its platforms is there instead, whatever
@@ -183,8 +183,9 @@ namespace carto
 				{
 					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent };
 					if (tile.mesh->fromRegion && IsStation(p.category)) regional.push_back({ tile.mesh.get(), &p, anchor, {} });
-					int const grade = Grade(tile.mesh->KindOf(p)) + !p.nameSize;
+					int const own = Grade(tile.mesh->KindOf(p)), grade = own + !p.nameSize;
 					if (!all && grade) continue;
+					if (!some && own == SmallThing && camera.zoom < SmallThingZoom) continue;
 					bool const urgent = !grade && p.category == Category::Health && (layers & Layers::Places); // a hospital, also where the layer with every doctor is off
 					if (some ? !highlight.Has(p.category, p.energies) : (!(layers & LayerOf(p.category)) && !urgent) || (IsStation(p.category) && !stations.Has(p.category, p.energies))) continue;
 					// Without a name, those that people look for anyway.

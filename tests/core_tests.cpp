@@ -492,8 +492,8 @@ int main(int argc, char** argv)
 			for (int i = 0; i < 1500; ++i)
 			{
 				auto& m = i % 2 ? *many : *more;
-				static constexpr std::pair<Category, std::string_view> kinds[]{ { Category::Food, "cafe" }, { Category::Charging, "charging_station" }, { Category::Stops, "bus_stop" }, { Category::Sights, "museum" }, { Category::Health, "hospital" } };
-				auto const& [category, kind] = kinds[i % 50 ? i % 4 : 4];
+				static constexpr std::pair<Category, std::string_view> kinds[]{ { Category::Food, "cafe" }, { Category::Charging, "charging_station" }, { Category::Stops, "bus_stop" }, { Category::Sights, "museum" }, { Category::Health, "hospital" }, { Category::Sights, "rock" } };
+				auto const& [category, kind] = kinds[i % 50 ? i % 7 ? i % 4 : 5 : 4];
 				place(m, 600 + next(800), category, "N" + std::to_string(i), kind, EnergiesOf(category));
 				m.pois.back().y = int16_t(600 + next(800));
 			}
@@ -511,6 +511,8 @@ int main(int argc, char** argv)
 				moved.center.x += 50 / a.Scale();
 				auto const before = shown(a, w);
 				CHECK(before.size() > 5);
+				auto const has = [&](double zoom) { Camera at = c; at.zoom = zoom; auto const spots = PlaceLabels(at, all, shaper, w).spots; return std::any_of(spots.begin(), spots.end(), [](Spot const& s) { return s.kind == "rock"; }); };
+				CHECK(!has(16.9) && has(18) == (w.category == Category::Other));
 				for (Camera const& then : { moved, closer })
 				{
 					auto const spots = PlaceLabels(then, all, shaper, w).spots;

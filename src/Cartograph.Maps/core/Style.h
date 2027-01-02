@@ -114,8 +114,10 @@ namespace carto
 	// CARTO's tiles and older regions call every station "fuel", and only the name tells that it is hydrogen.
 	std::string_view StationKind(std::string_view kind, std::string_view name);
 	std::optional<Category> KnownCategory(std::string_view kind);
-	int Grade(std::string_view kind); // which place stays when two are too close: 0 (what people travel to and find their way by) before 1, 2 and 3
+	int Grade(std::string_view kind); // which place stays when two are too close: 0 (what people travel to and find their way by) before 1, 2, 3 and SmallThing
+	constexpr int SmallThing = 4; // rocks, statues, mailboxes: many, and in the way until one stands near them
 	constexpr double LandmarkZoom = 13; // where those of grade 0 begin
+	constexpr double SmallThingZoom = 17;
 
 	// Whether a place of this kind is one that timetables know: no taxi rank, and no way down to the platforms.
 	bool IsStop(std::string_view kind);

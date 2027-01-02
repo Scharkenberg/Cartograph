@@ -98,8 +98,9 @@ namespace carto
 			std::unordered_map<std::string_view, int> map;
 			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital zoo theme_park stadium", ' ')) map.emplace(word, 0);
 			for (auto const word : Split("castle museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
-			for (auto const word : Split("charging_station parking parking_entrance parking_space bicycle_parking motorcycle_parking atm post_box parcel_locker toilets recycling vending_machine picnic_table picnic_site playground pitch shelter bbq firepit "
-				"fitness_station defibrillator artwork memorial wayside_cross wayside_shrine boundary_stone stone fountain drinking_water water_point information bicycle_rental bicycle_repair_station public_bookcase outdoor_seating garden subway_entrance train_station_entrance", ' ')) map.emplace(word, 3);
+			for (auto const word : Split("charging_station parking parking_entrance atm parcel_locker toilets playground pitch fitness_station bicycle_rental bicycle_repair_station picnic_site bbq garden", ' ')) map.emplace(word, 3);
+			for (auto const word : Split("rock stone cliff tree_row artwork memorial tomb cannon pillory wayside_cross wayside_shrine boundary_stone fountain information public_bookcase outdoor_seating shelter picnic_table firepit vending_machine post_box "
+				"recycling defibrillator drinking_water water_point parking_space bicycle_parking motorcycle_parking", ' ')) map.emplace(word, SmallThing);
 			return map;
 		}();
 		auto const it = all.find(kind);

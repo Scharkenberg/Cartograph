@@ -379,7 +379,7 @@ void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictiona
 	bool open = true;
 	std::wstring const postcode(details.Postcode);
 	if (spot.Kind == L"pharmacy" && !details.Hours.empty() && !OpenText(details.Hours, open).empty() && !open && postcode.size() == 5 && spot.Longitude > 5.8 && spot.Latitude > 47.2)
-		w.Link(L"KindHealth", L"Pharmacies on duty", L"https://www.aponet.de/apotheke/notdienstsuche/" + postcode); // of the German pharmacists' association
+		first.Link(L"KindHealth", L"Pharmacies on duty", L"https://www.aponet.de/apotheke/notdienstsuche/" + postcode); // of the German pharmacists' association
 	if (auto const menu = Get(more, L"website:menu"); menu.starts_with(L"http")) w.Link(L"KindFood", L"Menu", menu);
 	if (auto const kitchen = Get(more, L"opening_hours:kitchen"); !kitchen.empty()) w.Line(L"\uE823", L"Kitchen\n" + Hours(kitchen));
 
