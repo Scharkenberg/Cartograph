@@ -91,6 +91,20 @@ namespace carto
 		return name.starts_with("H2") || has("wasserstoff") || has("hydrogen") ? "hydrogen_station" : kind;
 	}
 
+	int Grade(std::string_view kind)
+	{
+		static auto const all = [] {
+			std::unordered_map<std::string_view, int> map;
+			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital castle museum cathedral attraction zoo theme_park stadium theatre townhall town_hall university mall department_store "
+				"supermarket viewpoint fuel", ' ')) map.emplace(word, 0);
+			for (auto const word : Split("charging_station parking parking_entrance parking_space bicycle_parking motorcycle_parking atm post_box parcel_locker toilets recycling vending_machine picnic_table picnic_site playground pitch shelter bbq firepit "
+				"fitness_station defibrillator artwork memorial wayside_cross wayside_shrine boundary_stone stone fountain drinking_water water_point information bicycle_rental bicycle_repair_station public_bookcase outdoor_seating garden", ' ')) map.emplace(word, 2);
+			return map;
+		}();
+		auto const it = all.find(kind);
+		return it != all.end() ? it->second : 1;
+	}
+
 	Category CategoryFor(Attributes const& a)
 	{
 		// The subclass is OpenStreetMap's own word; for the rarer ones a class like "shop" says enough.

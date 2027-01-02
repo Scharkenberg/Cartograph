@@ -1,4 +1,5 @@
 #include "Labels.h"
+#include <tuple>
 #include <unordered_map>
 
 namespace carto
@@ -35,6 +36,36 @@ namespace carto
 
 		// In pixels. An even number, because the small letters of Segoe UI are half as high: their tops and feet are then both sharp.
 		double PixelSize(TextStyle const& style, double dpi) { return std::max(1L, std::lround(style.size * dpi / 2)) * 2.0; }
+		// The same for the same name wherever it comes from, and otherwise as good as random.
+		uint32_t Mix(std::string_view text)
+		{
+			uint32_t h = 2166136261u;
+			for (char const c : text) h = (h ^ uint8_t(c)) * 16777619u;
+			return h;
+		}
+
+		// Which of these stay when they have to be this far apart: those that come before every other one that close. They are
+		// sorted by what comes first. Nothing here depends on what else is on the screen or on what was there before, so moving the
+		// map changes none of them, and zooming in only ever adds some.
+		template <class T> std::vector<T> Thin(std::vector<T> const& all, double apart)
+		{
+			std::vector<T> kept;
+			std::unordered_map<uint64_t, std::vector<Point>> cells;
+			auto const key = [](int32_t x, int32_t y) { return uint64_t(uint32_t(x)) << 32 | uint32_t(y); };
+			for (auto const& one : all)
+			{
+				Point const p = one.anchor;
+				int32_t const x = int32_t(std::floor(p.x / apart)), y = int32_t(std::floor(p.y / apart));
+				bool lone = true;
+				for (int32_t i = 0; i < 9 && lone; ++i)
+					if (auto const it = cells.find(key(x + i % 3 - 1, y + i / 3 - 1)); it != cells.end())
+						lone = std::none_of(it->second.begin(), it->second.end(), [&](Point o) { return std::hypot(o.x - p.x, o.y - p.y) < apart; });
+				cells[key(x, y)].push_back(p);
+				if (lone) kept.push_back(one);
+			}
+			return kept;
+		}
+
 		// What moves a line of text to the nearest row of pixels.
 		double ToRow(double y) { return std::round(y) - y; }
 
@@ -107,28 +138,34 @@ namespace carto
 			return std::any_of(it->second.begin(), it->second.end(), [&](Point o) { return std::hypot(o.x - p.x, o.y - p.y) < apart; });
 		};
 
-		// A dot with the name below it. The dot needs room too, or a busy street would be one long stain.
-		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; };
+		// Places are dots with the name below. One rule for all of them: they begin at the same zoom, whatever their category and
+		// whoever they come from, or much further out when their category was chosen. Where they are too close together, the more
+		// prominent one stays. The name is there when it has room, the dot always.
+		struct Dot { TileMesh const* mesh; Poi const* poi; Point anchor, at; int grade{}; uint32_t mix{}; };
 		bool const some = highlight.category != Category::Other;
+		auto const& placeStyle = GetTextStyle(Text::Poi);
 		Wanted const stations{ Category::Stations, highlight.energies };
-		auto const placePois = [&](bool highlighted) {
-			auto const& style = GetTextStyle(Text::Poi);
-			if (highlighted != some) return;
-			// Stations are few, so their layer shows all of them, from as soon as the tiles have them.
-			bool const all = !highlighted && camera.zoom >= style.minZoom, few = !highlighted && (layers & Layers::Stations) && camera.zoom >= 13.5;
-			if (!highlighted && !all && !few) return;
-			int const most = camera.zoom >= 17 ? 255 : camera.zoom >= 16.2 ? 30 : 10;
-			std::vector<Dot> dots, regional; // the region's stations, also those that are not shown
+		auto const sizeOf = [&](Dot const& d) { return (IsStation(d.poi->category) ? camera.zoom >= 12 ? 18 : 14 : !some ? 7 : camera.zoom >= 12 ? 11 : 8) * dpi; };
+		double const margin = 60 * dpi; // those just outside count, too
+		std::vector<Dot> dots;
+		auto const placeDots = [&] {
+			if (!some && camera.zoom < placeStyle.minZoom) return;
+			std::vector<Dot> regional; // the region's stations, also those that are not shown
 			for (auto const& tile : tiles)
 			{
 				double const side = scale / std::exp2(tile.id.z);
 				Point const origin{ tile.id.x * side - camera.center.x * scale, tile.id.y * side - camera.center.y * scale };
 				for (auto const& p : tile.mesh->pois)
 				{
-					if (tile.mesh->fromRegion && IsStation(p.category)) regional.push_back({ tile.mesh.get(), &p, { origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }, {} });
-					if (highlighted ? !highlight.Has(p.category, p.energies) : IsStation(p.category) ? !few || !stations.Has(p.category, p.energies) : !all || p.rank > most || !(layers & LayerOf(p.category))) continue;
-					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }, at = camera.ToScreen(world(anchor));
-					if (onScreen(at)) dots.push_back({ tile.mesh.get(), &p, anchor, at });
+					Point const anchor{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent };
+					if (tile.mesh->fromRegion && IsStation(p.category)) regional.push_back({ tile.mesh.get(), &p, anchor, {} });
+					if (some ? !highlight.Has(p.category, p.energies) : !(layers & LayerOf(p.category)) || (IsStation(p.category) && !stations.Has(p.category, p.energies))) continue;
+					// Without a name, those that people look for anyway.
+					bool const plain = IsStation(p.category) || p.category == Category::Toilets || p.category == Category::Parking || p.category == Category::Money || p.category == Category::Leisure;
+					if (!p.nameSize && !some && !plain) continue;
+					Point const at = camera.ToScreen(world(anchor));
+					if (at.x < -margin || at.y < -margin || at.x > camera.width + margin || at.y > camera.height + margin) continue;
+					dots.push_back({ tile.mesh.get(), &p, anchor, at, Grade(tile.mesh->KindOf(p)) + !p.nameSize, Mix(tile.mesh->NameOf(p)) });
 				}
 			}
 			// What a region knows, too, is shown as the region has it, or not at all. Stations often have another name or are of another kind there.
@@ -154,33 +191,42 @@ namespace carto
 				}
 				dots = std::move(kept);
 			}
-			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) {
-				return a.poi->rank != b.poi->rank ? a.poi->rank < b.poi->rank : std::pair{ a.mesh->NameOf(*a.poi), a.poi->x } < std::pair{ b.mesh->NameOf(*b.poi), b.poi->x };
+			std::sort(dots.begin(), dots.end(), [](Dot const& a, Dot const& b) { return std::tuple(a.grade, a.mix, a.anchor.x, a.anchor.y) < std::tuple(b.grade, b.mix, b.anchor.x, b.anchor.y); });
+			dots = Thin(dots, some ? (highlight.category == Category::Stations || IsStation(highlight.category) ? 26 : 16) * dpi : 26 * dpi);
+			std::erase_if(dots, [&](Dot const& d) {
+				double const half = sizeOf(d) / 2;
+				Box const spot{ d.at.x - half, d.at.y - half, d.at.x + half, d.at.y + half };
+				if (!taken.Free(spot)) return true; // below the name of a town
+				taken.Take(spot);
+				return false;
 			});
-			double const size = PixelSize(style, dpi);
-			size_t placedDots = 0;
-			for (auto const& [mesh, poi, anchor, at] : dots)
+			for (auto const& d : dots)
 			{
-				if (placedDots >= 300 || (!highlighted && out.names >= 120)) break;
-				bool const station = IsStation(poi->category);
-				double const dot = (station ? (highlighted ? camera.zoom >= 12 : camera.zoom >= 15) ? 18 : 14 : highlighted ? camera.zoom >= 12 ? 11 : 8 : 7) * dpi;
-				Box const spot{ at.x - dot / 2, at.y - dot / 2, at.x + dot / 2, at.y + dot / 2 };
-				if (!taken.Free(spot)) continue;
+				double const dot = sizeOf(d);
+				AddMark(out.vertices, MarkShape::Disc, d.anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(d.poi->category) - 1));
+				if (IsStation(d.poi->category)) AddMark(out.vertices, d.poi->category == Category::Fuel ? MarkShape::Pump : d.poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, d.anchor, dot * 0.66, MarkColor::White, 0, 0, true);
+			}
+		};
+		auto const nameDots = [&] {
+			double const size = PixelSize(placeStyle, dpi);
+			for (auto const& d : dots)
+			{
+				auto const& [mesh, poi, anchor, at, grade, mix] = d;
+				double const dot = sizeOf(d);
 				std::string name(mesh->NameOf(*poi)), text = name;
-				if (station)
+				if (poi->category == Category::Fuel)
 				{
 					// Where a price comes from, the place is often a bit off.
 					double nearest = 120 / 40'075'017. * std::cosh(Pi * (1 - 2 * camera.center.y));
 					Note const* note = nullptr;
 					auto const p = world(anchor);
 					for (auto const& n : notes) if (double const away = std::hypot(n.at.x - p.x, n.at.y - p.y); away < nearest) { nearest = away; note = &n; }
-					if (note && poi->category == Category::Fuel) text = text.empty() ? note->text : note->text + "\n" + text;
+					if (note) text = text.empty() ? note->text : note->text + "\n" + text;
 				}
-				bool named = false;
 				double half = dot / 2, below = dot / 2;
-				if (!text.empty() && out.names < 120 && camera.zoom >= 13) // further out the towns keep their names
+				if (!text.empty() && out.names < 160 && camera.zoom >= 13) // further out the towns keep their names
 				{
-					Shape const& shape = shaper.Get(text, style.strong, true);
+					Shape const& shape = shaper.Get(text, placeStyle.strong, true);
 					double const hw = shape.width * size / 2 + 3 * dpi, top = at.y + dot / 2 + dpi, height = shape.height * size;
 					Box const box{ at.x - hw, top, at.x + hw, top + height };
 					if (!shape.glyphs.empty() && taken.Free(box))
@@ -188,27 +234,21 @@ namespace carto
 						taken.Take(box);
 						for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
 							out.vertices.push_back({ float(anchor.x), float(anchor.y), float((g.x + (i & 1 ? g.width : 0)) * size), float((g.y + (i & 2 ? g.height : 0)) * size + top - at.y + height / 2 + ToRow(top + height / 2 + g.base * size)),
-								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(highlighted ? 0 : 1), {} });
+								i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(some ? 0 : 1), {} });
 						half = hw;
 						below = top + height - at.y;
-						named = true;
 						++out.names;
 					}
 				}
-				// Without a name, those that people look for anyway.
-				bool const plain = name.empty() && camera.zoom >= 16 && (poi->category == Category::Toilets || poi->category == Category::Parking || poi->category == Category::Money || poi->category == Category::Leisure);
-				if (!named && !highlighted && !station && !plain) continue;
-				taken.Take(spot);
-				AddMark(out.vertices, MarkShape::Disc, anchor, dot / DiscShare, MarkColor(int(MarkColor::Kinds) + int(poi->category) - 1));
-				if (station) AddMark(out.vertices, poi->category == Category::Fuel ? MarkShape::Pump : poi->category == Category::Charging ? MarkShape::Bolt : MarkShape::Molecule, anchor, dot * 0.66, MarkColor::White, 0, 0, true);
-				out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
-				++placedDots;
+				if (onScreen(at)) out.spots.push_back({ world(anchor), float(-half), float(-dot / 2), float(half), float(below), std::move(name), std::string(mesh->KindOf(*poi)) });
 			}
 		};
-		placePois(true);
+		if (some) { placeDots(); nameDots(); }
+		bool dotted = some; // else after the names of towns and before those of roads
 
 		for (auto const& c : candidates)
 		{
+			if (!dotted && c.name->kind >= Text::Water) { dotted = true; placeDots(); }
 			if (out.names >= 120) break;
 			auto const& style = GetTextStyle(c.name->kind);
 			double const side = scale / std::exp2(c.tile.z), size = PixelSize(style, dpi);
@@ -310,7 +350,8 @@ namespace carto
 				++out.names;
 			}
 		}
-		placePois(false);
+		if (!dotted) placeDots();
+		if (!some) nameDots();
 
 		auto const& style = GetTextStyle(Text::Number);
 		if (!(layers & Layers::HouseNumbers) || camera.zoom < style.minZoom) return out;
@@ -318,7 +359,7 @@ namespace carto
 		std::vector<House> houses;
 		auto const add = [&](std::string_view text, Point anchor) {
 			Point const at = camera.ToScreen(world(anchor));
-			if (onScreen(at)) houses.push_back({ text, anchor, at });
+			if (at.x > -margin && at.y > -margin && at.x < camera.width + margin && at.y < camera.height + margin) houses.push_back({ text, anchor, at });
 		};
 		for (auto const& tile : tiles)
 		{
@@ -327,12 +368,11 @@ namespace carto
 			for (auto const& n : tile.mesh->numbers) add(tile.mesh->TextOf(n), { origin.x + n.x * side / TileExtent, origin.y + n.y * side / TileExtent });
 		}
 		for (auto const& [text, at] : numbers) add(text, { (at.x - camera.center.x) * scale, (at.y - camera.center.y) * scale });
-		// From the middle outwards, so that it is the edge that goes without when there are too many.
-		auto const away = [&](House const& h) { return std::hypot(h.anchor.x, h.anchor.y); };
-		std::sort(houses.begin(), houses.end(), [&](House const& a, House const& b) { return std::pair{ away(a), a.text } < std::pair{ away(b), b.text }; });
+		std::sort(houses.begin(), houses.end(), [](House const& a, House const& b) { return std::tuple(Mix(a.text), a.anchor.x, a.anchor.y) < std::tuple(Mix(b.text), b.anchor.x, b.anchor.y); });
 		double const size = PixelSize(style, dpi);
 		// From further out they stand closer together than one can read, so fewer are shown.
 		double const apart = std::clamp(17 - camera.zoom, 0., 1.) * 5 * dpi;
+		houses = Thin(houses, 14 * dpi + apart * 2);
 		size_t count = 0;
 		for (auto const& h : houses)
 		{

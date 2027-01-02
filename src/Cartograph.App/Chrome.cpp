@@ -694,11 +694,18 @@ void Chrome::WriteSpot()
 	};
 	auto const hours = Hours(m_details.Hours);
 	bool open = false;
-	auto const state = m_details.Hours.empty() ? std::wstring() : OpenText(m_details.Hours, open);
+	auto state = m_details.Hours.empty() ? std::wstring() : OpenText(m_details.Hours, open);
+	// The register knows it better than the map, holidays included.
+	if (auto const station = kind == L"fuel" ? m_prices.At(*m_spot) : nullptr; station && station->open && (state.empty() || open != *station->open))
+	{
+		open = *station->open;
+		state = open ? L"Open" : L"Closed";
+	}
 	fill(L"SpotHours", L"SpotHoursRow", hours);
 	fill(L"SpotOpen", L"SpotOpen", open ? state : L"");
 	fill(L"SpotClosed", L"SpotClosed", open ? L"" : state);
-	Find(L"SpotHours").Visibility(state == hours ? Visibility::Collapsed : Visibility::Visible);
+	Find(L"SpotHours").Visibility(state == hours || hours.empty() ? Visibility::Collapsed : Visibility::Visible);
+	if (!state.empty()) Find(L"SpotHoursRow").Visibility(Visibility::Visible);
 	fill(L"SpotPhoneText", L"SpotPhone", First(m_details.Phone));
 	auto web = First(m_details.Website);
 	if (auto const at = web.find(L"://"); at != web.npos) web.erase(0, at + 3);
@@ -1023,14 +1030,24 @@ void Chrome::WantPrices()
 	if (m_bar == Bar::Spot && m_spot && m_spot->Kind == L"fuel") { m_prices.Want(m_spot->Latitude, m_spot->Longitude); return; }
 	auto const kind = m_map.Highlighted();
 	bool const shown = kind == Highlight::Stations || kind == Highlight::Fuel || (kind == Highlight::None && (m_map.Layers() & MapLayers::Stations) != MapLayers::None);
-	if (auto const v = Now(); shown && v.zoom >= 13.5) m_prices.Want(v.latitude, v.longitude);
+	if (auto const v = Now(); shown && v.zoom >= (kind == Highlight::None ? 15 : 13)) m_prices.Want(v.latitude, v.longitude);
 }
 
 void Chrome::WritePrices()
 {
 	auto const notes = m_prices.Notes();
 	m_map.ShowPrices(notes);
-	if (m_bar == Bar::Spot && m_spot && m_spot->Kind == L"fuel") WriteMore();
+	auto const state = m_prices.State();
+	SetText(Find<TextBlock>(L"PriceSource"), std::wstring(L"Prices in Germany") + (!m_prices.HasKey() ? L": add key" : state == PriceState::Asking && Find(L"Settings").Visibility() == Visibility::Visible ? L": checking\u2026" : state == PriceState::Refused ? L": key refused" :
+		state == PriceState::Limited ? L": limit reached" : state == PriceState::Offline ? L": no connection" : state == PriceState::Failed ? L": not available" : L""));
+	if (m_bar == Bar::Spot && m_spot && m_spot->Kind == L"fuel") { WriteMore(); WriteSpot(); }
+	if (m_bar == Bar::Along && !m_found.empty())
+	{
+		// The same rows again, now with prices; the list stays where it is.
+		auto const rows = std::exchange(m_listed, 0);
+		Find<StackPanel>(L"AlongResults").Children().Clear();
+		while (m_listed < std::min(rows, m_found.size())) ListFound();
+	}
 	if (m_bar == Bar::Home && !m_near.empty() && !m_folded && m_near.front().Kind == L"fuel") ListNear();
 }
 
@@ -1040,10 +1057,9 @@ void Chrome::WriteMore()
 	ShowMore(Find<StackPanel>(L"SpotSells"), Find<StackPanel>(L"SpotMore"), m_root.Resources(), *m_spot, m_more, m_spot->Kind == L"fuel" ? m_prices.At(*m_spot) : nullptr, ChosenFuels());
 }
 
-void Chrome::SetPriceKey(hstring const& key)
+void Chrome::SetPriceKey(hstring const& key, bool check)
 {
-	m_prices.SetKey(std::wstring(key));
-	SetText(Find<TextBlock>(L"PriceSource"), key.empty() ? L"Prices in Germany: add key" : L"Prices in Germany");
+	m_prices.SetKey(std::wstring(key), check ? std::optional(std::pair{ m_map.Latitude(), m_map.Longitude() }) : std::nullopt);
 	Automation::AutomationProperties::SetName(Find(L"PriceRow"), key.empty() ? L"Add Tankerk\u00F6nig key" : L"Change Tankerk\u00F6nig key");
 	WantPrices();
 }
@@ -2249,6 +2265,10 @@ fire_and_forget Chrome::FindAlong()
 	m_listed = 0;
 	ListFound();
 	Find<ScrollViewer>(L"AlongScroll").ChangeView(nullptr, 0.0, nullptr, true);
+	// Prices for those around the middle of the way: more would be too many requests.
+	std::vector<Spot> fuel;
+	for (auto const& f : m_found) if (f.Spot.Kind == L"fuel") fuel.push_back(f.Spot);
+	if (!fuel.empty() && (!ChosenFuels() || (ChosenFuels() & ~uint32_t(Electric | Hydrogen)))) m_prices.Want(fuel[fuel.size() / 2].Latitude, fuel[fuel.size() / 2].Longitude);
 	m_sheet.UpdateLayout();
 	Show(south, west, north, east);
 }

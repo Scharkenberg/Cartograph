@@ -186,7 +186,13 @@ struct App : ApplicationT<App>
 		chrome->showLog = [this] { ShowLog(0); };
 		chrome->askForKey = [this] { AskForKey(false); };
 		chrome->askForPriceKey = [this] { AskForKey(true); };
-		chrome->SetPriceKey(ReadKey(PriceVault));
+		wchar_t answer[16]{};
+		if (auto const at = arguments.find(L"prices="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"prices=%15ls", answer, unsigned(std::size(answer))) == 1) // "fine", "refused", "limit" or "offline", without asking Tankerkönig
+		{
+			chrome->Pretend(answer);
+			chrome->SetPriceKey(L"none", false);
+		}
+		else chrome->SetPriceKey(ReadKey(PriceVault), false);
 		unsigned fuels = 0;
 		if (auto const at = arguments.find(L"fuels="); at != arguments.npos && swscanf_s(arguments.c_str() + at, L"fuels=%u", &fuels) == 1) chrome->UseFuels(fuels);
 		if (Has(L"light")) chrome->SetLook(Chrome::Look::Light, false);
@@ -328,9 +334,10 @@ struct App : ApplicationT<App>
 	{
 		PasswordBox box;
 		box.Password(prices ? ReadKey(PriceVault) : map.CartoKey());
-		TextBlock about;
-		about.Text(prices ? L"Get a free key at onboarding.tankerkoenig.de" : L"Get a key at carto.com/basemaps/apikey");
-		about.TextWrapping(TextWrapping::Wrap);
+		HyperlinkButton about;
+		about.Content(box_value(prices ? L"Get a free key at onboarding.tankerkoenig.de" : L"Get a key at carto.com/basemaps/apikey"));
+		about.NavigateUri(Windows::Foundation::Uri(prices ? L"https://onboarding.tankerkoenig.de" : L"https://carto.com/basemaps/apikey"));
+		about.Padding({ 0, 8, 0, 8 });
 		about.Margin({ 0, 0, 0, 12 });
 		StackPanel content;
 		content.Children().Append(about);
@@ -348,7 +355,7 @@ struct App : ApplicationT<App>
 			std::wstring key(box.Password());
 			key.erase(0, std::min(key.find_first_not_of(L" \t\r\n"), key.size()));
 			key.erase(key.find_last_not_of(L" \t\r\n") + 1);
-			if (prices) chrome->SetPriceKey(hstring(key));
+			if (prices) chrome->SetPriceKey(hstring(key), true);
 			else
 			{
 				map.CartoKey(key);

@@ -107,6 +107,7 @@ namespace carto
 	// CARTO's tiles and older regions call every station "fuel", and only the name tells that it is hydrogen.
 	std::string_view StationKind(std::string_view kind, std::string_view name);
 	std::optional<Category> KnownCategory(std::string_view kind);
+	int Grade(std::string_view kind); // which place stays when two are too close: 0 before 1 before 2
 	// The kinds that a folded search text names, in English or German: "gas station", "baeckerei". Mostly none.
 	std::vector<std::string_view> KindsNamed(std::string_view folded);
 	std::string_view KindName(Text kind); // "city", "road"

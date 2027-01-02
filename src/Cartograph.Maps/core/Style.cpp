@@ -93,7 +93,7 @@ namespace carto
 			{ 12, 3, 20, false, true },  // Water
 			{ 12, 12, 20, false, false },// MajorRoad
 			{ 11.5f, 14.5, 20, false, false },// Road
-			{ 11.5f, 15.5, 20, false, false },// Poi
+			{ 11.5f, 15, 20, false, false },  // Poi: from here on the tiles of every source hold all of them
 			{ 10, 15.5, 20, false, false }  // Number
 		} };
 		return styles[size_t(kind)];
