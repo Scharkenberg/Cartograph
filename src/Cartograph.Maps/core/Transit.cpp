@@ -139,7 +139,7 @@ namespace carto
 		std::unordered_map<std::string, int> often;
 		auto const first = [](std::string const& name) { return name.substr(0, name.find_first_of(" ,")); };
 		for (auto const& s : m_stations) if (s.by != Vehicle::Walk) ++often[first(m_names[s.name])];
-		for (auto const& [word, n] : often) if (n >= 60 && word.size() > 4) m_cities.insert(word);
+		for (auto const& [word, n] : often) if (n >= 60 && word.size() > 4 && word != "Kurort" && word != "Sankt" && word != "Bahnhof" && word != "Neustadt") m_cities.insert(word);
 		for (auto& s : m_stations)
 		{
 			s.shortName = m_names[s.name];
