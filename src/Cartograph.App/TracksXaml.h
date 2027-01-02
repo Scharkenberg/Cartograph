@@ -19,7 +19,8 @@ LR"(
           </Grid>
           <Grid>
             <Polygon x:Name="TrackHeights" Height="44" Margin="0,8,0,0" Stretch="Fill" Fill="{ThemeResource Accent}" Opacity="0.5"/>
-            <Rectangle x:Name="TrackHere" Width="2" Margin="0,8,0,0" HorizontalAlignment="Left" Fill="{ThemeResource Ink}"/>
+            <Grid x:Name="TrackHere" Margin="0,8,0,0"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Rectangle Grid.Column="1" Width="2" HorizontalAlignment="Left" Fill="{ThemeResource Ink}"/></Grid>
           </Grid>
         </StackPanel>
         <Button x:Name="TrackRecord" Grid.Row="2" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Record" ToolTipService.ToolTip="Record"><Ellipse Width="18" Height="18" Fill="White"/></Button>
