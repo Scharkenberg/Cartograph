@@ -136,8 +136,14 @@ fire_and_forget Prices::Get(size_t source, double latitude, double longitude)
 		else if (source == 1) swprintf_s(link, L"https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records?limit=100"
 			L"&select=geom,e10_prix,sp95_prix,sp98_prix,gazole_prix,e85_prix,gplc_prix&where=within_distance(geom%%2Cgeom'POINT(%.4f%%20%.4f)'%%2C%.0fkm)", longitude, latitude, Radius / 1000);
 		else swprintf_s(link, L"https://goriva.si/api/v1/search/?position=%.4f%%2C%.4f&radius=%.0f", latitude, longitude, Radius);
-		auto const text = co_await Windows::Web::Http::HttpClient().GetStringAsync(Windows::Foundation::Uri(link));
-		load.stations = Read(source, JsonObject::Parse(text));
+		// France gives a hundred at a time, and a large city has more.
+		for (int page = 0; page < 4; ++page)
+		{
+			auto const text = co_await Windows::Web::Http::HttpClient().GetStringAsync(Windows::Foundation::Uri(link + (page ? L"&offset=" + std::to_wstring(page * 100) : std::wstring())));
+			auto const all = JsonObject::Parse(text);
+			for (auto& s : Read(source, all)) load.stations.push_back(std::move(s));
+			if (source != 1 || all.GetNamedArray(L"results").Size() < 100) break;
+		}
 		failed = false;
 	}
 	catch (hresult_error const& e)

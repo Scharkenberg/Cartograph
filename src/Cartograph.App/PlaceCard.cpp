@@ -9,7 +9,6 @@
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Automation.h>
-#include <winrt/Windows.UI.Xaml.Documents.h>
 #include <winrt/Windows.UI.Xaml.Markup.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 
@@ -180,7 +179,7 @@ namespace
 		static constexpr std::pair<wchar_t const*, wchar_t const*> plain[]{ { L"outdoor_seating", L"Outdoor seating" }, { L"takeaway", L"Takeout" }, { L"delivery", L"Delivery" }, { L"drive_through", L"Drive-through" },
 			{ L"reservation", L"Reservations" }, { L"breakfast", L"Breakfast" }, { L"microbrewery", L"Own brewery" }, { L"kids_area", L"Kids' area" }, { L"air_conditioning", L"Air conditioning" }, { L"swimming_pool", L"Pool" }, { L"self_service", L"Self-service" },
 			{ L"car_wash", L"Car wash" }, { L"compressed_air", L"Air" }, { L"toilets", L"Toilets" }, { L"shower", L"Showers" }, { L"drinking_water", L"Drinking water" }, { L"changing_table", L"Changing table" }, { L"atm", L"ATM" },
-			{ L"dispensing", L"Prescriptions" }, { L"covered", L"Covered" }, { L"supervised", L"Supervised" }, { L"lit", L"Lit" }, { L"tents", L"Tents" }, { L"caravans", L"RVs" }, { L"power_supply", L"Power" }, { L"organic", L"Organic" }, { L"second_hand", L"Second-hand" } };
+			{ L"dispensing", L"Prescriptions" }, { L"covered", L"Covered" }, { L"supervised", L"Supervised" }, { L"tents", L"Tents" }, { L"caravans", L"RVs" }, { L"power_supply", L"Power" }, { L"organic", L"Organic" }, { L"second_hand", L"Second-hand" } };
 		for (auto const& [key, word] : plain) if (Is(more, key)) Add(all, word);
 		if (auto const dog = Get(more, L"dog"); dog == L"yes" || dog == L"leashed") Add(all, L"Dogs allowed");
 		else if (dog == L"no") Add(all, L"No dogs");
@@ -233,20 +232,17 @@ void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictiona
 		if (station)
 		{
 			for (auto const& p : station->prices) list.Children().Append(w.Pair(p.word, Euros(p.euros), (p.fuels & chosen) != 0));
-			TextBlock source;
-			source.FontSize(12);
-			source.Opacity(0.8);
-			Documents::Hyperlink link;
-			Documents::Run name, time;
-			name.Text(station->source->name);
-			link.NavigateUri(Windows::Foundation::Uri(station->source->link));
-			link.Inlines().Append(name);
 			std::time_t const at = std::chrono::system_clock::to_time_t(station->at);
 			std::tm local{};
 			localtime_s(&local, &at);
-			time.Text(L", " + Clock(local.tm_hour * 60 + local.tm_min));
-			source.Inlines().Append(link);
-			source.Inlines().Append(time);
+			auto const name = w.Text(station->source->name + std::wstring(Dot) + Clock(local.tm_hour * 60 + local.tm_min), 12);
+			name.Opacity(0.7);
+			Button source;
+			source.Style(w.resource(L"Flat"));
+			source.MinHeight(28);
+			source.Content(name);
+			Automation::AutomationProperties::SetName(source, name.Text());
+			source.Click([link = station->source->link](auto&&, auto&&) { Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(link)); });
 			list.Children().Append(source);
 		}
 		if (!sold.empty())

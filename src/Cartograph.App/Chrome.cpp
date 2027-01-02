@@ -877,18 +877,26 @@ void Chrome::WriteFilters()
 	auto const runs = m_map.CarRunsOn();
 	wchar_t const* const sign = runs == Energies::Electric ? L"KindCharging" : runs == Energies::Hydrogen ? L"KindHydrogen" : L"KindFuel";
 	for (bool const along : { false, true })
+	{
+		auto const chosen = along ? m_along : m_map.Highlighted();
+		auto const isOne = [](Highlight kind) { return kind == Highlight::Fuel || kind == Highlight::Charging || kind == Highlight::Hydrogen; };
+		double left = 0;
 		for (auto const& [kind, chip] : along ? m_alongChips : m_chips)
 		{
-			bool const on = kind == (along ? m_along : m_map.Highlighted());
-			bool const one = kind == Highlight::Fuel || kind == Highlight::Charging || kind == Highlight::Hydrogen;
-			bool const shown = on || (kind == Highlight::Stations ? runs != Energies::None : !one || runs == Energies::None);
+			bool const on = kind == chosen;
+			bool const shown = on || (kind == Highlight::Stations ? runs != Energies::None && !isOne(chosen) : !isOne(kind) || runs == Energies::None);
 			chip.IsChecked(on);
 			chip.Visibility(shown ? Visibility::Visible : Visibility::Collapsed);
+			// The chosen one is in sight, also when it was chosen in the search.
+			if (auto const row = chip.Parent().as<FrameworkElement>().Parent().try_as<ScrollViewer>(); on && row)
+				if (double const from = row.HorizontalOffset(), width = row.ActualWidth(); width > 0 && (left < from || left + 68 > from + width)) row.ChangeView(std::max(0.0, left - 56), nullptr, nullptr);
+			if (shown) left += 56;
 			if (kind != Highlight::Stations) continue;
 			auto const tile = chip.Content().as<Border>();
 			tile.Child().as<ContentControl>().Template(m_root.Resources().Lookup(box_value(sign)).as<ControlTemplate>());
 			for (auto const& c : Categories()) if (std::wstring_view(c.icon) == sign && c.is != Highlight::Stations) tile.Background(SolidColorBrush(c.color));
 		}
+	}
 }
 
 // All kinds, above the saved places while nothing is typed.
