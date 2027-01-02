@@ -183,7 +183,7 @@ namespace carto
 				size_t n = 0;
 				for (auto const& r : rings) n += r.size();
 				if (n < 3 || n > 65535) return;
-				Part& part = parts[size_t(fill == Fill::Building ? Line::Buildings : Line::None)];
+				Part& part = parts[size_t(fill == Fill::Building ? Line::Buildings : fill == Fill::Platform ? Line::Platforms : Line::None)];
 				uint32_t const base = Begin(part, n);
 				for (auto const& r : rings) for (auto const& p : r)
 					part.vertices.push_back({ int16_t(p[0]), int16_t(p[1]), uint8_t(fill), 0, 0, 0 });
@@ -344,6 +344,26 @@ namespace carto
 				flush();
 			}
 
+			// Short bars across the way, 1.5 m apart and 3 m wide in Germany.
+			void AddSteps(Ring const& way)
+			{
+				constexpr double apart = 4, half = 4;
+				double next = apart / 2; // from the start of this side
+				for (size_t i = 0; i + 1 < way.size(); ++i)
+				{
+					double const dx = way[i + 1][0] - way[i][0], dy = way[i + 1][1] - way[i][1], length = Length(dx, dy);
+					for (; next < length; next += apart)
+					{
+						double const x = way[i][0] + dx * next / length, y = way[i][1] + dy * next / length, ox = -dy / length * half, oy = dx / length * half;
+						if (x < 0 || y < 0 || x >= TileExtent || y >= TileExtent) continue; // a neighbor's
+						auto const at = [](double a, double b) { return std::array<int32_t, 2>{ int32_t(std::lround(a)), int32_t(std::lround(b)) }; };
+						std::array<int32_t, 2> const bar[]{ at(x - ox, y - oy), at(x + ox, y + oy) };
+						AddLine(Line::Steps, bar, 2, false, false);
+					}
+					next -= length;
+				}
+			}
+
 			TileMesh Finish()
 			{
 				auto& houses = fills[size_t(Fill::Building)];
@@ -473,7 +493,7 @@ namespace carto
 				if (layer == "poi")
 				{
 					auto category = CategoryFor(a);
-					if (type != 1 || a.cls == "entrance" || (name.empty() && !KnownCategory(a.subclass) && !KnownCategory(a.cls))) continue;
+					if (type != 1 || (name.empty() && !KnownCategory(a.subclass) && !KnownCategory(a.cls))) continue;
 					ReadGeometry(geometry, extent, parts, true);
 					if (parts.empty()) continue;
 					auto const [x, y] = parts[0][0];
@@ -516,7 +536,12 @@ namespace carto
 					Line const line = LineFor(layer, a);
 					if (line == Line::None) continue;
 					ReadGeometry(geometry, extent, parts, false);
-					for (auto& way : parts) { DropRepeats(way, false); out.AddWay(line, way); }
+					for (auto& way : parts) 
+					{
+						DropRepeats(way, false);
+						if (line == Line::Steps) out.AddSteps(way);
+						out.AddWay(line == Line::Steps ? Line::Path : line, way);
+					}
 				}
 				else if (type == 3)
 				{

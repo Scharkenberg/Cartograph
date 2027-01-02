@@ -222,6 +222,7 @@ namespace carto
 		std::copy(theme.fills.begin(), theme.fills.end(), m_constants.palette);
 		pass(Line::None, 0);
 		if (layers & Layers::Buildings) pass(Line::Buildings, 0);
+		pass(Line::Platforms, 0); // also those under the roof of a station
 
 		c->OMSetBlendState(m_blend.get(), nullptr, ~0u);
 		c->VSSetShader(m_lineVS.get(), nullptr, 0);

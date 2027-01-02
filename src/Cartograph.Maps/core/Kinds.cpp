@@ -29,7 +29,7 @@ namespace carto
 			{ Category::Fuel, "fuel" },
 			{ Category::Charging, "charging_station" },
 			{ Category::Hydrogen, "hydrogen_station" },
-			{ Category::Stops, "bus railway bus_stop tram_stop station railway_station halt bus_station ferry_terminal subway_entrance aerialway_station aerodrome airport terminal" },
+			{ Category::Stops, "bus railway bus_stop tram_stop station railway_station halt bus_station ferry_terminal subway_entrance train_station_entrance aerialway_station aerodrome airport terminal" },
 			{ Category::Toilets, "toilets" },
 			{ Category::Parking, "parking parking_entrance parking_space bicycle_parking motorcycle_parking rest_area services" },
 			{ Category::Health, "hospital pharmacy doctors doctor clinic dentist veterinary chemist optician hearing_aids medical_supply nursing_home social_facility physiotherapist psychotherapist alternative laboratory midwife podiatrist "
@@ -99,7 +99,7 @@ namespace carto
 			for (auto const word : Split("station railway_station halt railway bus_station ferry_terminal aerodrome airport hospital castle zoo theme_park stadium", ' ')) map.emplace(word, 0);
 			for (auto const word : Split("museum cathedral attraction theatre townhall town_hall university mall department_store supermarket viewpoint fuel", ' ')) map.emplace(word, 1);
 			for (auto const word : Split("charging_station parking parking_entrance parking_space bicycle_parking motorcycle_parking atm post_box parcel_locker toilets recycling vending_machine picnic_table picnic_site playground pitch shelter bbq firepit "
-				"fitness_station defibrillator artwork memorial wayside_cross wayside_shrine boundary_stone stone fountain drinking_water water_point information bicycle_rental bicycle_repair_station public_bookcase outdoor_seating garden", ' ')) map.emplace(word, 3);
+				"fitness_station defibrillator artwork memorial wayside_cross wayside_shrine boundary_stone stone fountain drinking_water water_point information bicycle_rental bicycle_repair_station public_bookcase outdoor_seating garden subway_entrance train_station_entrance", ' ')) map.emplace(word, 3);
 			return map;
 		}();
 		auto const it = all.find(kind);
