@@ -276,7 +276,7 @@ LR"(
             <TextBlock Text="Search" FontSize="15" Foreground="{ThemeResource Soft}" VerticalAlignment="Center"/></StackPanel></Button>
           <Button x:Name="RouteOpen" Grid.Column="1" Style="{StaticResource Tool}" AutomationProperties.Name="Route" ToolTipService.ToolTip="Route"><ContentControl Template="{StaticResource WayTo}" Foreground="{ThemeResource Ink}" IsTabStop="False"/></Button>
         </Grid>
-        <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="Chips" HorizontalAlignment="Left" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
+        <ScrollViewer x:Name="ChipRow" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="Chips" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
       </StackPanel>
 
       <Grid x:Name="SearchBar" Visibility="Collapsed">
@@ -423,7 +423,7 @@ LR"(
           <TextBox x:Name="AlongQuery" Grid.Column="1" Style="{StaticResource Input}" PlaceholderText="Search along route" IsSpellCheckEnabled="False" IsTextPredictionEnabled="False"/>
         </Grid>
         <StackPanel Grid.Row="1">
-          <ScrollViewer HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="AlongChips" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
+          <ScrollViewer x:Name="AlongChipRow" HorizontalScrollMode="Auto" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled" ZoomMode="Disabled" IsTabStop="False"><StackPanel x:Name="AlongChips" Orientation="Horizontal" Padding="6,0"/></ScrollViewer>
 )" LR"(          <Grid Margin="16,4,16,0">
             <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition/></Grid.ColumnDefinitions>
             <TextBlock x:Name="DetourText" FontSize="13" VerticalAlignment="Center"/>
