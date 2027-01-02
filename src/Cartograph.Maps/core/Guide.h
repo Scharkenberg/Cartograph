@@ -65,7 +65,7 @@ namespace carto
 
 		// The house numbers of a street that Find found. At a border each region has some of them, and the street a bit elsewhere.
 		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string_view street, std::string_view town) const;
-		// The closest house number with its street and town, at most 80 m away, or else the closest place with a name.
+		// The closest house number with its street and town, or else the closest place with a name. None beyond 40 m.
 		struct Close { std::string name, town; double meters; bool address; };
 		std::optional<Close> Closest(Point at) const;
 		// The house numbers in a part of the world. Some of a long road that begins more than 1.5 km away are left out.
