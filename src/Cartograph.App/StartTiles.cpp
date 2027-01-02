@@ -2,7 +2,6 @@
 #include "CrashLog.h"
 #include "Kinds.h"
 #include <algorithm>
-#include <atomic>
 #include <winrt/Windows.Data.Xml.Dom.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
@@ -83,18 +82,22 @@ namespace
 
 fire_and_forget UpdateTiles(Cartograph::Maps::MapView map, std::vector<StopTile> stops, std::wstring car)
 {
-	static std::atomic<int> runs;
+	static int runs;
 	int const mine = ++runs;
+	apartment_context const ui; // the map belongs there, also when it is let go
 	co_await resume_after(std::chrono::seconds(4)); // the map comes first, and several changes are one
-	if (mine != runs) co_return;
+	co_await ui;
 	bool told = false;
 	for (auto const& [stop, id] : stops)
 	{
+		if (mine != runs) co_return;
 		if (id.empty() && told) continue;
+		std::vector<Departure> all;
+		try { for (auto const& d : co_await map.GetTimetableAsync(stop, winrt::clock::now(), 1000)) all.push_back(d); }
+		catch (hresult_error const&) {} // already in the log
+		co_await resume_background();
 		try
 		{
-			std::vector<Departure> all;
-			for (auto const& d : co_await map.GetTimetableAsync(stop, winrt::clock::now(), 1000)) all.push_back(d);
 			auto const tile = id.empty() ? TileUpdateManager::CreateTileUpdaterForApplication() : TileUpdateManager::CreateTileUpdaterForSecondaryTile(id);
 			Empty(tile);
 			int const pages = Schedule(tile, id.empty() ? std::wstring(stop.Name) : L"", all);
@@ -102,8 +105,9 @@ fire_and_forget UpdateTiles(Cartograph::Maps::MapView map, std::vector<StopTile>
 			crashlog::Write((id.empty() ? L"tile: the app's, pages " : L"tile: a stop's, pages ") + std::to_wstring(pages) + L", departures " + std::to_wstring(all.size()) + L", setting " + std::to_wstring(int(tile.Setting())));
 		}
 		catch (hresult_error const& e) { Refused(e); }
+		co_await ui;
 	}
-	if (told) co_return;
+	if (told || mine != runs) co_return;
 	try
 	{
 		auto const tile = TileUpdateManager::CreateTileUpdaterForApplication();
