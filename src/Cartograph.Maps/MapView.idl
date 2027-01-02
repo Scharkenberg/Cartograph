@@ -66,6 +66,7 @@ namespace Cartograph.Maps
 		Double Latitude;
 		Double Longitude;
 		WayKind Way; // what most of it is, for one without a name
+		Double Heading; // in which direction it begins, in degrees
 	};
 
 	// What a route can keep clear of. BusyRoads: big ones on which bikes have no lane of their own.

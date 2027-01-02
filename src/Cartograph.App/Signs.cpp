@@ -1,5 +1,6 @@
 #include "Signs.h"
 #include <algorithm>
+#include <cmath>
 #include <cwchar>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Text.h>
@@ -65,6 +66,39 @@ std::vector<std::wstring> Numbers(std::wstring_view ref)
 		ref.remove_prefix(std::min(end + 1, ref.size()));
 	}
 	return numbers;
+}
+
+std::wstring WayOn(std::vector<Cartograph::Maps::RouteStep> const& steps, size_t step, std::vector<std::wstring> const& ends)
+{
+	using Cartograph::Maps::RouteTurn;
+	using Cartograph::Maps::WayKind;
+	auto const end = [&](size_t i) {
+		if (ends.empty()) return std::wstring();
+		if (steps[i].Turn == RouteTurn::Arrive) return ends.back();
+		auto const stops = std::count_if(steps.begin(), steps.begin() + i, [](auto const& s) { return s.Turn == RouteTurn::Stop; });
+		return ends[std::min<size_t>(stops, ends.size() - 1)];
+	};
+	auto const isEnd = [&](size_t i) { return steps[i].Turn == RouteTurn::Arrive || steps[i].Turn == RouteTurn::Stop; };
+	auto const& s = steps[step];
+	if (isEnd(step)) return end(step);
+	if (!s.Road.empty()) return std::wstring(s.Road);
+	if (!s.Toward.empty()) return std::wstring(s.Toward);
+	if (!s.Ref.empty()) return {};
+	std::wstring way = s.Way == WayKind::Service ? L"Service road" : s.Way == WayKind::Track ? L"Track" : s.Way == WayKind::Path ? L"Path" : s.Way == WayKind::Steps ? L"Steps" : s.Way == WayKind::Ferry ? L"Ferry" : L"Road";
+	for (size_t i = step + 1; i < steps.size(); ++i)
+	{
+		auto const numbers = Numbers(steps[i].Ref);
+		auto const to = isEnd(i) ? end(i) : !steps[i].Road.empty() ? std::wstring(steps[i].Road) : numbers.empty() ? std::wstring() : numbers.front();
+		if (!to.empty()) return way + L" to " + to;
+		if (isEnd(i)) break;
+	}
+	return way;
+}
+
+std::wstring Direction(double heading)
+{
+	static constexpr wchar_t const* names[]{ L"North", L"Northeast", L"East", L"Southeast", L"South", L"Southwest", L"West", L"Northwest" };
+	return names[(static_cast<int>(std::floor(heading / 45 + 0.5)) % 8 + 8) % 8];
 }
 
 Road ClassOf(std::wstring_view number) { return number.starts_with(L'A') ? Road::Motorway : number.starts_with(L'B') ? Road::Federal : Road::Other; }
