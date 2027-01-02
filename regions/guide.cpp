@@ -119,7 +119,8 @@ static string KindOf(osmium::TagList const& t)
 		for (char const* k : { "bus_stop", "services", "rest_area" }) if (!std::strcmp(h, k)) return k;
 		return {};
 	}
-	if (auto const r = t["railway"]) for (char const* k : { "station", "halt", "tram_stop" }) if (!std::strcmp(r, k)) return k;
+	if (auto const r = t["railway"]) for (char const* k : { "station", "halt", "tram_stop" }) if (!std::strcmp(r, k)) return Network::Is(t["disused"], { "yes" }) || Network::Is(t["abandoned"], { "yes" }) ? "railway_station" : k;
+	if (Network::Is(t["historic"], { "railway" })) return "railway_station"; // "railway" is the tiles' word for what has trains
 	for (char const* key : { "amenity", "shop", "tourism", "leisure", "historic", "office", "craft", "healthcare", "aeroway", "natural", "waterway", "man_made", "emergency", "club" })
 	{
 		auto const all = t[key];

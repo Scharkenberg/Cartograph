@@ -357,6 +357,7 @@ namespace carto
 		if (all.empty()) return;
 		double const side = std::exp2(-tile.z);
 		std::erase_if(places.pois, [&](Poi const& p) {
+			if (places.KindOf(p) == "railway") return true; // OpenStreetMap's historic=railway: a monument or an old line, no station
 			bool const old = places.KindOf(p) == "railway_station"; // its building may still be in use
 			return (p.category == Category::Stops || old) && Find({ (tile.x + p.x / double(TileExtent)) * side, (tile.y + p.y / double(TileExtent)) * side }, std::string(places.NameOf(p)), old ? "station" : std::string(places.KindOf(p)));
 		});

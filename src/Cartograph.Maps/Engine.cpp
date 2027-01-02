@@ -616,6 +616,12 @@ namespace carto
 					auto const [it, isNew] = nearby->replaced.try_emplace(tile.id.Key() * 1000003 ^ p.text);
 					double const side = std::exp2(-tile.id.z);
 					if (isNew) it->second = transport->Find({ (tile.id.x + p.x / double(TileExtent)) * side, (tile.id.y + p.y / double(TileExtent)) * side }, std::string(tile.mesh->NameOf(p)), std::string(tile.mesh->KindOf(p))).has_value();
+					// The map's tiles also name rail yards, as just "railway". A region knows which places are stations.
+					if (isNew && !it->second && tile.mesh->KindOf(p) == "railway")
+					{
+						auto const& known = nearby->places[tile.id.Key()];
+						it->second = known && std::any_of(known->pois.begin(), known->pois.end(), [](Poi const& o) { return o.category != Category::Stops; });
+					}
 					return it->second;
 				};
 				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced, pin, textSize);
