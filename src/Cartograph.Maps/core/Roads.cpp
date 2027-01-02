@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <numeric>
 #include <queue>
 
 namespace carto
@@ -40,12 +41,18 @@ namespace carto
 		uint64_t at = head.at + head.size + head.roads;
 		for (uint32_t n = c.Count(); n; --n)
 		{
-			Block b{ at, 0, c.Small(), c.Small(), 0, 0, 0, 0 };
+			Block b{ at, 0, c.Small(), c.Small(), 0, 0, 0, 0, 0, 0 };
 			for (auto const v : { &b.x, &b.y, &b.width, &b.height }) *v = c.Small();
 			at += b.size;
 			roads->m_blocks.push_back(b);
 		}
 		for (auto& b : roads->m_blocks) { b.shapesAt = at; at += b.shapesSize; }
+		if (!c.Ends())
+		{
+			roads->m_knows = true;
+			for (auto& p : roads->m_profiles) p.is = uint8_t(c.Small());
+			for (auto& b : roads->m_blocks) { b.heightsAt = at; at += b.heightsSize = c.Small(); roads->m_hasHeights |= b.heightsSize > 0; }
+		}
 		roads->m_read = std::move(read);
 		return roads;
 	}
@@ -99,6 +106,26 @@ namespace carto
 		return m_shapes[index] = shapes;
 	}
 
+	std::shared_ptr<Roads::Heights const> Roads::HeightsOf(size_t index)
+	{
+		if (auto const it = m_heights.find(index); it != m_heights.end()) return it->second;
+		auto const& b = m_blocks.at(index);
+		if (!b.heightsSize) return nullptr;
+		auto const nodes = Load(index);
+		auto const data = Unzip(m_read(b.heightsAt, b.heightsSize));
+		Cursor c{ data };
+		auto const heights = std::make_shared<Heights>();
+		int64_t height = 0;
+		for (auto const& n : nodes->nodes)
+		{
+			height += c.Signed();
+			heights->nodes.push_back(int16_t(height));
+			for (uint32_t i = 0; i < n.count; ++i) { auto const up = uint8_t(c.Small()), down = uint8_t(c.Small()); heights->arcs.push_back({ up, down, uint8_t(c.Small()) }); }
+		}
+		if (m_heights.size() > 400) m_heights.clear();
+		return m_heights[index] = heights;
+	}
+
 	double Roads::Distance(size_t block, Point p) const
 	{
 		auto const& b = m_blocks[block];
@@ -130,8 +157,9 @@ namespace carto
 			Travel by;
 			std::function<bool()> const& stop;
 			// To find another way: these roads cost more, and so does coming back to them.
-			struct Avoid { std::unordered_map<uint64_t, float> ways; double back{}; };
-			Avoid const* avoid{};
+			struct Dear { std::unordered_map<uint64_t, float> ways; double back{}; };
+			Dear const* dear{};
+			Avoid avoid{};
 			double heading{ std::numeric_limits<double>::quiet_NaN() }; // in degrees, where the first way starts
 
 			struct Seen { std::shared_ptr<Roads::Nodes const> block; Roads::Node node; Roads::Arc const* Arcs() const { return block->arcs.data() + node.first; } };
@@ -153,6 +181,43 @@ namespace carto
 			{
 				auto const speed = ProfileOf(w, a).Speed(by, a.back);
 				return speed ? a.decimeters * 0.36 / speed : NoWay;
+			}
+			std::shared_ptr<Roads::Heights const> lastHeights{};
+			uint32_t heightsRegion = None, heightsBlock = None;
+			Roads::Heights const* HeightsOf(uint32_t region, uint32_t node)
+			{
+				uint32_t const block = node / Roads::PerBlock;
+				if (region != heightsRegion || block != heightsBlock) { lastHeights = regions[region]->HeightsOf(block); heightsRegion = region; heightsBlock = block; }
+				return lastHeights.get();
+			}
+			std::optional<Roads::Slope> SlopeOf(Way const& w)
+			{
+				auto const* const heights = HeightsOf(w.region, w.node);
+				if (!heights) return {};
+				return heights->arcs.at(See(w.region, w.node).node.first + w.arc);
+			}
+			double HeightOf(uint32_t region, uint32_t node)
+			{
+				auto const* const heights = HeightsOf(region, node);
+				return heights ? heights->nodes.at(node % Roads::PerBlock) : 0;
+			}
+			// What of it is to be avoided, by the bits of Avoid; towards: driven to the node of the way.
+			uint8_t Against(Way const& w, Roads::Arc const& a, bool towards = false)
+			{
+				if (!avoid) return 0;
+				auto const& profile = ProfileOf(w, a);
+				unsigned const is = (profile.is | (profile.kind == RoadKind::Motorway ? Avoid::Motorways : profile.kind == RoadKind::Ferry ? Avoid::Ferries : profile.kind == RoadKind::Steps ? Avoid::Steps : 0)) & avoid.what;
+				if ((!avoid.up && !avoid.down) || profile.kind == RoadKind::Ferry) return uint8_t(is);
+				auto const slope = SlopeOf(w);
+				if (!slope) return uint8_t(is);
+				auto const up = towards ? slope->down : slope->up, down = towards ? slope->up : slope->down;
+				return uint8_t(is | ((avoid.up && up > avoid.up) || (avoid.down && down > avoid.down) ? Avoid::Steep : 0));
+			}
+			// Times as much as the time it takes. Near the ends there is often no other way than a path: no use in searching the whole
+			// country for one.
+			static double Price(uint8_t against, double toEnd)
+			{
+				return !against ? 1 : toEnd < 300 && !(against & (Avoid::Tolls | Avoid::Motorways | Avoid::Ferries)) ? 5 : 100;
 			}
 			// The same road, as seen from its other end.
 			std::optional<Way> Reverse(Way const& w)
@@ -264,7 +329,7 @@ namespace carto
 			static uint64_t Key(Way const& w) { return uint64_t(w.region) << 40 | uint64_t(w.node) << 8 | w.arc; }
 			double Lights(Roads::Node const& n) const { return n.lights ? by == Travel::Car ? 10 : 5 : 0; }
 
-			struct Leg { std::vector<Way> ways; double seconds{}; double from{}, to{}; }; // from, to: parts of the first and the last one
+			struct Leg { std::vector<Way> ways; double price{}; double from{}, to{}; }; // from, to: parts of the first and the last one
 
 			std::optional<Leg> Search(std::vector<End> const& starts, std::vector<End> const& goals, bool all)
 			{
@@ -302,13 +367,13 @@ namespace carto
 				for (auto const& g : goals)
 				{
 					auto const arc = See(g.way.region, g.way.node).Arcs()[g.way.arc];
-					if (double const s = Seconds(g.way, arc); s < NoWay) ends.push_back({ g.way, s * g.part, g.part, g.away });
-					if (auto const r = Reverse(g.way)) { auto const back = See(r->region, r->node).Arcs()[r->arc]; if (double const s = Seconds(*r, back); s < NoWay) ends.push_back({ *r, s * (1 - g.part), 1 - g.part, g.away }); }
+					if (double const s = Seconds(g.way, arc) * Price(Against(g.way, arc), 0); s < NoWay) ends.push_back({ g.way, s * g.part, g.part, g.away });
+					if (auto const r = Reverse(g.way)) { auto const back = See(r->region, r->node).Arcs()[r->arc]; if (double const s = Seconds(*r, back) * Price(Against(*r, back), 0); s < NoWay) ends.push_back({ *r, s * (1 - g.part), 1 - g.part, g.away }); }
 				}
 				std::vector<std::pair<Way, double>> froms; // where on the arc it starts
 				auto const Begin = [&](Way const& w, double part, double away) {
 					auto const arc = See(w.region, w.node).Arcs()[w.arc];
-					double const s = Seconds(w, arc);
+					double const s = Seconds(w, arc) * Price(Against(w, arc), 0);
 					if (s >= NoWay) return;
 					froms.push_back({ w, part });
 					for (auto const& e : ends) if (e.way == w && e.part >= part && s * (e.part - part) + away + e.away < bestCost) { bestCost = s * (e.part - part) + away + e.away; bestWay = w; bestTo = e.part; bestParent = None; }
@@ -348,11 +413,12 @@ namespace carto
 						double seconds = Seconds(next, a);
 						if (seconds >= NoWay || (i == back && at.node.count > 1)) continue;
 						double now = cost + (i == back && by == Travel::Car ? 60 : 0); // turning round at a dead end
-						if (avoid)
-							if (auto const it = avoid->ways.find(Key(next)); it != avoid->ways.end())
+						if (avoid) seconds *= Price(Against(next, a), std::min(Left(here), std::hypot(here.x - begin.x, here.y - begin.y) * k));
+						if (dear)
+							if (auto const it = dear->ways.find(Key(next)); it != dear->ways.end())
 							{
 								seconds *= it->second;
-								if (!avoid->ways.contains(Key(label.way))) now += avoid->back;
+								if (!dear->ways.contains(Key(label.way))) now += dear->back;
 							}
 						// Far from both ends, small roads only cost time.
 						if (middle > 6000)
@@ -368,7 +434,7 @@ namespace carto
 				}
 				if (bestCost >= NoWay) return {};
 				Leg leg;
-				leg.seconds = bestCost;
+				leg.price = bestCost;
 				leg.to = bestTo;
 				leg.ways.push_back(bestWay);
 				for (uint32_t i = bestParent; i != None; i = labels[i].parent) leg.ways.push_back(labels[i].way);
@@ -378,7 +444,14 @@ namespace carto
 			}
 
 			// How far it is from a route to the roads around it, or from them back to the route.
-			struct Cost { double seconds{}, meters{}; Cost operator+(Cost o) const { return { seconds + o.seconds, meters + o.meters }; } };
+			struct Cost
+			{
+				double seconds{}, meters{}, price{}; // price: the seconds, and more on what is to be avoided
+				Cost operator+(Cost o) const { return { seconds + o.seconds, meters + o.meters, price + o.price }; }
+				Cost operator-(Cost o) const { return { seconds - o.seconds, meters - o.meters, price - o.price }; }
+				Cost operator*(double k) const { return { seconds * k, meters * k, price * k }; }
+				static Cost Wait(double seconds) { return { seconds, 0, seconds }; }
+			};
 			struct Around
 			{
 				struct Label { Way way; Cost cost; double limit; bool done; }; // cost: with all of the arc; limit: only this part of the arc counts
@@ -396,19 +469,19 @@ namespace carto
 				arc.back ^= towards;
 				double const s = Seconds(w, arc);
 				if (s >= NoWay) return {};
-				return Cost{ s * part, arc.decimeters / 10. * part };
+				return Cost{ s, arc.decimeters / 10., s * Price(Against(w, arc, towards), NoWay) } * part;
 			}
 			bool Spread(Around& around, bool backward, Corridor const& corridor)
 			{
 				using Entry = std::pair<double, uint32_t>;
 				std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-				for (uint32_t i = 0; i < around.labels.size(); ++i) open.push({ around.labels[i].cost.seconds, i });
+				for (uint32_t i = 0; i < around.labels.size(); ++i) open.push({ around.labels[i].cost.price, i });
 				for (uint32_t count = 0; !open.empty(); ++count)
 				{
-					auto const [seconds, index] = open.top();
+					auto const [price, index] = open.top();
 					open.pop();
 					auto const label = around.labels[index];
-					if (label.done || seconds > label.cost.seconds) continue;
+					if (label.done || price > label.cost.price) continue;
 					around.labels[index].done = true;
 					if (count % 1024 == 0 && stop && stop()) return false;
 					auto const arrival = Arrive(label.way);
@@ -421,7 +494,7 @@ namespace carto
 						Way const next{ region, node, i };
 						auto const length = Length(next, backward);
 						if (!length || !corridor.Find(ToPoint(See(region, at.Arcs()[i].to).node))) continue;
-						Add(around, next, label.cost + *length + Cost{ Lights(at.node) + (i == back && by == Travel::Car ? 60 : 0), 0 }, around.whole, [&](uint32_t n) { open.push({ around.labels[n].cost.seconds, n }); });
+						Add(around, next, label.cost + *length + Cost::Wait(Lights(at.node) + (i == back && by == Travel::Car ? 60 : 0)), around.whole, [&](uint32_t n) { open.push({ around.labels[n].cost.price, n }); });
 					}
 				}
 				return true;
@@ -430,7 +503,7 @@ namespace carto
 			{
 				auto const [it, fresh] = around.table.try_emplace(Around::Key(way, limit != around.whole), uint32_t(around.labels.size()));
 				if (fresh) around.labels.push_back({ way, cost, limit, false });
-				else if (auto& l = around.labels[it->second]; !l.done && cost.seconds < l.cost.seconds) { l.cost = cost; l.limit = limit; }
+				else if (auto& l = around.labels[it->second]; !l.done && cost.price < l.cost.price) { l.cost = cost; l.limit = limit; }
 				else return;
 				added(it->second);
 			}
@@ -446,7 +519,7 @@ namespace carto
 					auto const spare = Length(key, backward, backward ? -part : part - 1);
 					if (!spare) return;
 					auto const cost = l.cost + *spare;
-					if (!best || cost.seconds < best->seconds) best = cost;
+					if (!best || cost.price < best->price) best = cost;
 				} };
 				for (auto const& e : ends)
 				{
@@ -476,6 +549,9 @@ namespace carto
 						if (!leg && !(stop && stop())) leg = Search(from = Snap(through[i - 1], 300), to = Snap(through[i], 300), false);
 						if (!leg && !(stop && stop())) leg = Search(from, to, true);
 						if (!leg) return {};
+						// Where big roads alone don't keep clear of it, small ones may.
+						if (by == Travel::Car && avoid && std::any_of(leg->ways.begin(), leg->ways.end(), [&](Way const& w) { return Against(w, See(w.region, w.node).Arcs()[w.arc]); }))
+							if (auto other = Search(from, to, true); other && other->price < leg->price) leg = std::move(other);
 						legs.push_back(std::move(*leg));
 					}
 					if (ends) ends->push_back(to);
@@ -563,6 +639,7 @@ namespace carto
 				};
 
 				bool const goesOn = !route.steps.empty();
+				bool heights = !goesOn || route.hasHeights; // false once a height is missing
 				if (goesOn) route.steps.back().turn = Turn::Stop;
 				double heading = 0;
 				std::array<double, size_t(RoadKind::Link) + 1> of{}; // meters of each kind in the last step
@@ -653,9 +730,21 @@ namespace carto
 					route.steps.back().kind = RoadKind(std::max_element(of.begin(), of.end()) - of.begin());
 					route.steps.back().meters += meters;
 					route.steps.back().seconds += seconds;
+					if (unsigned const against = Against(w, arc)) for (size_t bit = 0; bit < 8; ++bit) if (against >> bit & 1) route.against[bit] += meters;
+					route.unknown |= ((avoid.what & 15) && !regions[w.region]->KnowsRoads()) || ((avoid.up || avoid.down) && !regions[w.region]->KnowsHeights());
+					if (auto const slope = SlopeOf(w); !slope) heights = false;
+					else if (kind != RoadKind::Ferry)
+					{
+						double const rise = HeightOf(w.region, arc.to) - HeightOf(w.region, w.node);
+						route.climb += (std::max(0., rise) + slope->more) * (to - from);
+						route.descent += (std::max(0., -rise) + slope->more) * (to - from);
+						route.up = std::max(route.up, slope->up);
+						route.down = std::max(route.down, slope->down);
+					}
 					route.meters += meters;
 					route.seconds += seconds;
 				}
+				route.hasHeights = heights;
 				Begin(Turn::Arrive, {});
 
 				// Two turns in one go, as at a street with two carriageways, are one.
@@ -706,9 +795,9 @@ namespace carto
 		};
 	}
 
-	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop, double heading)
+	std::optional<Route> FindRoute(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<Point> const& through, Travel by, std::function<bool()> const& stop, double heading, Avoid avoid)
 	{
-		Pathfinder finder{ regions, by, stop, {} };
+		Pathfinder finder{ regions, by, stop, {}, avoid };
 		finder.heading = heading * 180 / Pi;
 		Route route;
 		route.heading = heading;
@@ -716,6 +805,7 @@ namespace carto
 		for (auto const& leg : legs) finder.Write(leg, route);
 		route.through = through;
 		route.by = by;
+		route.avoid = avoid;
 		return route.line.empty() ? std::nullopt : std::optional(std::move(route));
 	}
 
@@ -723,7 +813,7 @@ namespace carto
 	{
 		std::vector<Route> found;
 		if (route.through.size() != 2) return found;
-		Pathfinder finder{ regions, route.by, stop, {} };
+		Pathfinder finder{ regions, route.by, stop, {}, route.avoid };
 		finder.heading = route.heading * 180 / Pi;
 		std::vector<std::vector<End>> ends;
 		auto legs = finder.Legs(route.through, &ends);
@@ -743,8 +833,8 @@ namespace carto
 		// The roads that are known cost more each time, until the fastest way is another one. Those near the ends don't: going round
 		// the block there is not another way.
 		double const margin = std::min(route.seconds / 10, 120.);
-		Pathfinder::Avoid avoid{ {}, std::clamp(route.seconds / 50, 15., 120.) };
-		finder.avoid = &avoid;
+		Pathfinder::Dear dear{ {}, std::clamp(route.seconds / 50, 15., 120.) };
+		finder.dear = &dear;
 		finder.heading = route.heading * 180 / Pi;
 		auto leg = std::move(legs[0]);
 		for (int i = 0; i < 5 && found.size() < 3; ++i)
@@ -754,7 +844,7 @@ namespace carto
 			for (auto const& w : leg.ways)
 			{
 				at += finder.Seconds(w, finder.See(w.region, w.node).Arcs()[w.arc]);
-				if (at > margin && at < all - margin) avoid.ways.try_emplace(Pathfinder::Key(w), 1.f).first->second *= 1.4f;
+				if (at > margin && at < all - margin) dear.ways.try_emplace(Pathfinder::Key(w), 1.f).first->second *= 1.4f;
 			}
 			auto next = finder.Search(ends[0], ends[1], false);
 			if (!next) break;
@@ -763,7 +853,9 @@ namespace carto
 			finder.Write(leg, other);
 			other.through = route.through;
 			other.by = route.by;
-			if (other.seconds > route.seconds * 1.4 + 60) continue;
+			other.avoid = route.avoid;
+			auto const Against = [](Route const& r) { return std::accumulate(r.against.begin(), r.against.end(), 0.); };
+			if (other.seconds > route.seconds * 1.4 + 60 || Against(other) > Against(route) + 50) continue;
 			if (IsElsewhere(other, route) && std::all_of(found.begin(), found.end(), [&](Route const& f) { return IsElsewhere(other, f); })) found.push_back(std::move(other));
 		}
 		std::sort(found.begin(), found.end(), [](Route const& a, Route const& b) { return a.seconds < b.seconds; });
@@ -771,9 +863,9 @@ namespace carto
 	}
 
 	std::vector<Detour> FindAlong(std::vector<std::shared_ptr<Roads>> const& regions, std::vector<std::shared_ptr<Guide>> const& guides, std::vector<Point> const& through, Travel by,
-		Category category, std::string_view query, double most, std::function<bool()> const& stop)
+		Category category, std::string_view query, double most, std::function<bool()> const& stop, Avoid avoid)
 	{
-		Pathfinder finder{ regions, by, stop, {} };
+		Pathfinder finder{ regions, by, stop, {}, avoid };
 		std::vector<std::vector<End>> ends;
 		auto const legs = finder.Legs(through, &ends);
 		if (legs.empty()) return {};
@@ -805,6 +897,7 @@ namespace carto
 		for (auto const& p : places) { if (stop && stop()) return {}; at.push_back(finder.Snap(p.place.at)); }
 
 		std::vector<std::optional<Detour>> best(places.size());
+		std::vector<double> prices(places.size());
 		double before = 0;
 		for (size_t i = 0; i < legs.size() && !places.empty(); ++i)
 		{
@@ -817,10 +910,10 @@ namespace carto
 			for (size_t w = 0; w < ways.size(); ++w)
 			{
 				double const from = w ? 0 : legs[i].from, to = w + 1 < ways.size() ? 1 : legs[i].to;
-				if (w) whole.seconds += finder.Lights(finder.See(ways[w].region, ways[w].node).node);
+				if (w) whole = whole + Pathfinder::Cost::Wait(finder.Lights(finder.See(ways[w].region, ways[w].node).node));
 				auto const all = finder.Length(ways[w], false).value();
-				Pathfinder::Add(out, ways[w], whole + Pathfinder::Cost{ all.seconds * (1 - from), all.meters * (1 - from) }, from, Nothing);
-				whole = whole + Pathfinder::Cost{ all.seconds * (to - from), all.meters * (to - from) };
+				Pathfinder::Add(out, ways[w], whole + all * (1 - from), from, Nothing);
+				whole = whole + all * (to - from);
 				lengths.push_back(whole);
 			}
 			for (size_t w = 0; w < ways.size(); ++w)
@@ -829,7 +922,7 @@ namespace carto
 				auto const other = finder.Reverse(ways[w]);
 				if (!other) continue;
 				auto const all = finder.Length(ways[w], false, to).value();
-				Pathfinder::Add(home, *other, all + Pathfinder::Cost{ whole.seconds - lengths[w].seconds, whole.meters - lengths[w].meters }, to, Nothing);
+				Pathfinder::Add(home, *other, all + (whole - lengths[w]), to, Nothing);
 			}
 			// It can also set out, or arrive, in the other direction.
 			auto const Ends = [&](Pathfinder::Around& around, bool backward, std::vector<End> const& list) {
@@ -847,7 +940,9 @@ namespace carto
 				auto const there = finder.To(out, false, at[p]), back = finder.To(home, true, at[p]);
 				if (!there || !back) continue;
 				double const meters = std::max(0., there->meters + back->meters - whole.meters), seconds = std::max(0., there->seconds + back->seconds - whole.seconds);
-				if (meters > most || (best[p] && best[p]->seconds <= seconds)) continue;
+				double const price = there->price + back->price - whole.price;
+				if (meters > most || (best[p] && prices[p] <= price)) continue;
+				prices[p] = price;
 				best[p] = Detour{ {}, i, meters, seconds, before + there->meters };
 			}
 			before += whole.meters;

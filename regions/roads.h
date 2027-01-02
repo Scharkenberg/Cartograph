@@ -7,12 +7,14 @@
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
+#include "terrain.h"
 
 struct Network
 {
 	struct Spot { int64_t id; Step at; };
-	struct Line { int64_t id; Roads::Profile profile; uint32_t name; std::vector<Spot> spots; };
-	struct Edge { uint32_t from, to, line; double meters; std::vector<Step> between; }; // from and to: junctions
+	struct Line { int64_t id; Roads::Profile profile; uint32_t name; std::vector<Spot> spots; bool lifted{}; double incline{}; }; // lifted: a bridge or a tunnel; incline: in percent, as tagged
+	// from and to: junctions; way, first and last: the line that it was cut from, and where; up, down, more: see Roads::Slope
+	struct Edge { uint32_t from, to, line; double meters; std::vector<Step> between; uint32_t way{}, first{}, last{}; Roads::Slope slope{}; };
 	struct Junction { int64_t id; Step at; };
 	struct Ban { int64_t from, via, to; bool only; };
 
@@ -23,6 +25,7 @@ struct Network
 	std::unordered_map<string, uint32_t> nameIndex{ { "", 0 } };
 	std::vector<Junction> junctions;
 	std::vector<Edge> edges;
+	std::vector<double> heights; // of the junctions; empty: not known
 
 	static bool Is(char const* v, std::initializer_list<char const*> any) { return v && std::any_of(any.begin(), any.end(), [&](char const* a) { return !std::strcmp(v, a); }); }
 
@@ -79,6 +82,16 @@ struct Network
 		if (May(t, { "foot", "access" }, !(fast && !Is(highway, { "trunk", "trunk_link" })) && !Is(t["motorroad"], { "yes" }))) p.foot = ferry ? 8 : p.kind == RoadKind::Steps ? 3 : 5;
 		p.roundabout = Is(t["junction"], { "roundabout", "circular" });
 
+		auto const surface = t["surface"];
+		bool const graded = Is(t["tracktype"], { "grade1" });
+		auto const Has = [&](std::initializer_list<char const*> keys, std::initializer_list<char const*> values) { return std::any_of(keys.begin(), keys.end(), [&](char const* k) { return Is(t[k], values); }); };
+		if (Has({ "toll", "toll:motorcar", "toll:motor_vehicle" }, { "yes" })) p.is |= Avoid::Tolls;
+		if (surface ? Is(surface, { "unpaved", "compacted", "fine_gravel", "gravel", "pebblestone", "ground", "dirt", "earth", "grass", "sand", "mud", "rock", "woodchips", "snow", "ice" })
+			: !graded && (t["tracktype"] || p.kind == RoadKind::Track || Is(highway, { "path", "bridleway" }))) p.is |= Avoid::Unpaved;
+		if (Is(surface, { "sett", "cobblestone", "unhewn_cobblestone", "cobblestone:flattened" })) p.is |= Avoid::Cobbles;
+		// For bikes: a big road where they have no part of their own.
+		if ((p.kind <= RoadKind::Secondary || Is(highway, { "trunk_link", "primary_link", "secondary_link" })) && !Has({ "cycleway", "cycleway:both", "cycleway:right" }, { "lane", "track", "share_busway", "shared_lane" }) && !Has({ "bicycle_road", "cyclestreet" }, { "yes" })) p.is |= Avoid::Busy;
+
 		auto const one = t["oneway"];
 		bool const against = Is(one, { "-1", "reverse" });
 		if (against || Is(one, { "yes", "1", "true" }) || ((p.kind == RoadKind::Motorway || p.roundabout || Is(highway, { "motorway_link" })) && !Is(one, { "no" })))
@@ -99,6 +112,15 @@ struct Network
 		if (fresh) names.push_back(name);
 
 		Line line{ w.id(), p, n->second, {} };
+		line.lifted = (t["bridge"] && !Is(t["bridge"], { "no" })) || (t["tunnel"] && !Is(t["tunnel"], { "no" }));
+		if (auto const v = t["incline"])
+		{
+			char* end{};
+			double const number = std::strtod(v, &end);
+			while (*end == ' ') ++end;
+			double const percent = *end == '%' ? number : !std::strcmp(end, "\xC2\xB0") ? std::tan(number * Pi / 180) * 100 : 0;
+			if (end != v && std::abs(percent) <= 45) line.incline = percent;
+		}
 		for (auto const& r : w.nodes()) if (r.location().valid()) { auto const at = ToStep(At(r.location())); if (line.spots.empty() || line.spots.back().id != r.ref()) line.spots.push_back({ r.ref(), at }); }
 		if (line.spots.size() > 1) lines.push_back(std::move(line));
 	}
@@ -139,6 +161,9 @@ struct Network
 				simple.push_back(line[0]);
 				Simplify(line, 0, line.size() - 1, 1 / 40'075'017.0 * 1.6, simple); // about 1 m
 				for (size_t i = 1; i + 1 < simple.size(); ++i) e.between.push_back(ToStep(simple[i]));
+				e.way = n;
+				e.first = uint32_t(a);
+				e.last = uint32_t(b);
 				edges.push_back(std::move(e));
 				a = b;
 			}
@@ -171,6 +196,98 @@ struct Network
 		printf("roads: %zu lines, %zu junctions, %zu pieces, %zu of them on islands, %zu turn bans\n", lines.size(), junctions.size(), edges.size(), closedOff, bans.size());
 	}
 
+	// How steep every edge is that has an end inside. Ground heights are wrong on bridges and in tunnels, so those go straight from
+	// one end to the other, and the road before them stays level for the last bit, where the ground already falls away.
+	template<typename Inside> void Climb(Terrain& terrain, Inside const& inside)
+	{
+		if (terrain.folder.empty()) return;
+		constexpr double Window = 60, Least = 30, Before = 20, Every = 10;
+		std::vector<std::vector<uint32_t>> of(lines.size());
+		std::set<std::pair<int, int>> wanted;
+		auto const PointOf = [](Step s) { return Point{ double(s.x) / Guide::Steps, double(s.y) / Guide::Steps }; };
+		for (uint32_t i = 0; i < edges.size(); ++i)
+			if (inside(PointOf(junctions[edges[i].from].at)) || inside(PointOf(junctions[edges[i].to].at))) of[edges[i].way].push_back(i);
+		for (size_t n = 0; n < lines.size(); ++n) if (!of[n].empty()) for (auto const& s : lines[n].spots) wanted.insert(Terrain::TileOf(PointOf(s.at)));
+		terrain.Load(wanted);
+
+		heights.assign(junctions.size(), std::nan(""));
+		std::unordered_set<int64_t> ends; // of bridges and tunnels
+		for (size_t n = 0; n < lines.size(); ++n) if (!of[n].empty() && lines[n].lifted) { ends.insert(lines[n].spots.front().id); ends.insert(lines[n].spots.back().id); }
+		double off = 0, signs = 0;
+		auto const Take = [&](uint32_t n, auto const& ground, std::vector<double> const& at) {
+			double const length = at.back();
+			for (auto const i : of[n])
+			{
+				auto& e = edges[i];
+				double const a = at[e.first], b = at[e.last], low = ground(a), high = ground(b);
+				if (std::isnan(heights[e.from])) heights[e.from] = low;
+				if (std::isnan(heights[e.to])) heights[e.to] = high;
+				double up = 0, down = 0, climbed = 0, last = low;
+				for (double c = a; ; c = std::min(b, c + Every))
+				{
+					double const from = std::max(0., c - Window / 2), to = std::min(length, c + Window / 2), grade = (ground(to) - ground(from)) / std::max(Least, to - from) * 100;
+					up = std::max(up, grade);
+					down = std::max(down, -grade);
+					double const h = ground(c);
+					if (h > last + 2) { climbed += h - last; last = h; } // less than that is the ground, not the road
+					else last = std::min(last, h);
+					if (c >= b) break;
+				}
+				if (double const t = lines[n].incline)
+				{
+					off += std::abs(std::max(up, down) - std::abs(t));
+					++signs;
+					up = std::max(0., t);
+					down = std::max(0., -t);
+				}
+				auto const Whole = [](double v) { return uint8_t(std::clamp(std::isnan(v) ? 0. : std::round(v), 0., 60.)); };
+				e.slope = { Whole(up), Whole(down), Whole(climbed - std::max(0., high - low)) };
+			}
+		};
+		auto const Lengths = [&](Line const& l) { std::vector<double> at{ 0 }; for (size_t i = 1; i < l.spots.size(); ++i) at.push_back(at.back() + Meters(PointOf(l.spots[i - 1].at), PointOf(l.spots[i].at))); return at; };
+		for (uint32_t n = 0; n < lines.size(); ++n)
+		{
+			auto const& l = lines[n];
+			if (of[n].empty() || l.lifted) continue;
+			auto const at = Lengths(l);
+			double const length = at.back(), from = ends.contains(l.spots.front().id) ? std::min(Before, length / 2) : 0, to = ends.contains(l.spots.back().id) ? std::max(length - Before, length / 2) : length;
+			Take(n, [&](double d) {
+				d = std::clamp(d, from, to);
+				size_t const i = size_t(std::clamp<std::ptrdiff_t>(std::upper_bound(at.begin(), at.end(), d) - at.begin(), 1, std::ptrdiff_t(at.size()) - 1));
+				double const t = at[i] > at[i - 1] ? (d - at[i - 1]) / (at[i] - at[i - 1]) : 0;
+				auto const a = PointOf(l.spots[i - 1].at), b = PointOf(l.spots[i].at);
+				return terrain.At({ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t });
+			}, at);
+		}
+		// A long bridge has many parts: it is known from both ends inwards.
+		std::vector<uint32_t> left;
+		for (uint32_t n = 0; n < lines.size(); ++n) if (!of[n].empty() && lines[n].lifted) left.push_back(n);
+		std::unordered_map<int64_t, double> known;
+		for (size_t i = 0; i < junctions.size(); ++i) if (!std::isnan(heights[i]) && ends.contains(junctions[i].id)) known[junctions[i].id] = heights[i];
+		for (bool last = false; !left.empty();)
+		{
+			std::vector<uint32_t> later;
+			std::vector<std::pair<int64_t, double>> found;
+			for (auto const n : left)
+			{
+				auto const& l = lines[n];
+				auto const a = known.find(l.spots.front().id), b = known.find(l.spots.back().id);
+				if (!last && a == known.end() && b == known.end()) { later.push_back(n); continue; }
+				double const low = a != known.end() ? a->second : b != known.end() ? b->second : terrain.At(PointOf(l.spots.front().at)), high = b != known.end() ? b->second : low;
+				auto const at = Lengths(l);
+				Take(n, [&](double d) { return at.back() > 0 ? low + (high - low) * d / at.back() : low; }, at);
+				found.push_back({ l.spots.front().id, low });
+				found.push_back({ l.spots.back().id, high });
+			}
+			for (auto const& f : found) known.insert(f);
+			last = later.size() == left.size();
+			left = std::move(later);
+		}
+		std::array<size_t, 6> steep{};
+		for (auto const& e : edges) ++steep[std::min<size_t>(5, std::max(e.slope.up, e.slope.down) / 4)];
+		printf("slopes: %zu pieces under 4 %%, %zu under 8, %zu under 12, %zu under 16, %zu under 20, %zu above; where a sign says it (%.0f), %.1f %% beside it on average\n", steep[0], steep[1], steep[2], steep[3], steep[4], steep[5], signs, off / std::max(1., signs));
+	}
+
 	// What follows the directory in the file; `size` is that of the roads' own directory.
 	template<typename Inside> Bytes Make(Inside const& inside, uint32_t& size) const
 	{
@@ -201,9 +318,10 @@ struct Network
 		std::unordered_map<int64_t, std::vector<Ban>> bansAt;
 		for (auto const& b : bans) bansAt[b.via].push_back(b);
 
-		Bytes dir, nodeBlocks, shapeBlocks;
+		Bytes dir, tail, nodeBlocks, shapeBlocks, heightBlocks;
 		Num(dir, profiles.size());
 		for (auto const& p : profiles) for (unsigned const v : { unsigned(p.kind), unsigned(p.car), unsigned(p.carBack), unsigned(p.bike), unsigned(p.bikeBack), unsigned(p.foot), unsigned(p.roundabout), 0u }) Num(dir, v);
+		for (auto const& p : profiles) Num(tail, p.is);
 		Num(dir, (order.size() + Roads::PerBlock - 1) / Roads::PerBlock);
 		size_t banned = 0;
 		for (size_t from = 0; from < order.size(); from += Roads::PerBlock)
@@ -216,7 +334,8 @@ struct Network
 				Grow(junctions[order[n].second].at);
 				for (auto const& a : arcs[n]) if (!a.back) { for (auto const s : edges[a.edge].between) Grow(s); Grow(junctions[edges[a.edge].to].at); }
 			}
-			Bytes nodes, shapes, list;
+			Bytes nodes, shapes, list, slopes;
+			int64_t height = 0;
 			std::vector<uint32_t> local;
 			for (size_t n = from; n < to; ++n)
 			{
@@ -237,9 +356,17 @@ struct Network
 				if (arcs[n].size() > 255) throw std::runtime_error("too many roads meet");
 				Num(nodes, uint64_t(j.at.x - low.x)); Num(nodes, uint64_t(j.at.y - low.y));
 				Num(nodes, arcs[n].size() << 4 | size_t(!pairs.empty()) << 3 | size_t(closed.contains(j.id)) << 2 | size_t(!in[order[n].second]) << 1 | size_t(lights.contains(j.id)));
+				if (!heights.empty())
+				{
+					double const h = heights[order[n].second];
+					int64_t const now = std::isnan(h) ? height : std::llround(h);
+					Signed(slopes, now - height);
+					height = now;
+				}
 				for (auto const& a : arcs[n])
 				{
 					auto const& e = edges[a.edge];
+					if (!heights.empty()) for (auto const v : { a.back ? e.slope.down : e.slope.up, a.back ? e.slope.up : e.slope.down, e.slope.more }) Num(slopes, v);
 					Signed(nodes, int64_t(number[a.back ? e.from : e.to]) - int64_t(n));
 					Num(nodes, uint64_t(std::max<int64_t>(1, std::llround(e.meters * 10))));
 					Num(nodes, profileIndex[lines[e.line].profile] << 1 | unsigned(a.back));
@@ -257,16 +384,20 @@ struct Network
 			Num(list, local.size());
 			for (auto const n : local) Put(list, names[n]);
 			list.insert(list.end(), shapes.begin(), shapes.end());
-			auto const a = Zip(nodes), b = Zip(list);
+			auto const a = Zip(nodes), b = Zip(list), c = heights.empty() ? Bytes{} : Zip(slopes);
+			heightBlocks.insert(heightBlocks.end(), c.begin(), c.end());
+			Num(tail, c.size());
 			nodeBlocks.insert(nodeBlocks.end(), a.begin(), a.end());
 			shapeBlocks.insert(shapeBlocks.end(), b.begin(), b.end());
 			for (auto const v : { uint64_t(a.size()), uint64_t(b.size()), uint64_t(low.x), uint64_t(low.y), uint64_t(high.x - low.x), uint64_t(high.y - low.y) }) Num(dir, v);
 		}
+		dir.insert(dir.end(), tail.begin(), tail.end());
 		auto out = Zip(dir);
 		size = uint32_t(out.size());
-		printf("  roads: %zu junctions, %zu pieces, %zu profiles, %zu banned turns; %.2f MB, and their shapes and names %.2f\n", order.size(), mine.size(), profiles.size(), banned, double(nodeBlocks.size()) / 1e6, double(shapeBlocks.size()) / 1e6);
+		printf("  roads: %zu junctions, %zu pieces, %zu profiles, %zu banned turns; %.2f MB, their shapes and names %.2f, heights %.2f\n", order.size(), mine.size(), profiles.size(), banned, double(nodeBlocks.size()) / 1e6, double(shapeBlocks.size()) / 1e6, double(heightBlocks.size()) / 1e6);
 		out.insert(out.end(), nodeBlocks.begin(), nodeBlocks.end());
 		out.insert(out.end(), shapeBlocks.begin(), shapeBlocks.end());
+		out.insert(out.end(), heightBlocks.begin(), heightBlocks.end());
 		return out;
 	}
 };

@@ -30,21 +30,31 @@ jobs:
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: steps.get.outputs.new
         with: { path: osm, key: "osm-${{ github.run_id }}" }
-      - run: |
-          sudo apt-get update -q >/dev/null; sudo apt-get install -qy libosmium2-dev libprotozero-dev zlib1g-dev libbz2-dev libexpat1-dev >/dev/null
+      - id: terrain
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with: { path: terrain, key: "terrain-${{ github.run_id }}", restore-keys: terrain- }
+      - id: make
+        run: |
+          before=$(ls terrain 2>/dev/null | wc -l)
+          sudo apt-get update -q >/dev/null; sudo apt-get install -qy libosmium2-dev libprotozero-dev zlib1g-dev libbz2-dev libexpat1-dev libwebp-dev >/dev/null
           core=src/Cartograph.Maps/core
-          g++ -std=c++20 -O2 regions/guide.cpp $core/Guide.cpp $core/Region.cpp $core/Index.cpp $core/Style.cpp $core/Roads.cpp -o guide -lz -lbz2 -lexpat -lpthread
+          g++ -std=c++20 -O2 regions/guide.cpp $core/Guide.cpp $core/Region.cpp $core/Index.cpp $core/Style.cpp $core/Roads.cpp -o guide -lz -lbz2 -lexpat -lwebp -lpthread
           for source in $(grep -v '^#' regions/regions.txt | cut -d'|' -f4 | sort -u); do
-            /usr/bin/time -f '%e s, %M KB' ./guide osm/$(basename $source).osm.pbf regions/regions.txt $source out 'frauenkirche' 'hauptstr 12' 'bahnhof' 'hauptbahnhof' 'bäckerei' 'markt 1 pirna' 'zwickau' 'str des 17 juni' car:51.0504,13.7373:51.0614,13.7800 car:51.0504,13.7373:51.1530,14.9880 car:51.0504,13.7373:51.3397,12.3731 car:50.4970,12.1370:51.1530,14.9880 bike:51.0504,13.7373:50.9180,14.0780 foot:51.0504,13.7373:51.0530,13.8120
+            /usr/bin/time -f '%e s, %M KB' ./guide osm/$(basename $source).osm.pbf regions/regions.txt $source out terrain=terrain 'frauenkirche' 'hauptstr 12' 'bahnhof' 'hauptbahnhof' 'bäckerei' 'markt 1 pirna' 'zwickau' 'str des 17 juni' car:51.0504,13.7373:51.0614,13.7800 car:51.0504,13.7373:51.1530,14.9880 car:51.0504,13.7373:51.3397,12.3731 car:50.4970,12.1370:51.1530,14.9880 bike:51.0504,13.7373:50.9180,14.0780 foot:51.0504,13.7373:51.0530,13.8120 \
+              car/motorways:51.0504,13.7373:51.3397,12.3731 car/up8/down8:51.0504,13.7373:50.9180,14.0780 bike:51.0504,13.7373:51.0530,13.8120 bike/up6:51.0504,13.7373:51.0530,13.8120 bike/unpaved/cobbles/busy:51.0504,13.7373:50.9180,14.0780 foot:50.9620,14.0790:50.9560,14.0830 foot/ferries:50.9620,14.0790:50.9560,14.0830 bike/unpaved:51.0504,13.7373:50.9320,14.2000 car/unpaved/up10:50.4970,12.1370:51.1530,14.9880
             mv out/regions.json $(basename $source).json
           done
+          [ $(ls terrain | wc -l) = $before ] || echo "new=1" >> $GITHUB_OUTPUT
           jq -s 'add' *.json > out/regions.json; cat out/regions.json; ls -l out
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        if: steps.make.outputs.new
+        with: { path: terrain, key: "terrain-${{ github.run_id }}" }
       - if: ${{ !inputs.publish }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: regions, path: out, retention-days: 3 }
       - if: inputs.publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          gh release view regions >/dev/null 2>&1 || gh release create regions --latest=false --target main --title 'Offline regions' \
-            --notes 'Places, addresses and details for use without the network, loaded by the app. Data © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright).'
+          notes='Places, addresses and details for use without the network, loaded by the app. Data © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright). Heights from [Mapterhorn](https://mapterhorn.com/attribution), in Saxony made from the DGM1 of [GeoSN](https://www.landesvermessung.sachsen.de), [dl-de/by-2-0](https://www.govdata.de/dl-de/by-2-0), changed.'
+          gh release view regions >/dev/null 2>&1 && gh release edit regions --notes "$notes" || gh release create regions --latest=false --target main --title 'Offline regions' --notes "$notes"
           gh release upload regions out/* --clobber
