@@ -84,7 +84,7 @@ void ShowOptions(StackPanel const& panel, ResourceDictionary const& look, RouteM
 	for (bool const up : { true, false })
 	{
 		Grid row;
-		row.Height(44);
+		row.Height(38);
 		row.Margin({ 16, 0, 16, 0 });
 		ColumnDefinition sign, text, rest;
 		sign.Width(GridLengthHelper::FromPixels(32));
