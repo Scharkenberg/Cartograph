@@ -25,6 +25,7 @@
 #include <winrt/Windows.UI.Core.h>
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.h>
+#include <winrt/Windows.UI.Xaml.Automation.Peers.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 #include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Input.h>
@@ -32,6 +33,7 @@
 #include <algorithm>
 #include <cwchar>
 #include <memory>
+#include <sstream>
 #include <string>
 
 using namespace winrt;
@@ -249,6 +251,16 @@ struct App : ApplicationT<App>
 					if (aim) chrome->AimAt(spot);
 					else chrome->ShowSpot(spot);
 				}
+			if (auto const at = arguments.find(L"press="); at != arguments.npos) // buttons by their names, as in "press=RouteTo,SearchClose"
+			{
+				std::wstringstream names(arguments.substr(at + 6, arguments.find(L' ', at) - at - 6));
+				for (std::wstring name; std::getline(names, name, L',');)
+				{
+					co_await resume_after(std::chrono::seconds(2));
+					co_await resume_foreground(dispatcher);
+					if (auto const button = chrome->Root().FindName(name).try_as<Controls::Button>()) Automation::Peers::ButtonAutomationPeer(button).Invoke();
+				}
+			}
 			if (auto const go = arguments.find(L"drive="); go != arguments.npos && swscanf_s(arguments.c_str() + go, L"drive=%lf", &latitude) == 1)
 			{
 				co_await resume_after(std::chrono::milliseconds(1500));
