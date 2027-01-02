@@ -152,6 +152,7 @@ private:
 	winrt::fire_and_forget Install(winrt::hstring id);
 	void Share();
 	winrt::fire_and_forget PinToStart();
+	void ForgetCar();
 	void Rename(); // a saved place, to what was typed
 	void Uncover(winrt::Cartograph::Maps::Spot const& spot);
 	void LocateClick();
@@ -177,6 +178,7 @@ private:
 	winrt::fire_and_forget FindHours(std::vector<winrt::Cartograph::Maps::Spot> places);
 	winrt::Windows::Foundation::IAsyncAction ReadHours(winrt::Cartograph::Maps::Spot spot);
 	winrt::fire_and_forget TellHours(std::vector<std::pair<winrt::Windows::UI::Xaml::Controls::Button, winrt::Cartograph::Maps::AlongSpot>> rows);
+	std::wstring GistOf(winrt::Cartograph::Maps::Spot const& spot) const; // see Gist; once it was read
 	std::wstring OpenOf(winrt::Cartograph::Maps::Spot const& spot, bool& open, double ahead = 0) const; // in so many seconds, as far as its hours are known
 	winrt::Windows::Foundation::Point OnScreen(winrt::Cartograph::Maps::Spot const& spot, View const& v) const; // leaves out the tilt
 	double Across() const; // the map from corner to corner, in meters
@@ -219,7 +221,8 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
 	std::wstring m_nearRows; // what their list shows
 	int m_nears{}; // searches for them so far
-	std::unordered_map<std::wstring, winrt::hstring> m_hours; // by point and name; empty for most
+	struct Known { winrt::hstring hours; std::wstring gist; };
+	std::unordered_map<std::wstring, Known> m_hours; // by point and name; empty for most
 	bool m_folded{}; // without their list
 	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings
 	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place

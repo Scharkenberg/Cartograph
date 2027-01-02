@@ -10,6 +10,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <dwrite.h>
+#include <map>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
@@ -97,37 +98,6 @@ namespace
 	{
 		int const meters = int(Detours[size_t(step)]);
 		return L"Detour \u2264 " + (meters < 1000 ? std::to_wstring(meters) + L" m" : std::to_wstring(meters / 1000) + L" km");
-	}
-
-	// "Mo-Fr 08:00-18:00; PH off" as people would write it, a line for each part.
-	std::wstring Hours(std::wstring_view text)
-	{
-		if (text == L"24/7") return L"Open 24 hours";
-		static constexpr std::pair<std::wstring_view, wchar_t const*> words[]{ { L"Mo", L"Mon" }, { L"Tu", L"Tue" }, { L"We", L"Wed" }, { L"Th", L"Thu" }, { L"Fr", L"Fri" }, { L"Sa", L"Sat" }, { L"Su", L"Sun" },
-			{ L"PH", L"Public holidays" }, { L"SH", L"School holidays" }, { L"off", L"closed" } };
-		std::wstring out;
-		for (size_t at = 0; at < text.size();)
-		{
-			size_t end = at;
-			while (end < text.size() && std::iswalpha(text[end])) ++end;
-			if (end > at)
-			{
-				std::wstring word(text.substr(at, end - at));
-				for (auto const& [from, to] : words) if (word == from) { word = to; break; }
-				out += word;
-				at = end;
-				continue;
-			}
-			if (text[at] == L';')
-			{
-				out += L'\n';
-				while (at + 1 < text.size() && text[at + 1] == L' ') ++at;
-			}
-			else if (text[at] == L',' && at + 1 < text.size() && text[at + 1] != L' ') out += L", ";
-			else out += text[at] == L'-' ? L'\u2013' : text[at];
-			++at;
-		}
-		return out;
 	}
 
 	// The first of several, which are kept apart by semicolons.
@@ -346,7 +316,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		e.Handled(true);
 		Find<Button>(L"SpotRename").Focus(FocusState::Programmatic);
 	});
-	for (auto const& [button, name] : { std::pair{ L"SpotHome", L"Home" }, { L"SpotWork", L"Work" } })
+	for (auto const& [button, name] : { std::pair{ L"SpotHome", L"Home" }, { L"SpotWork", L"Work" }, { L"SpotCar", L"My car" } })
 		Find<Button>(button).Click([this, name](auto&&, auto&&) { Find<TextBox>(L"SpotNameBox").Text(name); Rename(); });
 	Find<TextBox>(L"SpotNameBox").LostFocus([this](auto&&, auto&&) { Rename(); });
 	Find<Button>(L"SpotPhone").Click([this](auto&&, auto&&) {
@@ -1001,6 +971,9 @@ fire_and_forget Chrome::FindNear()
 	ListNear();
 }
 
+// The icon of a closed place is pale, so that the others stand out.
+static void Pale(Button const& row) { row.Content().as<Grid>().Children().GetAt(0).Opacity(0.4); }
+
 // Those in sight, or else where the nearest ones are.
 void Chrome::ListNear(bool again)
 {
@@ -1022,7 +995,7 @@ void Chrome::ListNear(bool again)
 	// Rows are slow to make, and a small move of the map often leaves them as they are.
 	std::wstring rows;
 	bool open = true;
-	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + OpenOf(s, open) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
+	for (auto const& s : shown) rows += s.Name + s.Town + L"|" + (s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring()) + L"|" + GistOf(s) + OpenOf(s, open) + L"|" + (tell ? Length(away(s)) : L"") + L"|" + Coordinates(s.Latitude, s.Longitude) + L"\n";
 	FindHours(shown);
 	if (rows == m_nearRows) return;
 	m_nearRows = std::move(rows);
@@ -1030,7 +1003,8 @@ void Chrome::ListNear(bool again)
 	list.Children().Clear();
 	for (auto const& s : shown)
 	{
-		std::wstring about = s.Name.empty() ? L"" : Kind(std::wstring(s.Kind));
+		std::wstring about = GistOf(s);
+		if (about.empty() && !s.Name.empty()) about = Kind(std::wstring(s.Kind));
 		open = true;
 		if (auto const price = s.Kind == L"fuel" ? m_prices.Text(s) : std::wstring(); !price.empty()) about = price;
 		else if (auto hours = OpenOf(s, open); !hours.empty())
@@ -1076,20 +1050,34 @@ Windows::Foundation::IAsyncAction Chrome::ReadHours(Spot spot)
 {
 	auto const key = HoursKey(spot);
 	if (m_hours.contains(key)) co_return;
-	hstring hours;
-	try { hours = (co_await m_map.GetDetailsAsync(spot)).Hours; }
+	Known known;
+	try
+	{
+		known.hours = (co_await m_map.GetDetailsAsync(spot)).Hours;
+		using enum Cartograph::Maps::Highlight;
+		if (auto const is = Cartograph::Maps::MapView::CategoryOf(spot.Kind); is == Food || is == Charging || is == Parking || is == Toilets)
+		{
+			MoreDetails more;
+			for (auto const& one : co_await m_map.GetMoreAsync(spot)) more.emplace(one.Key(), one.Value());
+			known.gist = Gist(spot.Kind, more);
+		}
+	}
 	catch (hresult_error const&) {} // already in the log
-	m_hours.emplace(key, hours);
+	m_hours.emplace(key, std::move(known));
+}
+
+std::wstring Chrome::GistOf(Spot const& spot) const
+{
+	auto const at = m_hours.find(HoursKey(spot));
+	return at == m_hours.end() ? std::wstring() : at->second.gist;
 }
 
 std::wstring Chrome::OpenOf(Spot const& spot, bool& open, double ahead) const
 {
 	auto const at = m_hours.find(HoursKey(spot));
-	return at == m_hours.end() || at->second.empty() ? L"" : OpenText(at->second, open, ahead);
+	return at == m_hours.end() || at->second.hours.empty() ? L"" : OpenText(at->second.hours, open, ahead);
 }
 
-// The icon of a closed place is pale, so that the others stand out.
-static void Pale(Button const& row) { row.Content().as<Grid>().Children().GetAt(0).Opacity(0.4); }
 
 // All kinds: above the saved places while nothing is typed, and to search along a route.
 void Chrome::ListKinds(StackPanel const& list, std::function<void(Cartograph::Maps::Highlight)> choose)
@@ -1163,7 +1151,7 @@ void Chrome::WritePrices()
 void Chrome::WriteMore()
 {
 	if (!m_spot) return;
-	ShowMore(Find<StackPanel>(L"SpotSells"), Find<StackPanel>(L"SpotMore"), m_root.Resources(), *m_spot, m_more, m_spot->Kind == L"fuel" ? m_prices.At(*m_spot) : nullptr, ChosenFuels());
+	ShowMore(Find<StackPanel>(L"SpotSells"), Find<StackPanel>(L"SpotMore"), m_root.Resources(), *m_spot, m_details, m_more, m_spot->Kind == L"fuel" ? m_prices.At(*m_spot) : nullptr, ChosenFuels());
 }
 
 void Chrome::SetPriceKey(hstring const& key, bool check)
@@ -1823,6 +1811,12 @@ void Chrome::ShowMeasured()
 
 void Chrome::Share() { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); }
 
+// There is only one: where it stood before is of no use.
+void Chrome::ForgetCar()
+{
+	std::erase_if(m_places, [](Place const& p) { return Daily(p.spot.Name) == 0; });
+}
+
 void Chrome::Rename()
 {
 	auto const box = Find<TextBox>(L"SpotNameBox");
@@ -1832,9 +1826,15 @@ void Chrome::Rename()
 	Find(L"SpotName").Visibility(Visibility::Visible);
 	auto const at = m_spot ? Saved(*m_spot) : m_places.end();
 	if (at == m_places.end() || box.Text().empty() || box.Text() == Find<TextBlock>(L"SpotName").Text()) return;
-	at->spot.Name = box.Text();
-	at->spot.Kind = L"";
-	m_spot = at->spot;
+	m_spot->Name = box.Text();
+	m_spot->Kind = L"";
+	at->spot = *m_spot;
+	if (Daily(m_spot->Name) == 0)
+	{
+		auto const car = *at;
+		ForgetCar();
+		m_places.push_back(car);
+	}
 	SavePlaces();
 	Write();
 }
@@ -2218,6 +2218,25 @@ void Chrome::Choose(size_t index)
 	ListSteps();
 }
 
+// For each route the street that sets it apart most from the others.
+static std::vector<std::wstring> StreetsApart(std::vector<Cartograph::Maps::Route> const& routes)
+{
+	std::vector<std::map<std::wstring, double>> meters(routes.size());
+	for (size_t i = 0; i < routes.size(); ++i) for (auto const& s : routes[i].Steps()) if (!s.Road.empty()) meters[i][std::wstring(s.Road)] += s.Meters;
+	std::vector<std::wstring> streets(routes.size());
+	for (size_t i = 0; i < routes.size(); ++i)
+	{
+		double best = 0;
+		for (auto const& [name, here] : meters[i])
+		{
+			double there = 0;
+			for (size_t k = 0; k < routes.size(); ++k) if (auto const it = meters[k].find(name); k != i && it != meters[k].end()) there = std::max(there, it->second);
+			if (double const lead = here - 0.9 * there; lead > best) { best = lead; streets[i] = name; }
+		}
+	}
+	return streets;
+}
+
 // Each route with its time, its main roads and a band that shows which kinds of road it takes, and for how long.
 void Chrome::ListRoutes()
 {
@@ -2234,6 +2253,7 @@ void Chrome::ListRoutes()
 	Automation::AutomationProperties::SetName(Find(L"RouteGo"), unbox_value<hstring>(go));
 	if (!m_route) return;
 	bool const turns = Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value();
+	auto const streets = StreetsApart({ m_choices.begin(), m_choices.end() });
 	for (size_t i = 0; i < m_choices.size(); ++i)
 	{
 		auto const route = m_choices[i];
@@ -2264,7 +2284,7 @@ void Chrome::ListRoutes()
 		StackPanel top;
 		top.Orientation(Orientation::Horizontal);
 		top.Children().Append(time);
-		for (size_t r = 0; r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
+		for (size_t r = 0; m_mode == Cartograph::Maps::RouteMode::Car && r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
 		// What it could not keep clear of.
 		for (auto const& t : TraitsOf(route.Against()))
 		{
@@ -2300,7 +2320,13 @@ void Chrome::ListRoutes()
 		both.Margin({ 0, 0, 0, clear });
 		both.Children().Append(top);
 		length.VerticalAlignment(VerticalAlignment::Center);
-		(chosen ? both : top).Children().Append(length); // the others take one line, so that four fit on a phone
+		TextBlock street;
+		street.Text(streets[i]);
+		street.FontSize(13);
+		street.TextTrimming(TextTrimming::CharacterEllipsis);
+		street.Margin({ 0, 0, 64, 0 }); // of the time at the right
+		if (!streets[i].empty()) both.Children().Append(street);
+		(chosen ? both : top).Children().Append(length); // the others are lower, so that four fit on a phone
 		Grid stripes;
 		stripes.Height(4);
 		stripes.VerticalAlignment(VerticalAlignment::Bottom);
@@ -2333,10 +2359,10 @@ void Chrome::ListRoutes()
 		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(hills ? 88 : chosen ? 72 : 48);
+		row.Height((hills ? 88 : chosen ? 72 : 48) + (chosen && !streets[i].empty() ? 16 : 0));
 		row.Opacity(chosen ? 1 : 0.7);
 		row.Content(line);
-		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()));
+		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", " + streets[i]));
 		row.Click([this, i](auto&&, auto&&) { Choose(i); });
 		list.Children().Append(row);
 	}
@@ -2455,7 +2481,12 @@ void Chrome::EndDrive()
 	ShowLocating();
 	if (arrived)
 	{
-		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here) m_recent.Park(m_here->first, m_here->second);
+		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here) 
+		{
+			ForgetCar(); // the user may have parked elsewhere since
+			m_places.push_back({ { L"My car", L"", m_here->first, m_here->second }, { m_here->first, m_here->second, 17, 0, 0 } });
+			SavePlaces();
+		}
 		EndRoute();
 		return;
 	}
@@ -2583,8 +2614,9 @@ fire_and_forget Chrome::TellHours(std::vector<std::pair<Button, Cartograph::Maps
 		if (mine != m_alongs || !m_route) co_return;
 		bool open = true;
 		auto hours = OpenOf(f.Spot, open, f.MetersFromStart / std::max(1.0, m_route.Meters()) * m_route.Seconds());
+		if (!hours.empty()) hours[0] = static_cast<wchar_t>(std::towlower(hours[0]));
+		if (auto const gist = GistOf(f.Spot); !gist.empty()) hours = gist + (hours.empty() ? L"" : L", ") + hours;
 		if (hours.empty()) continue;
-		hours[0] = static_cast<wchar_t>(std::towlower(hours[0]));
 		auto const about = row.Content().as<Grid>().Children().GetAt(1).as<StackPanel>().Children().GetAt(1).as<TextBlock>();
 		about.Text(about.Text() + L", " + hours);
 		Automation::AutomationProperties::SetName(row, Automation::AutomationProperties::GetName(row) + L", " + hours);
