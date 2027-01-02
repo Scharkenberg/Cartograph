@@ -162,7 +162,7 @@ namespace carto
 			if (!some && camera.zoom < LandmarkZoom) return;
 			bool const all = some || camera.zoom >= placeStyle.minZoom;
 			std::string opened; // the stop with the pin
-			double least = 2 * dpi;
+			double least = std::max(2 * dpi, scale * std::cosh(Pi * (1 - 2 * camera.center.y)) / 40'075'017);
 			if (open) for (auto const& tile : tiles) for (auto const& p : tile.mesh->pois) if (p.category == Category::Stops && p.energies)
 			{
 				double const side = std::exp2(-tile.id.z), away = std::hypot((tile.id.x + p.x / double(TileExtent)) * side - open->x, (tile.id.y + p.y / double(TileExtent)) * side - open->y) * scale;
@@ -231,7 +231,7 @@ namespace carto
 			std::erase_if(dots, [&](Dot const& d) {
 				double const half = sizeOf(d) / 2;
 				Box const spot{ d.at.x - half, d.at.y - half, d.at.x + half, d.at.y + half };
-				if (!taken.Free(spot)) return true; // below the name of a town
+				if (!isPlatform(*d.poi) && !taken.Free(spot)) return true; // below the name of a town
 				taken.Take(spot);
 				return false;
 			});

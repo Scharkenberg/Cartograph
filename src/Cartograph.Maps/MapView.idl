@@ -162,6 +162,15 @@ namespace Cartograph.Maps
 		Boolean IsLive;
 		Boolean IsCancelled;
 		String Id; // for GetRideAsync
+		Boolean IsMoved; // to another platform than planned
+	};
+
+	// Where people wait for what goes one way.
+	struct StopPlatform
+	{
+		Spot Place; // "Postplatz, Platform 1", or "Thomaskirche, to Thekla" where no number is known
+		String Code; // may be empty
+		Vehicle By;
 	};
 
 	struct ConnectionStop
@@ -175,6 +184,7 @@ namespace Cartograph.Maps
 		Windows.Foundation.DateTime PlannedArrival;
 		Windows.Foundation.DateTime Leaves;
 		Windows.Foundation.DateTime PlannedDeparture;
+		Boolean IsMoved;
 	};
 
 	struct ConnectionLeg
@@ -407,6 +417,8 @@ namespace Cartograph.Maps
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<AlongSpot> > FindAlongAsync(Route route, String text, Highlight kind, Double maxDetourMeters);
 		// Public transport, from Transitous with a network and else from the timetables that come with ready-made regions. Nothing
 		// where neither knows it.
+		// The stop that a stop or a platform belongs to, and after it its platforms. Just the stop when no timetable knows it.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<StopPlatform> > GetPlatformsAsync(Spot stop);
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Departure> > GetDeparturesAsync(Spot stop, Windows.Foundation.DateTime from, UInt32 most);
 		// Where a departure goes from its stop on. Null when that is not known any more.
 		Windows.Foundation.IAsyncOperation<Connection> GetRideAsync(Departure departure);

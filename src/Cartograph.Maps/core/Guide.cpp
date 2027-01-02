@@ -431,7 +431,7 @@ namespace carto
 			{
 				size_t const own = index++;
 				if (!item.kind) continue;
-				double const away = Meters(item.at, at);
+				double const away = Meters(item.at, at) + (m_kinds[item.kind] == kind ? 0 : 30); // a filling station and its shop have one name
 				if (away >= nearest) continue;
 				Fold(item.name, folded);
 				// A stop has the name that its timetable gives it.

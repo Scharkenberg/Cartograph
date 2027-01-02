@@ -111,6 +111,9 @@ private:
 	void BeginDepartures(); // of the chosen place, if it is a stop
 	winrt::fire_and_forget FindDepartures();
 	void ListDepartures();
+	winrt::fire_and_forget FindPlatforms(); // and brings them into sight when the whole stop is chosen
+	void ShowHalt(winrt::Cartograph::Maps::ConnectionStop const& stop);
+	void ListPlatforms(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
 	winrt::fire_and_forget ShowRide(winrt::Cartograph::Maps::Departure departure);
 	void WriteTripTime();
 	winrt::fire_and_forget FindTrips(int more);
@@ -141,7 +144,7 @@ private:
 	void ShowChoices(); // all of them, on the map
 	void ListSteps();
 	winrt::Windows::UI::Xaml::Controls::Button PlaceRow(winrt::Cartograph::Maps::Spot const& spot, std::wstring const& line, std::wstring const& aside);
-	void Show(double south, double west, double north, double east); // in the part of the map that is free
+	void Show(double south, double west, double north, double east, double most = 17); // in the part of the map that is free
 
 	struct Area { double south, west, north, east; };
 	Area Framed() const; // what the frame on the map holds
@@ -233,6 +236,8 @@ private:
 	std::vector<winrt::Cartograph::Maps::Departure> m_departures;
 	winrt::Cartograph::Maps::Connection m_ride{ nullptr }; // of a departure
 	winrt::hstring m_rideOf;
+	std::vector<winrt::Cartograph::Maps::StopPlatform> m_platforms; // the stop itself, then each of its platforms
+	bool m_platformsOpen{};
 	int m_departs{}, m_departTicks{};
 	winrt::Windows::UI::Xaml::DispatcherTimer m_departing;
 	std::array<winrt::Cartograph::Maps::RouteOptions, 4> m_options{}; // of this route, for each way of travel, and one to spare

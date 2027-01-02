@@ -27,7 +27,7 @@ namespace carto
 
 	enum class Vehicle : uint8_t { Walk, Train, Suburban, Subway, Tram, Bus, Ferry, Cable };
 
-	struct Halt { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; std::string shortName{}; }; // minutes since 1970; shortName: without the city
+	struct Halt { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; std::string shortName{}; bool moved{}; }; // minutes since 1970; shortName: without the city; moved: to another platform than planned
 
 	struct Leg
 	{
@@ -59,10 +59,11 @@ namespace carto
 		int64_t planned{};
 		bool live{}, cancelled{};
 		std::string id; // of the trip, when it comes from the network
+		bool moved{}; // to another platform than planned
 	};
 
 	// Where people wait, as the map and the cards have it. Its place is never that of another one.
-	struct Platform { Point at; std::string code, toward; Vehicle by; };
+	struct Platform { Point at; std::string code, toward; Vehicle by; std::vector<uint32_t> stops; }; // stops: of the timetable
 	// "Hennersdorf Erbgericht, Platform 1", or ", to Freiberg" where the source knows no number. Just the stop for its only one.
 	std::string NameOf(std::string const& stop, Platform const& platform);
 	std::string StopOf(std::string_view name); // the stop in such a name, or all of it
@@ -93,7 +94,7 @@ namespace carto
 		std::set<std::string> const& Cities() const { return m_cities; }
 		// The places of a station where something stops. Those at the very same place are one, with all their numbers.
 		std::vector<Platform> PlatformsOf(uint32_t station) const;
-		// The number of the platform of this station at this place; empty when none is that close.
+		// The number of the platform at this very place; empty when there is none.
 		std::string const& CodeAt(Point at, std::string_view name) const;
 		// Each station as a place of the map, and each of its platforms. Poi::energies says from which zoom on, in quarters, the
 		// platforms take the place of the station, which is when they can be told apart. Their rank is
@@ -105,7 +106,7 @@ namespace carto
 		std::vector<uint32_t> StationsAt(Point at, std::string_view name) const;
 		std::string const& NameOf(uint32_t station) const { return m_names[m_stations[station].name]; }
 		Point PlaceOf(uint32_t station) const { return m_stations[station].at; }
-		std::vector<Departure> Departures(uint32_t station, int64_t from, size_t most) const;
+		std::vector<Departure> Departures(uint32_t station, int64_t from, size_t most, Platform const* only = nullptr) const;
 		// From the stop of this departure to the last one.
 		Leg Ride(Departure const& departure) const;
 

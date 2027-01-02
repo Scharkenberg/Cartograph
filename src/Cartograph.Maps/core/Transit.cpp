@@ -195,7 +195,7 @@ namespace carto
 	std::vector<Platform> Transit::PlatformsOf(uint32_t station) const
 	{
 		auto const& s = m_stations.at(station);
-		struct Place { Point at; std::set<std::string> codes; std::map<uint32_t, size_t> goals; Vehicle by; };
+		struct Place { Point at; std::set<std::string> codes; std::map<uint32_t, size_t> goals; Vehicle by; std::vector<uint32_t> stops; };
 		std::vector<Place> places;
 		for (uint32_t i = s.first; i < s.first + s.count; ++i)
 		{
@@ -215,7 +215,8 @@ namespace carto
 				double const away = Meters(p.at, stop.at);
 				return away < 2 || (away < 15 && !code.empty() && p.codes.contains(code)); // two sources or lines of business have a stop each
 			});
-			if (it == places.end()) it = places.insert(places.end(), { stop.at, {}, {}, by });
+			if (it == places.end()) it = places.insert(places.end(), { stop.at, {}, {}, by, {} });
+			it->stops.push_back(i);
 			if (!code.empty()) it->codes.insert(code);
 			it->by = std::min(it->by, by);
 			for (auto const& [goal, n] : goals) it->goals[goal] += n;
@@ -223,7 +224,7 @@ namespace carto
 		std::vector<Platform> all;
 		for (auto const& p : places)
 		{
-			Platform one{ p.at, {}, {}, p.by };
+			Platform one{ p.at, {}, {}, p.by, p.stops };
 			for (auto const& code : p.codes) one.code += (one.code.empty() ? "" : "/") + code;
 			if (!p.goals.empty()) one.toward = WithoutCity(m_names[std::max_element(p.goals.begin(), p.goals.end(), [](auto const& a, auto const& b) { return a.second < b.second; })->first]);
 			all.push_back(std::move(one));
@@ -238,8 +239,8 @@ namespace carto
 		static std::string const none;
 		auto const wanted = StopKey(name);
 		std::string const* code = &none;
-		double least = 25;
-		for (auto const& n : Around(at, 25, 0))
+		double least = 3;
+		for (auto const& n : Around(at, least, 0))
 		{
 			auto const& stop = m_stops[n.stop];
 			auto const& s = m_stations[stop.station];
@@ -328,7 +329,7 @@ namespace carto
 		return named;
 	}
 
-	std::vector<Departure> Transit::Departures(uint32_t station, int64_t from, size_t most) const
+	std::vector<Departure> Transit::Departures(uint32_t station, int64_t from, size_t most, Platform const* only) const
 	{
 		std::vector<Departure> found;
 		auto const& s = m_stations.at(station);
@@ -336,6 +337,7 @@ namespace carto
 		for (uint32_t stop = s.first; stop < s.first + s.count; ++stop)
 			for (uint32_t v = m_visitsAt[stop]; v < m_visitsAt[stop + 1]; ++v)
 			{
+				if (only && std::find(only->stops.begin(), only->stops.end(), stop) == only->stops.end()) break;
 				auto const& p = m_patterns[m_visits[v].pattern];
 				auto const& call = m_calls[p.first + m_visits[v].call];
 				if (m_visits[v].call + 1u == p.count || call.noBoarding) continue;

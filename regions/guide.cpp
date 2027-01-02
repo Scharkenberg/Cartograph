@@ -79,7 +79,7 @@ struct Border
 	}
 };
 
-struct Thing { Point at; string name, kind; Details details; bool sells{}; }; // sells: a station's tags say what
+struct Thing { Point at; string name, kind; Details details; bool sells{}; double reach{}; }; // sells: a station's tags say what; reach: meters to the corners of a building or an area, 0 for a point
 struct Number { Point at; string street, number, postcode; };
 struct Road { Point at; string name; };
 
@@ -122,13 +122,13 @@ static string KindOf(osmium::TagList const& t)
 	if (auto const r = t["railway"]) for (char const* k : { "station", "halt", "tram_stop" }) if (!std::strcmp(r, k)) return k;
 	for (char const* key : { "amenity", "shop", "tourism", "leisure", "historic", "office", "craft", "healthcare", "aeroway", "natural", "waterway", "man_made", "emergency", "club" })
 	{
-		auto const v = t[key];
-		if (!v || !std::strcmp(v, "no") || std::strchr(v, ';')) continue;
-		if (!std::strcmp(key, "waterway") && std::strcmp(v, "waterfall")) continue;
-		if (!std::strcmp(key, "natural") && !std::strcmp(v, "tree")) continue;
-		if (!std::strcmp(key, "emergency") && std::strcmp(v, "defibrillator")) continue;
-		if (!std::strcmp(key, "shop") && !KnownCategory(v)) return "shop";
-		return std::strcmp(v, "yes") ? v : key;
+		auto const all = t[key];
+		if (!all) continue;
+		std::string_view const k = key;
+		string const v(all, std::strcspn(all, ";")); // a bakery with a café is a bakery
+		if (v.empty() || v == "no" || (k == "waterway" && v != "waterfall") || (k == "natural" && v == "tree") || (k == "emergency" && v != "defibrillator")) continue;
+		if (k == "shop" && !KnownCategory(v)) return "shop";
+		return v != "yes" ? v : key;
 	}
 	if (auto const l = t["landuse"]; l && !std::strcmp(l, "cemetery")) return l;
 	return {};
@@ -168,7 +168,7 @@ static std::vector<std::pair<string, string>> MoreOf(osmium::TagList const& t)
 	static std::unordered_set<string> const keys{ "brand", "operator", "cuisine", "description", "description:en", "wheelchair", "toilets:wheelchair", "internet_access", "internet_access:fee", "fee", "charge", "outdoor_seating", "takeaway", "delivery",
 		"drive_through", "smoking", "stars", "rooms", "beds", "capacity", "capacity:disabled", "capacity:charging", "capacity:women", "parking", "surface", "covered", "maxstay", "maxheight", "supervised", "access", "email", "contact:email", "wikipedia",
 		"wikidata", "artist_name", "architect", "start_date", "height", "ele", "heritage", "religion", "denomination", "sport", "healthcare:speciality", "dispensing", "changing_table", "unisex", "organic", "second_hand", "self_service", "car_wash",
-		"compressed_air", "toilets", "shower", "drinking_water", "reservation", "microbrewery", "breakfast", "lunch", "air_conditioning", "dog", "swimming_pool", "tents", "caravans", "power_supply", "atm", "network", "ref", "level", "alt_name",
+		"compressed_air", "toilets", "shower", "drinking_water", "reservation", "microbrewery", "breakfast", "lunch", "air_conditioning", "dog", "swimming_pool", "tents", "caravans", "power_supply", "atm", "network", "ref", "local_ref", "emergency", "park_ride", "level", "alt_name",
 		"official_name", "old_name", "name:en", "inscription", "min_age", "bar", "kids_area", "service_times", "collection_times", "website:menu", "authentication:none", "motorcar", "truck", "hgv", "bicycle", "historic", "memorial", "artwork_type",
 		"castle_type", "information", "indoor", "lit", "opening_hours:kitchen", "opening_hours:url", "check_date", "max_age", "check_in", "check_out", "screen", "toilets:access", "payment:cash" };
 	static char const* const starts[]{ "fuel:", "socket:", "payment:", "diet:", "recycling:", "service:", "charge:" };
@@ -192,7 +192,7 @@ struct Reader : osmium::handler::Handler
 	std::vector<Road> roads;
 	Network network;
 
-	void Take(osmium::TagList const& t, Point at)
+	void Take(osmium::TagList const& t, Point at, double reach = 0)
 	{
 		Details d;
 		d.street = Tag(t, { "addr:street", "addr:place" });
@@ -215,7 +215,7 @@ struct Reader : osmium::handler::Handler
 		d.hours = Tag(t, { "opening_hours" });
 		d.phone = Tag(t, { "phone", "contact:phone", "contact:mobile" });
 		d.website = Tag(t, { "website", "contact:website", "url" });
-		things.push_back({ at, name, std::move(kind), std::move(d), said });
+		things.push_back({ at, name, std::move(kind), std::move(d), said, reach });
 	}
 	void node(osmium::Node const& n) { if (n.tags().empty()) return; network.node(n); Take(n.tags(), At(n.location())); }
 	void relation(osmium::Relation const& r) { network.relation(r); }
@@ -234,7 +234,10 @@ struct Reader : osmium::handler::Handler
 			if (auto const l = w.nodes()[w.nodes().size() / 2].location(); l.valid()) roads.push_back({ At(l), name });
 			return;
 		}
-		Take(w.tags(), { x / double(n), y / double(n) });
+		Point const middle{ x / double(n), y / double(n) };
+		double reach = 1;
+		for (auto const& r : w.nodes()) if (r.location().valid()) reach = std::max(reach, Meters(middle, At(r.location())));
+		Take(w.tags(), middle, reach);
 	}
 	void area(osmium::Area const& a)
 	{
@@ -251,7 +254,14 @@ struct Reader : osmium::handler::Handler
 		};
 		for (auto const& outer : a.outer_rings()) { add(outer); if (border) for (auto const& inner : a.inner_rings(outer)) add(inner); }
 		if (!n) return;
-		if (!border) { Take(t, { sum.x / double(n), sum.y / double(n) }); return; }
+		if (!border)
+		{
+			Point const middle{ sum.x / double(n), sum.y / double(n) };
+			double reach = 1;
+			for (auto const& ring : b.rings) for (auto const& p : ring) reach = std::max(reach, Meters(middle, p));
+			Take(t, middle, reach);
+			return;
+		}
 		b.name = t["name"];
 		b.level = std::atoi(level);
 		b.Close();
@@ -370,18 +380,23 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 		items.push_back(std::move(i));
 	}
 	size_t const roads = items.size();
-	// Places. A stop has a sign on each side of the road, and a place can be both a point and a building.
-	std::unordered_map<string, std::vector<size_t>> known;
+	// Places. Two points are always two places: the stop on each side of the road, chargers side by side, the entrances of a car park.
+	// Only a point in its own building is there twice, and a school or a park that was drawn in parts.
+	std::unordered_map<string, std::vector<std::pair<size_t, Thing const*>>> known;
+	size_t twice = 0;
 	size_t details = 0;
 	for (auto const& t : all.things)
 	{
 		if (!inside(t.at)) continue;
 		auto& same = known[t.kind + "|" + t.name];
-		// Two chargers of one name are often two sites; a post box next to another is one.
-		double const apart = t.kind == "charging_station" ? 30 : t.kind == "bus_stop" || t.kind == "tram_stop" ? 400 : 100;
-		if (auto const it = std::find_if(same.begin(), same.end(), [&](size_t i) { return Meters(items[i].at, t.at) < apart; }); it != same.end())
+		bool const parts = !t.name.empty() && t.kind != "parking" && !t.details.energies;
+		if (auto const it = std::find_if(same.begin(), same.end(), [&](auto const& s) {
+			double const away = Meters(s.second->at, t.at);
+			return !s.second->reach && !t.reach ? false : s.second->reach && t.reach ? away < (parts ? 100 : 10) : away < std::max(s.second->reach, t.reach);
+		}); it != same.end())
 		{
-			auto& d = items[*it].details;
+			++twice;
+			auto& d = items[it->first].details;
 			if (d.street.empty()) { d.street = t.details.street; d.number = t.details.number; d.postcode = t.details.postcode; }
 			if (d.hours.empty()) d.hours = t.details.hours;
 			if (d.phone.empty()) d.phone = t.details.phone;
@@ -390,7 +405,7 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 			d.energies |= t.details.energies;
 			continue;
 		}
-		same.push_back(items.size());
+		same.emplace_back(items.size(), &t);
 		Item i;
 		i.at = t.at;
 		i.kind = t.kind;
@@ -399,6 +414,7 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 		i.details = t.details;
 		items.push_back(std::move(i));
 	}
+	printf("%s: %zu places were there twice\n", title.c_str(), twice);
 	for (auto& i : items) { i.weight = WeightOf(i); details += !i.details.hours.empty() || !i.details.phone.empty() || !i.details.website.empty(); }
 	std::sort(items.begin(), items.end(), [](Item const& a, Item const& b) { return std::pair(Curve(a.at), a.name) < std::pair(Curve(b.at), b.name); });
 
@@ -632,8 +648,8 @@ try
 		Guide const guide([&](uint64_t at, uint32_t size) { ++reads; bytes += size; if (at + size > file.size()) throw std::runtime_error("read past the end"); return Bytes(file.begin() + std::ptrdiff_t(at), file.begin() + std::ptrdiff_t(at + size)); });
 		Point center{};
 		for (auto const* d : districts) { center.x += (d->left + d->right) / 2 / double(districts.size()); center.y += (d->top + d->bottom) / 2 / double(districts.size()); }
-		for (char const* const kind : { "fuel", "charging_station", "hydrogen_station", "restaurant", "parking", "post_box" })
-			for (auto const& f : guide.Near(center, 30'000, { kind }, 2))
+		for (char const* const kind : { "fuel", "charging_station", "hydrogen_station", "restaurant", "parking", "parking_entrance", "hospital", "bus_stop" })
+			for (auto const& f : guide.Near(center, 30'000, { kind }, {}, 3))
 			{
 				auto const d = guide.Lookup(f.at, f.name, f.kind);
 				printf("  %s: %s, %.0f m", kind, f.name.c_str(), f.score);

@@ -80,12 +80,14 @@ namespace carto
 
 		Halt CallOf(JsonObject const& place)
 		{
+			auto const planned = TextOf(place, L"scheduledTrack");
 			auto platform = TextOf(place, L"track");
-			if (platform.empty()) platform = TextOf(place, L"scheduledTrack");
+			if (platform.empty()) platform = planned;
 			Halt c{ TextOf(place, L"name"), PlatformOf(platform), PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
 			// A trip's first stop has no arrival, and its last one no departure.
 			if (!c.arrives) { c.arrives = c.leaves; c.plannedArrives = c.plannedLeaves; }
 			if (!c.leaves) { c.leaves = c.arrives; c.plannedLeaves = c.plannedArrives; }
+			c.moved = !planned.empty() && PlatformOf(planned) != c.platform;
 			if (!c.plannedArrives) c.plannedArrives = c.arrives;
 			if (!c.plannedLeaves) c.plannedLeaves = c.leaves;
 			return c;
@@ -162,6 +164,8 @@ namespace carto
 			}
 			return c;
 		}
+
+		bool VehicleOnRails(Vehicle by) { return by <= Vehicle::Subway; } // and not in the street: both have a number 1
 
 		long long Since(std::chrono::steady_clock::time_point start) { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count(); }
 	}
@@ -249,13 +253,29 @@ namespace carto
 		return all;
 	}
 
-	std::vector<Departure> Transport::Departures(Point at, std::string const& name, int64_t from, size_t most)
+	std::pair<Transport::Stop, std::vector<Platform>> Transport::Platforms(Point at, std::string const& name, std::string const& kind)
+	{
+		auto const stop = StopOf(name);
+		for (auto const& t : Timetables())
+			if (auto const station = t->Find(at, stop, kind)) return { { t->PlaceOf(*station), t->ShortName(*station), std::string(t->KindOf(*station)) }, t->PlatformsOf(*station) };
+		return { { at, stop, kind }, {} };
+	}
+
+	std::vector<Departure> Transport::Departures(Point at, std::string const& full, int64_t from, size_t most)
 	{
 		std::vector<Departure> all;
+		auto const name = StopOf(full);
+		bool const one = name.size() < full.size(); // just a platform
 		auto const wanted = StopKey(name);
+		auto const closestOf = [&](std::vector<Platform> const& platforms) {
+			auto const it = std::min_element(platforms.begin(), platforms.end(), [&](Platform const& a, Platform const& b) { return Meters(a.at, at) < Meters(b.at, at); });
+			return it != platforms.end() && Meters(it->at, at) < 10 ? &*it : nullptr;
+		};
+		auto const platforms = one ? Platforms(at, name, "tram_stop").second : std::vector<Platform>();
+		auto const* const own = closestOf(platforms);
 		try
 		{
-			if (auto const answer = Ask(L"v6/stoptimes?center=" + Coordinates(at) + L"&radius=250&withAlerts=false&n=" + std::to_wstring(most * 2) + L"&time=" + Iso(from), std::chrono::seconds(8)))
+			if (auto const answer = Ask(L"v6/stoptimes?center=" + Coordinates(at) + (one ? L"&radius=60" : L"&radius=250") + L"&withAlerts=false&n=" + std::to_wstring(most * (one ? 4 : 2)) + L"&time=" + Iso(from), std::chrono::seconds(8)))
 			{
 				struct Found { Departure d; std::string stop; double away; int match; };
 				std::vector<Found> found;
@@ -272,6 +292,10 @@ namespace carto
 					d.line = LineOf(o);
 					d.toward = TextOf(o, L"headsign");
 					d.platform = call.platform;
+					d.moved = call.moved;
+					if (d.platform.empty()) d.platform = CodeAt(call);
+					// The other side of the road is not where someone waits who asks for this one.
+					if (one && !(Meters(at, call.at) < 3 || (own && !d.platform.empty() && ("/" + own->code + "/").find("/" + d.platform + "/") != std::string::npos && VehicleOnRails(d.by) == VehicleOnRails(own->by)))) continue;
 					d.live = o.GetNamedBoolean(L"realTime", false);
 					d.cancelled = o.GetNamedBoolean(L"cancelled", false) || o.GetNamedBoolean(L"tripCancelled", false);
 					d.id = TextOf(o, L"tripId");
@@ -293,7 +317,12 @@ namespace carto
 			{
 				if (!t->Knows(ToLocal(from))) continue;
 				for (auto const station : t->StationsAt(at, name))
-					for (auto& d : t->Departures(station, ToLocal(from), most)) { d.at = d.planned = ToUtc(d.at); all.push_back(std::move(d)); }
+				{
+					auto const places = one ? t->PlatformsOf(station) : std::vector<Platform>();
+					auto const* const only = closestOf(places);
+					if (one && !only) continue;
+					for (auto& d : t->Departures(station, ToLocal(from), most, only)) { d.at = d.planned = ToUtc(d.at); all.push_back(std::move(d)); }
+				}
 			}
 		}
 		catch (std::exception const& e) { Log(L"timetable: %hs", e.what()); }
@@ -333,11 +362,18 @@ namespace carto
 		return ride;
 	}
 
+	std::string Transport::CodeAt(Halt const& call)
+	{
+		for (auto const& t : Timetables()) if (auto const& code = t->CodeAt(call.at, call.stop); !code.empty()) return code;
+		return {};
+	}
+
 	void Transport::NameStops(Connection& c)
 	{
 		auto const all = Timetables();
 		for (auto& leg : c.legs) for (auto& call : leg.calls)
 		{
+			if (leg.by != Vehicle::Walk && call.platform.empty()) call.platform = CodeAt(call);
 			call.shortName = call.stop;
 			for (auto const& t : all) if (auto name = t->WithoutCity(call.stop); name.size() < call.shortName.size()) call.shortName = std::move(name);
 		}

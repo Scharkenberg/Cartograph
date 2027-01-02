@@ -10,6 +10,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <dwrite.h>
+#include <map>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
@@ -2218,6 +2219,25 @@ void Chrome::Choose(size_t index)
 	ListSteps();
 }
 
+// For each route the street that sets it apart most from the others.
+static std::vector<std::wstring> StreetsApart(std::vector<Cartograph::Maps::Route> const& routes)
+{
+	std::vector<std::map<std::wstring, double>> meters(routes.size());
+	for (size_t i = 0; i < routes.size(); ++i) for (auto const& s : routes[i].Steps()) if (!s.Road.empty()) meters[i][std::wstring(s.Road)] += s.Meters;
+	std::vector<std::wstring> streets(routes.size());
+	for (size_t i = 0; i < routes.size(); ++i)
+	{
+		double best = 0;
+		for (auto const& [name, here] : meters[i])
+		{
+			double there = 0;
+			for (size_t k = 0; k < routes.size(); ++k) if (auto const it = meters[k].find(name); k != i && it != meters[k].end()) there = std::max(there, it->second);
+			if (double const lead = here - 0.9 * there; lead > best) { best = lead; streets[i] = name; }
+		}
+	}
+	return streets;
+}
+
 // Each route with its time, its main roads and a band that shows which kinds of road it takes, and for how long.
 void Chrome::ListRoutes()
 {
@@ -2234,6 +2254,7 @@ void Chrome::ListRoutes()
 	Automation::AutomationProperties::SetName(Find(L"RouteGo"), unbox_value<hstring>(go));
 	if (!m_route) return;
 	bool const turns = Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value();
+	auto const streets = StreetsApart({ m_choices.begin(), m_choices.end() });
 	for (size_t i = 0; i < m_choices.size(); ++i)
 	{
 		auto const route = m_choices[i];
@@ -2264,7 +2285,7 @@ void Chrome::ListRoutes()
 		StackPanel top;
 		top.Orientation(Orientation::Horizontal);
 		top.Children().Append(time);
-		for (size_t r = 0; r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
+		for (size_t r = 0; m_mode == Cartograph::Maps::RouteMode::Car && r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
 		// What it could not keep clear of.
 		for (auto const& t : TraitsOf(route.Against()))
 		{
@@ -2290,7 +2311,9 @@ void Chrome::ListRoutes()
 		aside.HorizontalAlignment(HorizontalAlignment::Right);
 		aside.VerticalAlignment(VerticalAlignment::Center);
 		auto const profile = route.Profile();
-		bool const hills = chosen && climbs && profile.Size() > 2;
+		float low = 1e9f, high = -1e9f;
+		if (chosen && climbs) for (auto const& p : profile) { low = std::min(low, p.Y); high = std::max(high, p.Y); }
+		bool const hills = high - low >= 40; // the numbers say enough about a flat one
 		double const clear = hills ? 24 : band.empty() ? 0 : 8; // of the band, or of the profile
 		aside.Margin({ 0, 0, 0, clear });
 		StackPanel both;
@@ -2298,7 +2321,13 @@ void Chrome::ListRoutes()
 		both.Margin({ 0, 0, 0, clear });
 		both.Children().Append(top);
 		length.VerticalAlignment(VerticalAlignment::Center);
-		(chosen ? both : top).Children().Append(length); // the others take one line, so that four fit on a phone
+		TextBlock street;
+		street.Text(streets[i]);
+		street.FontSize(13);
+		street.TextTrimming(TextTrimming::CharacterEllipsis);
+		street.Margin({ 0, 0, 64, 0 }); // of the time at the right
+		if (!streets[i].empty()) both.Children().Append(street);
+		(chosen ? both : top).Children().Append(length); // the others are lower, so that four fit on a phone
 		Grid stripes;
 		stripes.Height(4);
 		stripes.VerticalAlignment(VerticalAlignment::Bottom);
@@ -2318,14 +2347,12 @@ void Chrome::ListRoutes()
 		line.Children().Append(stripes);
 		if (hills)
 		{
-			float low = profile.GetAt(0).Y, high = low;
-			for (auto const& p : profile) { low = std::min(low, p.Y); high = std::max(high, p.Y); }
 			Shapes::Polygon shape;
 			shape.Points().Append({ 0, high - low });
 			for (auto const& p : profile) shape.Points().Append({ p.X, high - p.Y });
 			shape.Points().Append({ profile.GetAt(profile.Size() - 1).X, high - low });
 			shape.Stretch(Stretch::Fill);
-			shape.Height(std::clamp((high - low) / 4., 2., 20.)); // a flat way looks flat
+			shape.Height(std::min((high - low) / 4., 20.));
 			shape.VerticalAlignment(VerticalAlignment::Bottom);
 			shape.Fill(Find<Button>(L"RouteGo").Background());
 			shape.Opacity(0.5);
@@ -2333,10 +2360,10 @@ void Chrome::ListRoutes()
 		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(hills ? 88 : chosen ? 72 : 48);
+		row.Height((hills ? 88 : chosen ? 72 : 48) + (chosen && !streets[i].empty() ? 16 : 0));
 		row.Opacity(chosen ? 1 : 0.7);
 		row.Content(line);
-		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()));
+		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", " + streets[i]));
 		row.Click([this, i](auto&&, auto&&) { Choose(i); });
 		list.Children().Append(row);
 	}
@@ -2592,14 +2619,14 @@ fire_and_forget Chrome::TellHours(std::vector<std::pair<Button, Cartograph::Maps
 	}
 }
 
-void Chrome::Show(double south, double west, double north, double east)
+void Chrome::Show(double south, double west, double north, double east, double most)
 {
 	constexpr double pi = 3.14159265358979;
 	auto const down = [](double latitude) { return 0.5 - std::asinh(std::tan(latitude * pi / 180)) / (2 * pi); };
 	double const aside = m_wide ? m_sheet.ActualWidth() + 12 : 0, below = m_wide ? 0 : m_sheet.ActualHeight() + 32, top = m_top + 16; // clear of the scale and the clock
 	double const tools = m_right + 60; // the buttons at the right
 	double const width = std::max(60.0, m_root.ActualWidth() - aside - tools - 48), height = std::max(60.0, m_root.ActualHeight() - below - top - 64);
-	double const zoom = std::clamp(std::log2(std::min(width / std::max(1e-9, (east - west) / 360), height / std::max(1e-9, down(south) - down(north))) / 512), 2.0, 17.0);
+	double const zoom = std::clamp(std::log2(std::min(width / std::max(1e-9, (east - west) / 360), height / std::max(1e-9, down(south) - down(north))) / 512), 2.0, most);
 	double const world = 512 * std::exp2(zoom);
 	// The middle of the free part goes to the middle of the area.
 	double const x = (west + east) / 2 - (aside - tools) / 2 / world * 360, y = (down(south) + down(north)) / 2 + (below - top) / 2 / world;
