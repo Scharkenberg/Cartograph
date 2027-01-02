@@ -1,4 +1,5 @@
 #include "Marks.h"
+#include <utility>
 
 namespace carto
 {
@@ -110,10 +111,10 @@ namespace carto
 		auto const plane = [&](Point p) { return Point{ (p.x - camera.center.x) * scale, (p.y - camera.center.y) * scale }; };
 		auto const [u0, v0, u1, v1] = Cell(MarkShape::Bar);
 		float const u = (u0 + u1) / 2;
+		double const c = std::cos(camera.bearing), s = std::sin(camera.bearing), lean = std::cos(camera.pitch);
 		auto const stroke = [&](Point a, Point b, double half, MarkColor color, bool plain = false) {
 			// Across the line as the screen shows it, leaving out what the perspective adds.
-			double const c = std::cos(camera.bearing), s = std::sin(camera.bearing), dx = b.x - a.x, dy = b.y - a.y;
-			double const x = dx * c + dy * s, y = (-dx * s + dy * c) * std::cos(camera.pitch), l = std::hypot(x, y);
+			double const dx = b.x - a.x, dy = b.y - a.y, x = dx * c + dy * s, y = (-dx * s + dy * c) * lean, l = std::hypot(x, y);
 			if (l < 1e-6) return;
 			for (int k = 0; k < 4; ++k)
 			{
@@ -122,26 +123,37 @@ namespace carto
 				out.push_back({ float(at.x), float(at.y), float(-y / l * side + x / l * on), float(x / l * side + y / l * on), u, k & 2 ? v1 : v0, 0, uint8_t(color), plain });
 			}
 		};
-		// A tilted map shows more than its own size ahead.
-		double const reach = std::hypot(camera.width, camera.height) * (0.5 + 2 * std::sin(camera.pitch));
+		// What the screen shows of the world, and a bit around it.
+		double const edge = 24 * dpi / scale;
+		Point low = camera.center, high = camera.center;
+		for (auto const& corner : { Point{ 0, 0 }, Point{ camera.width, 0 }, Point{ camera.width, camera.height }, Point{ 0, camera.height } })
+		{
+			Point const p = camera.ToWorld(corner);
+			low = { std::min(low.x, p.x), std::min(low.y, p.y) };
+			high = { std::max(high.x, p.x), std::max(high.y, p.y) };
+		}
+		auto const seen = [&](Point a, Point b) {
+			return (a.x < high.x + edge || b.x < high.x + edge) && (a.x > low.x - edge || b.x > low.x - edge) && (a.y < high.y + edge || b.y < high.y + edge) && (a.y > low.y - edge || b.y > low.y - edge);
+		};
 		auto const way = [&](std::vector<Point> const& points, MarkColor color, double least, size_t most, size_t first = 0, Point const* from = nullptr) {
+			if (first >= points.size()) return;
 			double const wide = (guided ? 9 : 5) * dpi, half = wide / 2 * MarkCell / 20; // the bar fills 20 of its rows
-			Point last = points.empty() ? Point{} : plane(from ? *from : points[std::min(first, points.size() - 1)]);
+			Point start = from ? *from : points[first], last = plane(start);
 			double before = 0;
 			size_t count = 0;
-			for (size_t i = first + 1; i < points.size() && count < most; ++i)
+			bool away = false;
+			for (size_t i = first + 1; i < points.size() && count < most; start = points[i++])
 			{
+				if (!seen(start, points[i])) { away = true; continue; } // most of a long route, in every frame
+				if (std::exchange(away, false)) last = plane(start);
 				Point const p = plane(points[i]);
-				if (std::hypot(p.x - last.x, p.y - last.y) < least * dpi && i + 1 < points.size()) continue;
-				bool const seen = std::min(last.x, p.x) < reach && std::max(last.x, p.x) > -reach && std::min(last.y, p.y) < reach && std::max(last.y, p.y) > -reach;
-				if (seen)
-				{
-					double const now = std::atan2(p.y - last.y, p.x - last.x);
-					if (std::abs(std::remainder(now - before, 2 * Pi)) > 0.15) AddMark(out, MarkShape::Disc, last, wide / DiscShare, color, 0, 0, true);
-					stroke(last, p, half, color, true);
-					before = now;
-					++count;
-				}
+				double const dx = p.x - last.x, dy = p.y - last.y;
+				if (dx * dx + dy * dy < least * least * dpi * dpi && i + 1 < points.size()) continue;
+				double const now = std::atan2(dy, dx);
+				if (std::abs(std::remainder(now - before, 2 * Pi)) > 0.15) AddMark(out, MarkShape::Disc, last, wide / DiscShare, color, 0, 0, true);
+				stroke(last, p, half, color, true);
+				before = now;
+				++count;
 				last = p;
 			}
 		};
@@ -158,7 +170,7 @@ namespace carto
 			{
 				Point const a = plane(r.line[i - 1]), b = plane(r.line[i]);
 				double const l = std::hypot(b.x - a.x, b.y - a.y), step = 9 * dpi;
-				if (std::min(a.x, b.x) > reach || std::max(a.x, b.x) < -reach || std::min(a.y, b.y) > reach || std::max(a.y, b.y) < -reach) continue;
+				if (!seen(r.line[i - 1], r.line[i])) continue;
 				for (; left < l && count < 300; left += step, ++count) AddMark(out, MarkShape::Disc, { a.x + (b.x - a.x) * left / l, a.y + (b.y - a.y) * left / l }, 5.5 * dpi / DiscShare, color);
 				left -= l;
 			}
@@ -171,7 +183,7 @@ namespace carto
 			{
 				bool const end = !i || i + 1 == r.stops.size(); // where someone gets on or off
 				Point const at = plane(r.stops[i]);
-				if (!end && (std::hypot(at.x - last.x, at.y - last.y) < 16 * dpi || std::abs(at.x) > reach || std::abs(at.y) > reach)) continue;
+				if (!end && (std::hypot(at.x - last.x, at.y - last.y) < 16 * dpi || !seen(r.stops[i], r.stops[i]))) continue;
 				last = at;
 				AddMark(out, MarkShape::Disc, at, (end ? 14 : 8) * dpi / DiscShare, color, 0, 0, !end);
 				AddMark(out, MarkShape::Disc, at, (end ? 8 : 4) * dpi / DiscShare, MarkColor::White, 0, 0, true);
