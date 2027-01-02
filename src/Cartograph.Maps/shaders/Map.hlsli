@@ -5,7 +5,7 @@ cbuffer Draw : register(b0)
 	float4 color;             // line color; for names the halo's
 	float4 size;              // line: x = half width in tile units. Walls: x = tile units to a meter, y = nearest depth. Names: x = scale, yz = shift of the anchors
 	float4 turn;              // names: cos and sin of the turn since they were placed, pixel to clip x and y
-	float4 palette[31];       // fills, or the colors of names
+	float4 palette[34];       // fills, or the colors of names
 };
 
 float4 Project(float2 p)

@@ -266,6 +266,9 @@ namespace carto
 		constexpr uint32_t rides[]{ 0, 0xD0342C, 0x2E8B3D, 0x2F6FDE, 0xE0701A, 0x8E4FC2, 0x1593B5, 0x6D7580 }; // as in the app's LineColor
 		for (size_t i = 1; i < std::size(rides); ++i) m_constants.palette[size_t(MarkColor::Rides) + i] = Ride(rides[i]);
 		m_constants.palette[size_t(MarkColor::Rides)] = theme.mutedText;
+		m_constants.palette[size_t(MarkColor::SignBlue)] = Ride(0x0052A5); // as in the app's Shield
+		m_constants.palette[size_t(MarkColor::SignYellow)] = Ride(0xFAC800);
+		m_constants.palette[size_t(MarkColor::SignInk)] = {};
 		auto const draw = [&](ID3D11Buffer* vertices, size_t count, Point center, double zoom, double bearing) {
 			uint32_t const stride = sizeof(LabelVertex), offset = 0;
 			c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);

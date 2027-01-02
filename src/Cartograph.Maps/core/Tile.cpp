@@ -395,10 +395,10 @@ namespace carto
 		}
 
 		// Most of a tile's keys are names in other languages.
-		enum class Key : uint8_t { Class, Subclass, Brunnel, AdminLevel, Maritime, Intermittent, Rank, Name, Number, Kind, Detail, Cuisine, MinZoom, Population, Tunnel, Height, Bottom, Outline, Other };
+		enum class Key : uint8_t { Class, Subclass, Brunnel, AdminLevel, Maritime, Intermittent, Rank, Name, Number, Kind, Detail, Cuisine, MinZoom, Population, Tunnel, Height, Bottom, Outline, Ref, Other };
 		Key KeyOf(std::string_view text)
 		{
-			constexpr std::string_view known[]{ "class", "subclass", "brunnel", "admin_level", "maritime", "intermittent", "rank", "name", "housenumber", "kind", "kind_detail", "cuisine", "min_zoom", "population_rank", "is_tunnel", "render_height", "render_min_height", "hide_3d" };
+			constexpr std::string_view known[]{ "class", "subclass", "brunnel", "admin_level", "maritime", "intermittent", "rank", "name", "housenumber", "kind", "kind_detail", "cuisine", "min_zoom", "population_rank", "is_tunnel", "render_height", "render_min_height", "hide_3d", "ref" };
 			static_assert(std::size(known) == size_t(Key::Other));
 			if (text == "addr_housenumber") return Key::Number;
 			if (text == "height") return Key::Height; // the Protomaps schema's word
@@ -433,7 +433,7 @@ namespace carto
 				Attributes a;
 				Protomaps p;
 				std::string_view layer = layerName;
-				std::string_view name, number;
+				std::string_view name, number, ref;
 				int rank = 50;
 				double height = 5, bottom = 0;
 				uint64_t type = 0;
@@ -468,6 +468,7 @@ namespace carto
 							case Key::Height: height = value.real; break;
 							case Key::Bottom: bottom = value.real; break;
 							case Key::Outline: if (value.number) height = 0; break; // its parts are there, too
+							case Key::Ref: ref = value.text; break;
 							case Key::Other: break;
 							}
 						}
@@ -512,6 +513,19 @@ namespace carto
 				// In the Protomaps schema a road carries its own name.
 				bool const namedRoad = !p.kind.empty() && layer == "transportation";
 				Text const text = TextFor(namedRoad ? "transportation_name" : layer, a);
+				if (text == Text::MajorRoad && type == 2 && !ref.empty())
+				{
+					ref = ref.substr(0, ref.find(';'));
+					ReadGeometry(geometry, extent, parts, false);
+					if (ref.size() <= 8) for (auto& way : parts)
+					{
+						DropRepeats(way, false);
+						if (way.size() < 2) continue;
+						Name n{ Text::RoadNumber, ref[0] == 'A' ? 0 : ref[0] == 'B' ? 1 : 2, std::string(ref), {} };
+						for (auto const& at : way) n.line.push_back({ float(at[0]), float(at[1]) });
+						out.mesh.names.push_back(std::move(n));
+					}
+				}
 				if (text != Text::None && !name.empty() && type != 3)
 				{
 					ReadGeometry(geometry, extent, parts, type == 1);

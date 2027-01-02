@@ -87,6 +87,13 @@ namespace carto
 		}
 	}
 
+	void AddPlate(std::vector<LabelVertex>& out, Point anchor, double left, double top, double right, double bottom, MarkColor color)
+	{
+		auto const [u0, v0, u1, v1] = Cell(MarkShape::Disc);
+		for (int i = 0; i < 4; ++i) // the middle of the disc is ink all over
+			out.push_back({ float(anchor.x), float(anchor.y), float(i & 1 ? right : left), float(i & 2 ? bottom : top), (u0 + u1) / 2, (v0 + v1) / 2, 0, uint8_t(color), 1 });
+	}
+
 	std::optional<uint32_t> Marks::OtherAt(Point at, double within) const
 	{
 		auto const Away = [&](std::vector<Point> const& line) {

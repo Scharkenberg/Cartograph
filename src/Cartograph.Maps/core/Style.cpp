@@ -96,6 +96,7 @@ namespace carto
 			{ 13, 10, 17, false, false },// Village
 			{ 13, 11, 17, false, false },// Suburb
 			{ 12, 13, 18, false, false },// Quarter
+			{ 11, 7, 20, true, false },  // RoadNumber: of motorways; the others begin further in
 			{ 12, 3, 20, false, true },  // Water
 			{ 12, 12, 20, false, false },// MajorRoad
 			{ 11.5f, 14.5, 20, false, false },// Road
@@ -221,7 +222,7 @@ namespace carto
 
 	std::string_view KindName(Text kind)
 	{
-		static constexpr std::array<std::string_view, size_t(Text::Count)> names{ "", "country", "state", "city", "town", "village", "suburb", "neighborhood", "water", "road", "road", "place", "house" };
+		static constexpr std::array<std::string_view, size_t(Text::Count)> names{ "", "country", "state", "city", "town", "village", "suburb", "neighborhood", "", "water", "road", "road", "place", "house" };
 		return names[size_t(kind)];
 	}
 }

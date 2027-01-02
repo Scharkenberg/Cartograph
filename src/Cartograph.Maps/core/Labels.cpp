@@ -118,6 +118,7 @@ namespace carto
 		{
 			auto const& style = GetTextStyle(name.kind);
 			if (camera.zoom < style.minZoom || camera.zoom > style.maxZoom) continue;
+			if (name.kind == Text::RoadNumber && camera.zoom < (name.rank == 0 ? 7 : name.rank == 1 ? 9.5 : 12)) continue;
 			candidates.push_back({ &name, tile.id, double(name.kind) * 100 + name.rank });
 		}
 		// Ties are broken by the text, so that the choice does not depend on which tile came first.
@@ -135,7 +136,7 @@ namespace carto
 		auto const repeated = [&](Candidate const& c, Point p) {
 			auto const it = placed.find(c.name->text);
 			if (it == placed.end()) return false;
-			double const apart = (c.name->kind >= Text::Water ? 260 : 1e9) * dpi;
+			double const apart = (c.name->kind >= Text::RoadNumber ? 260 : 1e9) * dpi;
 			return std::any_of(it->second.begin(), it->second.end(), [&](Point o) { return std::hypot(o.x - p.x, o.y - p.y) < apart; });
 		};
 
@@ -356,6 +357,7 @@ namespace carto
 			Shape const& shape = shaper.Get(c.name->text, style.strong, false);
 			double const width = shape.width * size;
 			if (shape.glyphs.empty()) continue;
+			bool const isNumber = c.name->kind == Text::RoadNumber;
 
 			auto const along = [&](double d, Point& direction) {
 				for (size_t i = 1; ; ++i)
@@ -385,6 +387,25 @@ namespace carto
 				Point direction;
 				Point const center = along(middle, direction), at = camera.ToScreen(world(center));
 				if (!onScreen(at) || repeated(c, at)) continue;
+				if (isNumber)
+				{
+					// As on the road: white on blue, black on yellow or on white, with a thin rim. Its edges are on whole pixels.
+					double const rim = std::max(1.0, std::round(dpi)), hw = std::round(width / 2 + 4 * dpi), hh = std::round(size * 0.62), x = std::round(at.x) - at.x, y = std::round(at.y) - at.y;
+					Box const box{ at.x - hw - rim, at.y - hh - rim, at.x + hw + rim, at.y + hh + rim };
+					if (!taken.Free(box)) continue;
+					taken.Take(box);
+					auto const ink = c.name->rank == 0 ? MarkColor::White : MarkColor::SignInk;
+					AddPlate(out.vertices, center, x - hw - rim, y - hh - rim, x + hw + rim, y + hh + rim, ink);
+					AddPlate(out.vertices, center, x - hw, y - hh, x + hw, y + hh, c.name->rank == 0 ? MarkColor::SignBlue : c.name->rank == 1 ? MarkColor::SignYellow : MarkColor::White);
+					float top = 1e9f, bottom = -1e9f;
+					for (auto const& g : shape.glyphs) { top = std::min(top, g.y); bottom = std::max(bottom, g.y + g.height); }
+					double const down = y + std::round(-(top + bottom) / 2 * size);
+					for (auto const& g : shape.glyphs) for (int i = 0; i < 4; ++i)
+						out.vertices.push_back({ float(center.x), float(center.y), float((g.x + (i & 1 ? g.width : 0)) * size + x), float((g.y + (i & 2 ? g.height : 0)) * size + down), i & 1 ? g.u1 : g.u0, i & 2 ? g.v1 : g.v0, 0, uint8_t(ink), 1 });
+					placed[c.name->text].push_back(at);
+					++out.names;
+					continue;
+				}
 				// Where a tilted map is pressed together, the letters take more of the way.
 				auto const [look, pressed] = seen(center, direction);
 				double const stretch = 1 / std::max(pressed, 0.2);

@@ -40,7 +40,7 @@ namespace carto
 		std::unordered_set<std::string_view> roads;
 		for (auto const& n : mesh.names)
 		{
-			if (n.line.empty() || n.text.size() > 200) continue;
+			if (n.line.empty() || n.text.size() > 200 || n.kind == Text::RoadNumber) continue;
 			bool const road = n.kind == Text::Road || n.kind == Text::MajorRoad;
 			if (road && (!near || !roads.insert(n.text).second)) continue;
 			auto const& p = n.line[n.line.size() / 2];
