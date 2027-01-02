@@ -315,6 +315,12 @@ namespace winrt::Cartograph::Maps::implementation
 		if (m_engine) m_engine->SetNotes(m_notes);
 	}
 
+	void MapView::TextSize(double value)
+	{
+		m_settings.textSize = std::clamp(value, 0.7, 1.5);
+		if (m_engine) m_engine->SetTextSize(m_settings.textSize);
+	}
+
 	void MapView::Layers(MapLayers value)
 	{
 		m_settings.layers = static_cast<uint32_t>(value);

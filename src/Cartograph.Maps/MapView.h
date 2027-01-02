@@ -126,6 +126,8 @@ namespace winrt::Cartograph::Maps::implementation
 		Energies CarRunsOn() const { return static_cast<Energies>(m_settings.highlight.energies); }
 		void CarRunsOn(Energies value);
 		void ShowPrices(array_view<Spot const> prices);
+		double TextSize() const { return m_settings.textSize; }
+		void TextSize(double value);
 		MapLayers Layers() const { return static_cast<MapLayers>(m_settings.layers); }
 		void Layers(MapLayers value);
 		MapOrigin Origin() const { return static_cast<MapOrigin>(m_origin); }

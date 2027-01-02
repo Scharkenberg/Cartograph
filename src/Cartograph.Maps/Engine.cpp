@@ -543,7 +543,7 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, transport = m_transport, nearby = m_nearby, notes = m_notes, before = m_shownNames, whole](auto&&) mutable {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, textSize = m_settings.textSize, regions = m_regions, transport = m_transport, nearby = m_nearby, notes = m_notes, before = m_shownNames, whole](auto&&) mutable {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
@@ -605,7 +605,7 @@ namespace carto
 					if (isNew) it->second = transport->Find({ (tile.id.x + p.x / double(TileExtent)) * side, (tile.id.y + p.y / double(TileExtent)) * side }, std::string(tile.mesh->NameOf(p)), std::string(tile.mesh->KindOf(p))).has_value();
 					return it->second;
 				};
-				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced, pin);
+				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced, pin, textSize);
 				shown = MarkFresh(set, *before);
 				changed = glyphs->TakeChanged();
 				if (whole) changed = { 0, Glyphs::AtlasSize };

@@ -126,7 +126,7 @@ namespace carto
 		return keys;
 	}
 
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes, std::function<bool(NamedTile const&, Poi const&)> const& replaced, std::optional<Point> open)
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes, std::function<bool(NamedTile const&, Poi const&)> const& replaced, std::optional<Point> open, double textSize)
 	{
 		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {}, {} };
 		double const scale = camera.Scale(), dpi = camera.dpi;
@@ -323,7 +323,7 @@ namespace carto
 				signs.push_back(std::move(sign));
 			}
 			if (signs.empty()) return;
-			double const size = PixelSize({ .size = 9 }, dpi), gap = std::round(2 * dpi), high = std::round(size * 1.3), row = high + gap;
+			double const size = PixelSize({ .size = 9 }, dpi * textSize), gap = std::round(2 * dpi), high = std::round(size * 1.3), row = high + gap;
 			struct Piece { Shape const* shape; double left, top, width; uint8_t color; }; // in pixels from the corner of them all; a color: that of its plate
 			auto const wide = [&](Shape const& shape) { return std::max(high, std::round(shape.width * size + 6 * dpi)); };
 			for (bool const goals : { true, false })
@@ -393,7 +393,7 @@ namespace carto
 			}
 		};
 		auto const nameDots = [&](bool main) {
-			double const size = PixelSize(placeStyle, dpi);
+			double const size = PixelSize(placeStyle, dpi * textSize);
 			std::unordered_map<std::string, std::vector<Point>> stops; // where their names are
 			for (auto const& d : dots)
 			{
@@ -453,7 +453,7 @@ namespace carto
 			if (!dotted && c.importance >= double(Text::Water) * 100) { dotted = true; placeDots(); nameDots(true); }
 			if (out.names >= 120) break;
 			auto const& style = GetTextStyle(c.name->kind);
-			double const side = scale / std::exp2(c.tile.z), size = PixelSize(style, dpi);
+			double const side = scale / std::exp2(c.tile.z), size = PixelSize(style, dpi * textSize);
 			Point const origin{ c.tile.x * side - camera.center.x * scale, c.tile.y * side - camera.center.y * scale };
 			auto const plane = [&](TilePoint p) { return Point{ origin.x + p.x * side / TileExtent, origin.y + p.y * side / TileExtent }; };
 			uint8_t const color = style.onWater ? 2 : c.name->kind >= Text::Quarter ? 1 : 0;
@@ -594,7 +594,7 @@ namespace carto
 		}
 		for (auto const& [text, at] : numbers) add(text, { (at.x - camera.center.x) * scale, (at.y - camera.center.y) * scale });
 		std::sort(houses.begin(), houses.end(), [](House const& a, House const& b) { return std::tuple(Mix(a.text), a.anchor.x, a.anchor.y) < std::tuple(Mix(b.text), b.anchor.x, b.anchor.y); });
-		double const size = PixelSize(style, dpi);
+		double const size = PixelSize(style, dpi * textSize);
 		// From further out they stand closer together than one can read, so fewer are shown.
 		double const apart = std::clamp(17 - camera.zoom, 0., 1.5) * 8 * dpi;
 		auto const color = uint8_t(camera.zoom < 17 ? MarkColor::Faint : MarkColor::Muted);

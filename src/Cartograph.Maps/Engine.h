@@ -17,7 +17,7 @@
 
 namespace carto
 {
-	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Wanted highlight; uint32_t layers = Layers::Usual; bool avoidsCarto{}; }; // the highlight's energies count for the layer, too
+	struct Settings { winrt::hstring key; bool dark = true; bool basic = false; Wanted highlight; uint32_t layers = Layers::Usual; bool avoidsCarto{}; double textSize = 1; }; // the highlight's energies count for the layer, too
 
 	// One position of someone who is guided, and how the map shows it. Angles in radians; x and y are shares of the map's size.
 	struct GuideStep { Point at; double heading{}; size_t passed{}; bool onRoute{}; double zoom{}, bearing{}, pitch{}, x{ 0.5 }, y{ 0.7 }, seconds{ 1 }; };
@@ -43,6 +43,7 @@ namespace carto
 		// What the user marks. Positions never go into the log.
 		void SetHighlight(Wanted w) { Post([this, w] { m_settings.highlight = w; m_dirty = m_namesStale = true; }); }
 		void SetNotes(std::vector<Note> notes) { Post([this, notes = std::make_shared<std::vector<Note> const>(std::move(notes))] { m_notes = notes; m_dirty = m_namesStale = true; }); }
+		void SetTextSize(double size) { Post([this, size] { m_settings.textSize = size; m_dirty = m_namesStale = true; }); }
 		void SetLayers(uint32_t layers) { Post([this, layers] { m_settings.layers = layers; m_dirty = m_namesStale = true; }); }
 		void SetPin(std::optional<Point> at, bool platforms);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
