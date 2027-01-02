@@ -35,6 +35,10 @@ The app keeps the logs of its last 8 runs, and opens with the log after a crash.
 - **Navigation**: `Guidance` turns positions into steps, `Guide` moves the map along. `AvoidsCarto` leaves CARTO's tiles out meanwhile, as its public terms forbid navigation in vehicles.
 - **Tracks**: `ShowTracks` draws them. The app records them as `.gpx` files in `LocalState\tracks`.
 
+## Links and files
+
+The app opens `geo:`, `ms-drive-to:` and `ms-walk-to:` links; the start of such a route stays empty. Any place can be a tile on Start. The search also reads coordinates and links of other maps (`Points.h`). Saved places go to a `.gpx` file and come back from one (`Gpx.h`).
+
 ## Services
 
 | Service | For | Its terms |
