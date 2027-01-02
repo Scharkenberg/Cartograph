@@ -267,6 +267,11 @@ namespace carto
 			if (goals.size() > 1 && goals[0].first * 5 < sum * 3) one.toward += " / " + goalOf(goals[1].second, p.by);
 			all.push_back(std::move(one));
 		}
+		// Trains whose track isn't known yet have a place of their own in the timetable, where nobody can wait. It is no platform; its departures stay with the stop.
+		auto const onRails = [](Platform const& p) { return p.by != Vehicle::Walk && p.by <= Vehicle::Subway; };
+		std::set<std::string> onTracks;
+		for (auto const& p : all) if (onRails(p) && !p.code.empty()) for (auto const& l : p.lines) onTracks.insert(l.name);
+		std::erase_if(all, [&](Platform const& p) { return onRails(p) && p.code.empty() && !p.lines.empty() && std::all_of(p.lines.begin(), p.lines.end(), [&](StopLine const& l) { return onTracks.contains(l.name); }); });
 		auto const number = [](std::string const& code) { return code.empty() ? 1000 : code[0] >= '0' && code[0] <= '9' ? std::atoi(code.c_str()) : 500; };
 		std::stable_sort(all.begin(), all.end(), [&](Platform const& a, Platform const& b) { return std::tuple(number(a.code), a.code, a.toward) < std::tuple(number(b.code), b.code, b.toward); });
 		return all;
