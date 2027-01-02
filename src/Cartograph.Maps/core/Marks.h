@@ -10,17 +10,18 @@
 
 namespace carto
 {
-	constexpr int AtlasSize = 1024, MarkCell = 64; // pixels
+	constexpr int AtlasSize = 1024, MarkCell = 64, MarkRows = 2 * MarkCell; // pixels
 
 	// The anchor lies on the map, in pixels from LabelSet::center at LabelSet::zoom. The offset is in screen pixels;
 	// with turns set it turns with the map. Plain ones have no halo, so that the pieces of a line don't rub out each other's ends.
 	struct LabelVertex { float ax, ay, ox, oy, u, v; uint8_t turns, color, plain{}, fresh{}; }; // fresh: fades in
 
-	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Pump, Bolt, Molecule, Count };
+	enum class MarkShape : uint8_t { Disc, Pin, Arrow, Bar, Traveler, Pump, Bolt, Molecule, Bus, Train, Fork, Cup, Bag, Bed, Cross, Church, Columns, Tree, Camera, Letter, Count }; // from Pump on for kinds of places
+	std::optional<MarkShape> SymbolOf(Category category, std::string_view kind); // the same as in the app's lists, as far as it is no letter
 	enum class MarkColor : uint8_t { Text, Muted, Water, Accent, Here, Around, White, Other, Faint, Kinds, Rides = Kinds + 15, SignBlue = Rides + 8, SignYellow, SignInk, OnKind, Count }; // the palette of the shader; Kinds: the kinds of places, from Food on; Rides: those of carto::Vehicle; then road numbers, and what stands on the color of a kind
 	constexpr double DiscShare = 44.0 / MarkCell; // how much of its square the disc fills
 
-	// Draws the shapes into the first MarkCell rows of the texture.
+	// Draws the shapes into the first MarkRows rows of the texture.
 	void DrawMarkShapes(uint8_t* pixels);
 
 	// A square around a place on the map, turned on the screen by an angle.
