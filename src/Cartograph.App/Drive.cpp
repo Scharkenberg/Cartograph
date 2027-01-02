@@ -534,6 +534,10 @@ void Drive::Tell(GuidanceCall call)
 	std::wstring text = Words(next, !now || (m_named != next && !end));
 	if (!now) text = L"In " + distance + (m_german ? L" " : L", ") + text;
 	m_named = uint32_t(next);
-	if (m_state.ThenAtOnce && next + 1 < m_steps.size()) text += (m_german ? L", dann " : L", then ") + Words(next + 1, false);
+	if (m_state.ThenAtOnce && next + 1 < m_steps.size())
+	{
+		auto const then = m_steps[next + 1].Turn;
+		text += (m_german ? L", dann " : L", then ") + Words(next + 1, then == RouteTurn::Arrive || then == RouteTurn::Stop);
+	}
 	Say(text);
 }
