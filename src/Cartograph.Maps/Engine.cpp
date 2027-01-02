@@ -602,7 +602,7 @@ namespace carto
 					if (isNew) it->second = transport->Find({ (tile.id.x + p.x / double(TileExtent)) * side, (tile.id.y + p.y / double(TileExtent)) * side }, std::string(tile.mesh->NameOf(p)), std::string(tile.mesh->KindOf(p))).has_value();
 					return it->second;
 				};
-				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced);
+				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced, pin);
 				changed = glyphs->TakeChanged();
 				if (whole) changed = { 0, Glyphs::AtlasSize };
 				auto const at = glyphs->Pixels().begin();

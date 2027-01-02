@@ -2,8 +2,11 @@
 #include "Cursor.h"
 #include "Region.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <limits>
+#include <map>
+#include <tuple>
 
 namespace carto
 {
@@ -116,7 +119,7 @@ namespace carto
 			for (uint32_t i = 0; i < m_patterns[p].count; ++i) m_visits[next[m_calls[m_patterns[p].first + i].stop]++] = { p, uint16_t(i) };
 		for (uint32_t s = 0; s < m_stops.size(); ++s) if (m_visitsAt[s] != m_visitsAt[s + 1]) m_cells[CellOf(m_stops[s].at)].push_back(s);
 
-		// What stops at a station, and its place: the one of its greatest platforms that is closest to their middle.
+		// What stops at a station, and its place: the middle of its greatest platforms.
 		for (auto& s : m_stations)
 		{
 			std::vector<Point> places;
@@ -130,8 +133,8 @@ namespace carto
 				if (by == s.by) places.push_back(m_stops[stop].at);
 			}
 			if (places.empty()) continue;
-			auto const apart = [&](Point p) { double sum = 0; for (auto const& o : places) sum += std::hypot(o.x - p.x, o.y - p.y); return sum; };
-			s.at = *std::min_element(places.begin(), places.end(), [&](Point a, Point b) { return apart(a) < apart(b); });
+			s.at = {};
+			for (auto const& p : places) s.at = { s.at.x + p.x / double(places.size()), s.at.y + p.y / double(places.size()) };
 		}
 
 		// A city is what the names of many stations begin with.
@@ -173,12 +176,81 @@ namespace carto
 	{
 		auto const end = std::min(name.find_first_of(" ,"), name.size()), rest = name.find_first_not_of(" ,", end);
 		// "Dresden Mitte" says more than "Mitte".
-		return rest != name.npos && name.size() - rest > 5 && name[rest] != '(' && m_cities.contains(name.substr(0, end)) ? name.substr(rest) : name;
+		return rest != name.npos && name.size() - rest > 5 && name[rest] != '(' && name.compare(rest, name.npos, "Bahnhof") && m_cities.contains(name.substr(0, end)) ? name.substr(rest) : name;
 	}
 
-	std::string_view Transit::KindOf(uint32_t station) const
+	std::string NameOf(std::string const& stop, Platform const& p)
 	{
-		switch (m_stations[station].by)
+		if (!p.code.empty()) return stop + (p.by <= Vehicle::Subway ? ", Track " : p.by == Vehicle::Ferry ? ", Pier " : ", Platform ") + p.code;
+		return p.toward.empty() ? stop : stop + ", to " + p.toward;
+	}
+
+	std::string StopOf(std::string_view name)
+	{
+		for (std::string_view const word : { ", Track ", ", Pier ", ", Platform ", ", to " })
+			if (auto const at = name.rfind(word); at != name.npos && at) return std::string(name.substr(0, at));
+		return std::string(name);
+	}
+
+	std::vector<Platform> Transit::PlatformsOf(uint32_t station) const
+	{
+		auto const& s = m_stations.at(station);
+		struct Place { Point at; std::set<std::string> codes; std::map<uint32_t, size_t> goals; Vehicle by; };
+		std::vector<Place> places;
+		for (uint32_t i = s.first; i < s.first + s.count; ++i)
+		{
+			auto const& stop = m_stops[i];
+			auto by = Vehicle::Walk;
+			std::map<uint32_t, size_t> goals; // what most of them go to
+			for (uint32_t v = m_visitsAt[i]; v < m_visitsAt[i + 1]; ++v)
+			{
+				auto const& p = m_patterns[m_visits[v].pattern];
+				if (auto const b = m_lines[p.line].by; by == Vehicle::Walk || b < by) by = b;
+				if (m_visits[v].call + 1u < p.count && p.toward != s.name)
+					for (uint32_t t = p.trips; t < p.trips + p.tripCount; ++t) goals[p.toward] += size_t(std::popcount(m_services[m_trips[t].service]));
+			}
+			if (by == Vehicle::Walk) continue;
+			auto const& code = m_names[stop.platform];
+			auto it = std::find_if(places.begin(), places.end(), [&](Place const& p) {
+				double const away = Meters(p.at, stop.at);
+				return away < 2 || (away < 15 && !code.empty() && p.codes.contains(code)); // two sources or lines of business have a stop each
+			});
+			if (it == places.end()) it = places.insert(places.end(), { stop.at, {}, {}, by });
+			if (!code.empty()) it->codes.insert(code);
+			it->by = std::min(it->by, by);
+			for (auto const& [goal, n] : goals) it->goals[goal] += n;
+		}
+		std::vector<Platform> all;
+		for (auto const& p : places)
+		{
+			Platform one{ p.at, {}, {}, p.by };
+			for (auto const& code : p.codes) one.code += (one.code.empty() ? "" : "/") + code;
+			if (!p.goals.empty()) one.toward = WithoutCity(m_names[std::max_element(p.goals.begin(), p.goals.end(), [](auto const& a, auto const& b) { return a.second < b.second; })->first]);
+			all.push_back(std::move(one));
+		}
+		auto const number = [](std::string const& code) { return code.empty() ? 1000 : code[0] >= '0' && code[0] <= '9' ? std::atoi(code.c_str()) : 500; };
+		std::stable_sort(all.begin(), all.end(), [&](Platform const& a, Platform const& b) { return std::tuple(number(a.code), a.code, a.toward) < std::tuple(number(b.code), b.code, b.toward); });
+		return all;
+	}
+
+	std::string const& Transit::CodeAt(Point at, std::string_view name) const
+	{
+		static std::string const none;
+		auto const wanted = StopKey(name);
+		std::string const* code = &none;
+		double least = 25;
+		for (auto const& n : Around(at, 25, 0))
+		{
+			auto const& stop = m_stops[n.stop];
+			auto const& s = m_stations[stop.station];
+			if (double const away = Meters(at, stop.at); away < least && MatchStop(wanted, StopKey(m_names[s.name]), StopKey(s.shortName))) { least = away; code = &m_names[stop.platform]; }
+		}
+		return *code;
+	}
+
+	std::string_view Transit::KindOf(Vehicle by)
+	{
+		switch (by)
 		{
 		case Vehicle::Train: case Vehicle::Suburban: case Vehicle::Subway: return "station";
 		case Vehicle::Tram: return "tram_stop";
@@ -214,13 +286,22 @@ namespace carto
 		for (uint32_t i = 0; i < m_stations.size(); ++i)
 		{
 			auto const& s = m_stations[i];
-			if (s.by == Vehicle::Walk) continue; // nothing stops there
-			double const px = (s.at.x - x) / side * TileExtent, py = (s.at.y - y) / side * TileExtent;
-			if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) continue;
-			auto const kind = KindOf(i);
-			size_t const name = std::min<size_t>(s.shortName.size(), 120);
-			to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), Category::Stops, 20, uint8_t(name), uint8_t(kind.size()), 0 });
-			to.poiText.append(s.shortName, 0, name).append(kind);
+			if (s.by == Vehicle::Walk || std::hypot(s.at.x - x - side / 2, s.at.y - y - side / 2) > side + 1000 * WorldPerMeter(s.at)) continue; // nothing stops there, or far away
+			auto const platforms = PlatformsOf(i);
+			// Told apart when the closest two are as far from each other as their signs are wide. The map has 512 pixels at zoom 0.
+			double least = 1;
+			for (size_t a = 0; a < platforms.size(); ++a) for (size_t b = 0; b < a; ++b) least = std::min(least, std::hypot(platforms[a].at.x - platforms[b].at.x, platforms[a].at.y - platforms[b].at.y));
+			auto const from = uint8_t(std::ceil(std::clamp(std::log2(18 / least / 512), 16.0, 18.0) * 4));
+			auto const add = [&](Point at, std::string const& name, std::string_view kind, uint8_t rank, std::string const& toward) {
+				double const px = (at.x - x) / side * TileExtent, py = (at.y - y) / side * TileExtent;
+				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) return;
+				size_t const length = std::min<size_t>(name.size(), 200);
+				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), Category::Stops, rank, uint8_t(length), uint8_t(kind.size()), from });
+				to.poiText.append(name, 0, length).append(kind);
+				if (rank == PlatformRank) to.poiText.append(toward).push_back('\0');
+			};
+			if (tile.z >= 14) for (auto const& p : platforms) add(p.at, carto::NameOf(s.shortName, platforms.size() > 1 ? p : Platform{ p.at, p.code, {}, p.by }), KindOf(p.by), PlatformRank, p.toward);
+			add(s.at, s.shortName, KindOf(i), 20, {});
 		}
 	}
 

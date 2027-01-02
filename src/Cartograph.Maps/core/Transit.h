@@ -61,6 +61,12 @@ namespace carto
 		std::string id; // of the trip, when it comes from the network
 	};
 
+	// Where people wait, as the map and the cards have it. Its place is never that of another one.
+	struct Platform { Point at; std::string code, toward; Vehicle by; };
+	// "Hennersdorf Erbgericht, Platform 1", or ", to Freiberg" where the source knows no number. Just the stop for its only one.
+	std::string NameOf(std::string const& stop, Platform const& platform);
+	std::string StopOf(std::string_view name); // the stop in such a name, or all of it
+
 	// "Gl. 14" is 14. What no sign at the stop says is empty: codes like "BW" for the western side of the road.
 	std::string PlatformOf(std::string_view code);
 
@@ -81,10 +87,18 @@ namespace carto
 		std::optional<uint32_t> Find(Point at, std::string_view name, std::string_view kind) const;
 		// Its name without the city, in which most stops begin with that: "Altmarkt" in Dresden, but "Hennersdorf Erbgericht".
 		std::string const& ShortName(uint32_t station) const { return m_stations[station].shortName; }
-		std::string_view KindOf(uint32_t station) const; // as in OpenStreetMap: "tram_stop"
+		static std::string_view KindOf(Vehicle by); // as in OpenStreetMap: "tram_stop"
+		std::string_view KindOf(uint32_t station) const { return KindOf(m_stations[station].by); }
 		std::string WithoutCity(std::string const& name) const;
 		std::set<std::string> const& Cities() const { return m_cities; }
-		// Each station as a place of the map.
+		// The places of a station where something stops. Those at the very same place are one, with all their numbers.
+		std::vector<Platform> PlatformsOf(uint32_t station) const;
+		// The number of the platform of this station at this place; empty when none is that close.
+		std::string const& CodeAt(Point at, std::string_view name) const;
+		// Each station as a place of the map, and each of its platforms. Poi::energies says from which zoom on, in quarters, the
+		// platforms take the place of the station, which is when they can be told apart. Their rank is
+		// PlatformRank, and behind their kind stands where most leave to, up to a zero.
+		static constexpr uint8_t PlatformRank = 21;
 		void AddStops(TileId tile, TileMesh& to) const;
 
 		// The stations that a stop on the map belongs to: those with its name around it, or else the closest one.

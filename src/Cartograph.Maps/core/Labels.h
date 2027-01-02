@@ -46,6 +46,7 @@ namespace carto
 
 	// Every place of the highlighted category gets a dot, and comes before all names. Else the layers say which places there are.
 	// `replaced` tells the stops that stand in a timetable, too, which has them in a tile of its own.
+	// At `open` is the pin: the platforms of a stop there are shown from any zoom on.
 	// House numbers come last; `numbers` are more than those of the tiles.
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight = {}, uint32_t layers = Layers::All, Numbers const& numbers = {}, std::vector<Note> const& notes = {}, std::function<bool(NamedTile const&, Poi const&)> const& replaced = {});
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight = {}, uint32_t layers = Layers::All, Numbers const& numbers = {}, std::vector<Note> const& notes = {}, std::function<bool(NamedTile const&, Poi const&)> const& replaced = {}, std::optional<Point> open = {});
 }
