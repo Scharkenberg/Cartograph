@@ -8,7 +8,6 @@
 #include "CrashLog.h"
 #include "Kinds.h"
 #include "LogPage.h"
-#include <stdexcept>
 #include <unknwn.h>
 #include <winrt/Cartograph.Maps.h>
 #include <winrt/Windows.ApplicationModel.Activation.h>
@@ -122,9 +121,6 @@ struct App : ApplicationT<App>
 		arguments = text;
 		crashlog::Write(L"app: launched at " + crashlog::Runs()[0] + L" " + arguments);
 		Describe();
-		crashlog::Write(L"app: trying a C++ exception");
-		try { throw std::runtime_error("test"); }
-		catch (std::exception const&) { crashlog::Write(L"app: C++ exceptions work"); }
 		// After a crash the log comes first, so that the map cannot end the app again before it was read.
 		if (crashlog::Runs().size() > 1 && !Has(L"map") && crashlog::EndedBadly(crashlog::Read(1))) ShowLog(1);
 		else ShowMap();

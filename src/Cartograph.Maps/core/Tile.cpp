@@ -174,7 +174,8 @@ namespace carto
 				for (uint32_t const i : mapbox::earcut<uint32_t>(rings)) part.indices.push_back(base + i);
 			}
 
-			static uint8_t Pack(double v) { return uint8_t(std::clamp(std::lround(v * 63) + 128L, 0L, 255L)); }
+			static uint8_t Pack(double v) { return uint8_t(std::clamp(int(v * 63 + 128.5), 0, 255)); }
+			static double Length(double x, double y) { return std::sqrt(x * x + y * y); } // hypot takes several times as long
 
 			// A strip along the points. Sharp bends end in two round ends, which together make a round corner.
 			void AddLine(Line line, std::array<int32_t, 2> const* p, size_t n, bool closed, bool round)
@@ -182,7 +183,7 @@ namespace carto
 				Part& part = parts[size_t(line)];
 				struct Dir { double x, y; };
 				auto const dir = [&](size_t i, size_t j) {
-					double const dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1], l = std::hypot(dx, dy);
+					double const dx = p[j][0] - p[i][0], dy = p[j][1] - p[i][1], l = Length(dx, dy);
 					return Dir{ dx / l, dy / l };
 				};
 				uint32_t last = 0; // the newest pair
@@ -208,7 +209,7 @@ namespace carto
 				};
 				auto const miter = [&](size_t i, Dir a, Dir b, double limit) {
 					double nx = -a.y - b.y, ny = a.x + b.x;
-					double const l = std::hypot(nx, ny);
+					double const l = Length(nx, ny);
 					if (l < 2 / limit && round) return false;
 					double const k = l < 1e-6 ? 0 : std::min(2 / l, limit) / l;
 					pair(i, nx * k, ny * k, 0, 0, 0);
@@ -323,10 +324,19 @@ namespace carto
 			while (closed && r.size() > 1 && r.front() == r.back()) r.pop_back();
 		}
 
+		// Most of a tile's keys are names in other languages.
+		enum class Key : uint8_t { Class, Subclass, Brunnel, AdminLevel, Maritime, Intermittent, Rank, Name, Number, Kind, Detail, Cuisine, MinZoom, Population, Tunnel, Other };
+		Key KeyOf(std::string_view text)
+		{
+			constexpr std::string_view known[]{ "class", "subclass", "brunnel", "admin_level", "maritime", "intermittent", "rank", "name", "housenumber", "kind", "kind_detail", "cuisine", "min_zoom", "population_rank", "is_tunnel" };
+			static_assert(std::size(known) == size_t(Key::Other));
+			return text == "addr_housenumber" ? Key::Number : Key(std::find(std::begin(known), std::end(known), text) - std::begin(known));
+		}
+
 		void ReadLayer(std::span<uint8_t const> data, Builder& out)
 		{
 			std::string_view layerName;
-			std::vector<std::string_view> keys;
+			std::vector<Key> keys;
 			std::vector<Value> values;
 			std::vector<std::span<uint8_t const>> features;
 			int extent = TileExtent;
@@ -334,7 +344,7 @@ namespace carto
 			{
 				if (r.field == 1) layerName = r.String();
 				else if (r.field == 2) features.push_back(r.Bytes());
-				else if (r.field == 3) keys.push_back(r.String());
+				else if (r.field == 3) keys.push_back(KeyOf(r.String()));
 				else if (r.field == 4) values.push_back(ReadValue(Reader(r.Bytes())));
 				else if (r.field == 5 && r.wire == 0) extent = int(std::clamp<uint64_t>(r.Varint(), 1, 65536));
 				else r.Skip();
@@ -362,23 +372,27 @@ namespace carto
 						{
 							uint64_t const k = t.Varint(), v = t.Varint();
 							if (k >= keys.size() || v >= values.size()) throw std::runtime_error("tile: bad tag");
-							auto const key = keys[size_t(k)];
 							auto const& value = values[size_t(v)];
-							if (key == "class") a.cls = value.text;
-							else if (key == "subclass") a.subclass = value.text;
-							else if (key == "brunnel") a.brunnel = value.text;
-							else if (key == "admin_level") a.adminLevel = int(value.number);
-							else if (key == "maritime") a.maritime = value.number != 0;
-							else if (key == "intermittent") a.intermittent = value.number != 0;
-							else if (key == "rank") rank = int(std::clamp<int64_t>(value.number, 0, 99));
-							else if (key == "name") name = value.text;
-							else if (key == "housenumber" || key == "addr_housenumber") number = value.text;
-							else if (key == "kind") p.kind = value.text;
-							else if (key == "kind_detail") p.detail = value.text;
-							else if (key == "cuisine") p.cuisine = value.text;
-							else if (key == "min_zoom") p.minZoom = int(std::clamp<int64_t>(value.number, 0, 99));
-							else if (key == "population_rank") p.population = int(std::clamp<int64_t>(value.number, 0, 99));
-							else if (key == "is_tunnel") p.tunnel = value.number != 0;
+							auto const small = [&] { return int(std::clamp<int64_t>(value.number, 0, 99)); };
+							switch (keys[size_t(k)])
+							{
+							case Key::Class: a.cls = value.text; break;
+							case Key::Subclass: a.subclass = value.text; break;
+							case Key::Brunnel: a.brunnel = value.text; break;
+							case Key::AdminLevel: a.adminLevel = int(value.number); break;
+							case Key::Maritime: a.maritime = value.number != 0; break;
+							case Key::Intermittent: a.intermittent = value.number != 0; break;
+							case Key::Rank: rank = small(); break;
+							case Key::Name: name = value.text; break;
+							case Key::Number: number = value.text; break;
+							case Key::Kind: p.kind = value.text; break;
+							case Key::Detail: p.detail = value.text; break;
+							case Key::Cuisine: p.cuisine = value.text; break;
+							case Key::MinZoom: p.minZoom = small(); break;
+							case Key::Population: p.population = small(); break;
+							case Key::Tunnel: p.tunnel = value.number != 0; break;
+							case Key::Other: break;
+							}
 						}
 					}
 					else if (r.field == 3 && r.wire == 0) type = r.Varint();
