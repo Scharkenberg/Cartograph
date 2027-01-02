@@ -821,8 +821,9 @@ void Chrome::ListTrips()
 	Find(L"RouteTools").Visibility(Visibility::Collapsed);
 	Find(L"RouteState").Visibility(Shown(m_trips.empty()));
 	if (m_trips.empty()) return;
-	for (size_t i = 0; i < m_trips.size(); ++i)
+	for (size_t place = 0; place < m_trips.size(); ++place)
 	{
+		size_t const i = m_tripArrive ? m_trips.size() - 1 - place : place; // the one that is there just in time comes first
 		auto const trip = m_trips[i];
 		bool const chosen = i == m_trip;
 		if (!chosen && m_legsOpen) continue; // its legs take their place
