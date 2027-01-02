@@ -387,13 +387,19 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 	}
 	Num(dir, blockCount); dir.insert(dir.end(), blocks.begin(), blocks.end());
 	Num(dir, wordCount); dir.insert(dir.end(), wordBlocks.begin(), wordBlocks.end());
-	auto const z = Zip(dir);
 	uint32_t roadsSize = 0;
 	auto const network = all.network.Make(inside, roadsSize);
+	// What came after the first version of the format; each is packed already.
+	std::vector<std::pair<string, Bytes>> const sections{};
+	Num(dir, sections.size());
+	uint64_t after = network.size();
+	for (auto const& [name, data] : sections) { Put(dir, name); Num(dir, after); Num(dir, data.size()); after += data.size(); }
+	auto const z = Zip(dir);
 	GuideHead const head{ GuideHead::Mark, day, uint32_t(z.size()), roadsSize, file.size() };
 	size_t const wordBytes = file.size() - itemBytes;
 	file.insert(file.end(), z.begin(), z.end());
 	file.insert(file.end(), network.begin(), network.end());
+	for (auto const& section : sections) file.insert(file.end(), section.second.begin(), section.second.end());
 	std::memcpy(file.data(), &head, sizeof head);
 	printf("%s: %zu roads with %zu addresses, %zu places, %zu of them with hours, phone or website; %zu towns, %zu kinds, %zu words, outline of %zu corners\n"
 		"  %.2f MB: places and addresses %.2f, words %.2f, directory %.3f\n", title.c_str(), roads, addresses, items.size() - roads, details, used.size(), kinds.size(), words.size(), corners,

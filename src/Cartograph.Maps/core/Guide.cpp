@@ -83,6 +83,19 @@ namespace carto
 			at += size;
 		}
 		if (at != head.at) throw std::runtime_error("damaged region data");
+		if (c.Ends()) return; // made before there were sections
+		for (uint32_t n = c.Count(); n; --n)
+		{
+			std::string name(c.Text());
+			uint64_t const from = head.at + head.size + c.Number();
+			m_sections.push_back({ std::move(name), { from, c.Small() } });
+		}
+	}
+
+	std::optional<Guide::Section> Guide::SectionOf(std::string_view name) const
+	{
+		for (auto const& [own, section] : m_sections) if (own == name) return section;
+		return {};
 	}
 
 	std::vector<uint8_t> Guide::Block(uint64_t at, uint32_t size) const { return Unzip(m_read(at, size)); }

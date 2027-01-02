@@ -6,6 +6,8 @@
 // its length and its bytes, and places are in steps of 2^-26 of the world, about half a meter.
 //   directory: name, outline (polygons of rings of steps from the point before), kinds, towns (name, x, y), item blocks
 //              (size, x, y, width, height), word blocks (size, first word). The blocks follow each other without gaps.
+//              Then, in files since 2027, the sections: name, place counted from the directory's end, size. They follow the
+//              roads (Roads.h); an app that does not know one of them leaves it alone.
 //   items:     in the order of a curve that keeps neighbors together, PerBlock in each block. x and y in the block, kind,
 //              name, town + 1; a road then has its postcode and its numbers (text, steps from the one before), any other place
 //              a byte that says which of address (street, number, postcode), hours, phone and website follow.
@@ -34,6 +36,7 @@ namespace carto
 		static constexpr uint32_t PerBlock = 128;
 		static constexpr double Steps = 1 << 26;
 
+		struct Section { uint64_t at; uint32_t size; };
 		using Read = std::function<std::vector<uint8_t>(uint64_t at, uint32_t size)>;
 		// Throws std::runtime_error when the file is none of these, and so do the others when it is damaged.
 		explicit Guide(Read read);
@@ -41,6 +44,8 @@ namespace carto
 		std::string const& Name() const { return m_name; }
 		uint32_t Day() const { return m_day; }
 		Outline const& Shape() const { return m_outline; }
+
+		std::optional<Section> SectionOf(std::string_view name) const; // where it is in the file, when it has one
 
 		// "prager str 12 dresden": every word can be cut off at its end, and a town or a house number may be among them.
 		std::vector<Found> Find(std::string_view query, Point center, size_t most) const;
@@ -80,6 +85,7 @@ namespace carto
 		std::vector<Town> m_towns;
 		std::vector<ItemBlock> m_items;
 		std::vector<WordBlock> m_words;
+		std::vector<std::pair<std::string, Section>> m_sections;
 	};
 
 	// The words of a folded text: letters and digits.
