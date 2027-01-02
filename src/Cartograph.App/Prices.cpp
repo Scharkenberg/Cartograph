@@ -6,7 +6,9 @@
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.Web.Http.h>
+#include <winrt/Windows.Web.Http.Filters.h>
 
 using namespace winrt;
 using namespace Windows::Data::Json;
@@ -17,7 +19,8 @@ using std::chrono::steady_clock;
 namespace
 {
 	constexpr double Radius = 10000, Inner = 6000; // meters: what is loaded, and how far the middle may move in it
-	constexpr std::chrono::seconds Fresh{ 300 }, Pause{ 61 }; // Tankerkönig asks for one request a minute at most
+	constexpr std::chrono::seconds Fresh{ 300 }, Pause{ 61 }, LongPause{ 900 }; // Tankerkönig asks for one request a minute at most, and refuses more than it likes
+	constexpr std::chrono::minutes Old{ 30 }; // from then on a price is not shown any more
 
 	struct Source { PriceSource is; double south, west, north, east; };
 	constexpr Source Sources[]{
@@ -50,11 +53,11 @@ namespace
 		static constexpr Column slovene[]{ { L"95", E5 | E10, L"95" }, { L"98", E5, L"98" }, { L"100", E5, L"100" }, { L"dizel", Diesel, L"Diesel" }, { L"dizel-premium", Diesel, L"Premium diesel" }, { L"hvo", 0, L"HVO" },
 			{ L"avtoplin-lpg", Lpg, L"LPG" }, { L"cng", Cng, L"CNG" } };
 		std::vector<Station> found;
-		if (source == 0 && !all.GetNamedBoolean(L"ok", false)) throw hresult_error(E_FAIL, L"refused, perhaps for its key"); // says why in words that can hold the key
 		for (auto const& item : all.GetNamedArray(source == 0 ? L"stations" : L"results"))
 		{
 			auto const o = item.GetObject();
-			Station s{ Number(o, L"lat"), Number(o, L"lng"), {}, &Sources[source].is, std::chrono::system_clock::now() };
+			Station s{ Number(o, L"lat"), Number(o, L"lng"), {}, &Sources[source].is, std::chrono::system_clock::now(), {} };
+			if (o.HasKey(L"isOpen") && o.GetNamedValue(L"isOpen").ValueType() == JsonValueType::Boolean) s.open = o.GetNamedBoolean(L"isOpen");
 			auto prices = o;
 			if (source == 1)
 			{
@@ -102,6 +105,39 @@ Prices::Prices()
 {
 	m_again.Interval(std::chrono::seconds(5));
 	m_again.Tick([this](auto&&, auto&&) { m_again.Stop(); if (auto const w = std::exchange(m_wanted, {})) Want(w->first, w->second); });
+	m_aging.Tick([this](auto&&, auto&&) { Age(); });
+}
+
+void Prices::SetKey(std::wstring key, std::optional<std::pair<double, double>> at)
+{
+	m_key = std::move(key);
+	std::erase_if(m_loads, [](Load const& l) { return l.source == &Sources[0].is; });
+	m_state[0] = PriceState::Unknown;
+	m_asked[0] = {}; // the limit is that of the other key
+	if (at && !m_key.empty())
+	{
+		// Where there is nothing to know, the middle of Berlin does.
+		auto const& s = Sources[0];
+		if (at->first < s.south || at->first > s.north || at->second < s.west || at->second > s.east) at = { 52.52, 13.405 };
+		m_asked[0] = steady_clock::now();
+		m_state[0] = PriceState::Asking;
+		Get(0, at->first, at->second);
+	}
+	if (changed) changed();
+}
+
+void Prices::Age()
+{
+	m_aging.Stop();
+	auto const now = steady_clock::now();
+	bool const gone = std::erase_if(m_loads, [&](Load const& l) { return now - l.at >= Old; }) > 0;
+	if (!m_loads.empty())
+	{
+		auto const first = std::min_element(m_loads.begin(), m_loads.end(), [](Load const& a, Load const& b) { return a.at < b.at; })->at;
+		m_aging.Interval(std::chrono::duration_cast<Windows::Foundation::TimeSpan>(first + Old - now) + std::chrono::seconds(1));
+		m_aging.Start();
+	}
+	if (gone && changed) changed();
 }
 
 void Prices::Want(double latitude, double longitude)
@@ -110,25 +146,55 @@ void Prices::Want(double latitude, double longitude)
 	for (size_t i = 0; i < std::size(Sources); ++i)
 	{
 		auto const& s = Sources[i];
-		if (latitude < s.south || latitude > s.north || longitude < s.west || longitude > s.east || (i == 0 && m_key.empty())) continue;
+		if (latitude < s.south || latitude > s.north || longitude < s.west || longitude > s.east || (i == 0 && (m_key.empty() || m_state[0] == PriceState::Refused))) continue;
 		if (std::any_of(m_loads.begin(), m_loads.end(), [&](Load const& l) { return l.source == &s.is && now - l.at < Fresh && Meters(l.latitude, l.longitude, latitude, longitude) < Inner; })) continue;
-		if (m_asked[i] != steady_clock::time_point{} && now - m_asked[i] < Pause)
+		if (m_asked[i] != steady_clock::time_point{} && now - m_asked[i] < (m_state[i] == PriceState::Limited ? LongPause : Pause))
 		{
-			if (m_failed[i]) continue; // without a network it waits for the user
+			if (m_state[i] != PriceState::Fine && m_state[i] != PriceState::Asking) continue; // after a failure it waits for the user
 			m_wanted = { latitude, longitude }; // only the last one that the user went to
 			if (!m_again.IsEnabled()) m_again.Start();
 			continue;
 		}
 		m_asked[i] = now;
+		m_state[i] = PriceState::Asking;
 		Get(i, latitude, longitude);
 	}
+}
+
+Windows::Foundation::IAsyncOperation<hstring> Prices::Ask(size_t source, std::wstring link)
+{
+	if (source == 0 && !pretend.empty())
+	{
+		if (pretend != L"fine") co_return hstring(pretend);
+		// One that is open, and has no E5, where it was asked for, and one that is closed.
+		double latitude = 0, longitude = 0;
+		swscanf_s(link.c_str() + link.find(L'?'), L"?lat=%lf&lng=%lf", &latitude, &longitude);
+		wchar_t text[500];
+		swprintf_s(text, LR"({"ok":true,"stations":[{"lat":%f,"lng":%f,"diesel":1.659,"e5":false,"e10":1.719,"isOpen":true},{"lat":%f,"lng":%f,"diesel":1.599,"e5":1.749,"e10":1.689,"isOpen":false}]})", latitude, longitude, latitude + 0.004, longitude);
+		co_return hstring(text);
+	}
+	using namespace Windows::Web::Http;
+	// Prices of the day before are no use, and a link with a key doesn't belong into a cache.
+	Filters::HttpBaseProtocolFilter filter;
+	filter.CacheControl().ReadBehavior(Filters::HttpCacheReadBehavior::MostRecent);
+	filter.CacheControl().WriteBehavior(Filters::HttpCacheWriteBehavior::NoCache);
+	HttpResponseMessage answer{ nullptr };
+	try { answer = co_await HttpClient(filter).GetAsync(Windows::Foundation::Uri(link)); }
+	catch (hresult_error const&) { co_return L"offline"; } // not its words: they can hold the link
+	auto const status = static_cast<int>(answer.StatusCode());
+	if (status == 429 || status == 503) co_return L"limit";
+	if (source == 0 && (status == 401 || status == 403)) co_return L"refused";
+	answer.EnsureSuccessStatusCode();
+	// By hand, because without a charset the letters would be read as Latin-1.
+	auto const bytes = co_await answer.Content().ReadAsBufferAsync();
+	co_return to_hstring(std::string_view(reinterpret_cast<char const*>(bytes.data()), bytes.Length()));
 }
 
 fire_and_forget Prices::Get(size_t source, double latitude, double longitude)
 {
 	Load load{ latitude, longitude, steady_clock::now(), {}, &Sources[source].is };
 	std::wstring const key = m_key;
-	bool failed = true;
+	auto state = PriceState::Failed;
 	try
 	{
 		wchar_t link[700];
@@ -139,28 +205,43 @@ fire_and_forget Prices::Get(size_t source, double latitude, double longitude)
 		// France gives a hundred at a time, and a large city has more.
 		for (int page = 0; page < 4; ++page)
 		{
-			auto const text = co_await Windows::Web::Http::HttpClient().GetStringAsync(Windows::Foundation::Uri(link + (page ? L"&offset=" + std::to_wstring(page * 100) : std::wstring())));
+			auto const text = co_await Ask(source, link + (page ? L"&offset=" + std::to_wstring(page * 100) : std::wstring()));
+			if (text == L"limit") { state = PriceState::Limited; break; }
+			if (text == L"refused" || text == L"offline") { state = text == L"refused" ? PriceState::Refused : PriceState::Offline; break; }
 			auto const all = JsonObject::Parse(text);
+			if (source == 0 && !all.GetNamedBoolean(L"ok", false))
+			{
+				// The message names what is wrong, and can hold the key: it is not written down.
+				std::wstring const why(all.GetNamedString(L"message", L""));
+				if (why.find(L"key") != why.npos || why.find(L"Key") != why.npos) state = PriceState::Refused;
+				break;
+			}
+			state = PriceState::Fine;
 			for (auto& s : Read(source, all)) load.stations.push_back(std::move(s));
 			if (source != 1 || all.GetNamedArray(L"results").Size() < 100) break;
 		}
-		failed = false;
 	}
 	catch (hresult_error const& e)
 	{
+		if (state == PriceState::Fine) state = PriceState::Failed;
 		wchar_t line[80];
 		swprintf_s(line, L"app: no prices from source %d, 0x%08X", int(source), static_cast<uint32_t>(e.code())); // not the link: it has the key and the place
 		crashlog::Write(line);
 	}
 	if (source == 0 && key != m_key) co_return;
-	m_failed[source] = failed;
-	if (failed) co_return;
+	m_state[source] = state;
+	if (state != PriceState::Fine)
+	{
+		crashlog::Write(state == PriceState::Limited ? L"app: no prices, too many requests" : state == PriceState::Refused ? L"app: no prices, the key was refused" : state == PriceState::Offline ? L"app: no prices, no connection" : L"app: no prices, the answer was no use");
+		if (changed) changed();
+		co_return;
+	}
 	wchar_t line[80];
 	swprintf_s(line, L"app: prices of %d stations", int(load.stations.size()));
 	crashlog::Write(line);
-	std::erase_if(m_loads, [&](Load const& l) { return load.at - l.at > std::chrono::minutes(15); });
 	if (m_loads.size() >= 12) m_loads.erase(m_loads.begin());
 	m_loads.push_back(std::move(load));
+	Age();
 	if (changed) changed();
 }
 
@@ -169,6 +250,7 @@ Station const* Prices::At(Spot const& spot) const
 	// The register's place of a station can be that of its sign or its shop.
 	for (auto l = m_loads.rbegin(); l != m_loads.rend(); ++l)
 	{
+		if (steady_clock::now() - l->at >= Old) continue;
 		Station const* best = nullptr;
 		double nearest = 120;
 		for (auto const& s : l->stations) if (double const away = Meters(spot.Latitude, spot.Longitude, s.latitude, s.longitude); away < nearest) { nearest = away; best = &s; }
@@ -189,6 +271,7 @@ namespace
 		for (auto const& p : s.prices)
 		{
 			if (chosen && !(p.fuels & chosen)) continue;
+			if (s.open && !*s.open) return L"Closed"; // its prices are on its card
 			bool const one = chosen && !(chosen & (chosen - 1)); // which then needs no word
 			return (one ? std::wstring() : p.word + L" ") + Euros(p.euros);
 		}
@@ -209,6 +292,7 @@ std::vector<Spot> Prices::Notes() const
 	for (auto l = m_loads.rbegin(); l != m_loads.rend(); ++l)
 		for (auto const& s : l->stations)
 		{
+			if (steady_clock::now() - l->at >= Old) break;
 			if (std::any_of(notes.begin(), notes.end(), [&](Spot const& n) { return std::abs(n.Latitude - s.latitude) < 1e-5 && std::abs(n.Longitude - s.longitude) < 1e-5; })) continue; // a newer one is there
 			if (auto const text = Short(s, chosen); !text.empty()) notes.push_back({ hstring(text), L"", s.latitude, s.longitude });
 		}

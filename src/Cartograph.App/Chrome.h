@@ -44,7 +44,8 @@ struct Chrome
 	static bool WantsDark(); // as the user chose, for a page without a map
 	void ShowSettings(bool show);
 	void UseFuels(uint32_t fuels); // what the user's car takes: those of Prices.h
-	void SetPriceKey(winrt::hstring const& key); // for fuel prices in Germany
+	void SetPriceKey(winrt::hstring const& key, bool check); // for fuel prices in Germany
+	void Pretend(std::wstring const& answer) { m_prices.pretend = answer; } // see Prices
 	void ShowSource(); // after the key changed
 	bool Back();       // closes what is in front; false when there is nothing to close
 

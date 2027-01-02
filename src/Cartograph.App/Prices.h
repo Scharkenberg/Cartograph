@@ -26,14 +26,21 @@ struct Station
 	std::vector<Price> prices;
 	PriceSource const* source;
 	std::chrono::system_clock::time_point at;
+	std::optional<bool> open; // as the register says, if it does
 };
+
+// How it went with a register the last time.
+enum class PriceState { Unknown, Asking, Fine, Refused, Limited, Offline, Failed };
 
 struct Prices
 {
 	Prices();
-	std::function<void()> changed;
-	void SetKey(std::wstring key) { m_key = std::move(key); m_loads.clear(); m_failed[0] = false; } // Tankerkönig's
+	std::function<void()> changed; // other prices, or another state
+	// Tankerkönig's. With a place, it is tried at once with the prices there.
+	void SetKey(std::wstring key, std::optional<std::pair<double, double>> at);
 	bool HasKey() const { return !m_key.empty(); }
+	PriceState State() const { return m_state[0]; } // of Tankerkönig
+	std::wstring pretend; // for tests, what Tankerkönig answers: "fine", "refused", "limit" or "offline"
 	void Want(double latitude, double longitude); // around there, when they are not there yet or too old
 	Station const* At(winrt::Cartograph::Maps::Spot const& spot) const;
 	std::wstring Text(winrt::Cartograph::Maps::Spot const& spot) const; // what it asks for the chosen fuel; may be empty
@@ -42,13 +49,15 @@ struct Prices
 private:
 	struct Load { double latitude, longitude; std::chrono::steady_clock::time_point at; std::vector<Station> stations; PriceSource const* source; };
 	winrt::fire_and_forget Get(size_t source, double latitude, double longitude);
+	winrt::Windows::Foundation::IAsyncOperation<winrt::hstring> Ask(size_t source, std::wstring link); // sets the state when it fails
+	void Age(); // what is too old goes
 
 	std::wstring m_key;
 	std::vector<Load> m_loads; // the newest last
 	std::chrono::steady_clock::time_point m_asked[3]{}; // each source
-	bool m_failed[3]{}; // the last time
+	PriceState m_state[3]{};
 	std::optional<std::pair<double, double>> m_wanted; // once a source may be asked again
-	winrt::Windows::UI::Xaml::DispatcherTimer m_again;
+	winrt::Windows::UI::Xaml::DispatcherTimer m_again, m_aging;
 };
 
 std::wstring Euros(double price);

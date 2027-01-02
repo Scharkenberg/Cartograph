@@ -538,8 +538,8 @@ namespace carto
 				where = places->Find(camera, tiles);
 				if (pin) address = places->AddressOf(*pin, tiles);
 				glyphs->MakeRoom();
-				// Tiles have house numbers only at their highest zoom, and not all sources do. Regions know them too.
-				bool const more = (layers & Layers::HouseNumbers) && camera.zoom >= GetTextStyle(Text::Number).minZoom && std::all_of(tiles.begin(), tiles.end(), [](NamedTile const& t) { return t.mesh->numbers.empty(); });
+				// Tiles have house numbers only at their highest zoom, and not all sources do. What regions know is always there.
+				bool const more = (layers & Layers::HouseNumbers) && camera.zoom >= GetTextStyle(Text::Number).minZoom;
 				if (more)
 				{
 					double const reach = std::hypot(camera.width, camera.height) / 2 / camera.Scale();
@@ -553,19 +553,17 @@ namespace carto
 						nearby->numbers = regions->Numbers(nearby->from, nearby->to);
 					}
 				}
-				// A region knows more places than any tile, and more about its stations. Where it ends at a low zoom, its tiles hold hardly any.
-				if (highlight.category != Category::Other || ((layers & Layers::Places) && camera.zoom >= (layers & Layers::Stations ? 13.5 : GetTextStyle(Text::Poi).minZoom)))
+				// A region knows more places than any tile, and more about its stations. What was chosen is shown from far out, too.
+				bool const chosen = highlight.category != Category::Other;
+				if (chosen ? camera.zoom >= 8 : (layers & Layers::Places) && camera.zoom >= GetTextStyle(Text::Poi).minZoom)
 				{
-					// What was chosen is shown from far out, too, as far as regions know it.
-					bool const chosen = highlight.category != Category::Other && camera.zoom >= 8;
 					if (nearby->placeChanges != regions->GuideChanges() || nearby->places.size() > 24 || nearby->wanted.category != highlight.category || nearby->wanted.energies != highlight.energies) nearby->places.clear();
 					nearby->wanted = highlight;
 					nearby->placeChanges = regions->GuideChanges();
 					for (size_t i = 0, count = tiles.size(); i < count; ++i)
 					{
 						auto const id = tiles[i].id;
-						bool const distant = chosen && id.z < 14;
-						if (!distant && id.z < 14 && (camera.zoom < 13.5 || camera.zoom < id.z + 1 || regions->Depth(id) != id.z)) continue;
+						bool const distant = chosen && id.z < 14; // such a tile covers a lot
 						auto& known = nearby->places[id.Key()];
 						if (!known) known = regions->Places(id, distant ? highlight : Wanted());
 						if (!known->pois.empty()) tiles.push_back({ id, known });

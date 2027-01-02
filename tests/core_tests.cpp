@@ -425,6 +425,46 @@ int main(int argc, char** argv)
 		CHECK(electric.spots.size() == 1 && electric.spots[0].kind == "charging_station");
 		auto const gas = PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }, Layers::All, {}, { { c.center, "0.99" } });
 		CHECK(gas.spots.size() == 1 && gas.spots[0].name == "Aral" && gas.vertices.size() > PlaceLabels(c, both, shaper, { Category::Stations, Energy::Lpg }).vertices.size());
+		// A place that is there stays there when the map is moved or zoomed in, whether it comes from a tile or a region.
+		{
+			auto const many = std::make_shared<TileMesh>(), more = std::make_shared<TileMesh>();
+			more->fromRegion = true;
+			uint32_t seed = 7;
+			auto const next = [&](int most) { seed = seed * 1103515245 + 12345; return int(seed >> 16) % most; };
+			for (int i = 0; i < 1500; ++i)
+			{
+				auto& m = i % 2 ? *many : *more;
+				static constexpr std::pair<Category, std::string_view> kinds[]{ { Category::Food, "cafe" }, { Category::Charging, "charging_station" }, { Category::Stops, "bus_stop" }, { Category::Sights, "museum" } };
+				auto const& [category, kind] = kinds[i % 4];
+				place(m, 600 + next(800), category, "N" + std::to_string(i), kind, EnergiesOf(category));
+				m.pois.back().y = int16_t(600 + next(800));
+			}
+			std::vector<NamedTile> const all{ { id, many }, { id, more } };
+			auto const shown = [&](Camera const& at, Wanted w) {
+				std::vector<std::string> names;
+				for (auto const& s : PlaceLabels(at, all, shaper, w).spots) if (auto const p = at.ToScreen(s.at); p.x > 20 && p.y > 20 && p.x < at.width - 20 && p.y < at.height - 20) names.push_back(s.name);
+				return names;
+			};
+			for (Wanted const w : { Wanted(), Wanted(Category::Food), Wanted(Category::Stations) })
+			{
+				Camera a = c, moved = c, closer = c;
+				a.zoom = moved.zoom = 15.5;
+				closer.zoom = 16.3;
+				moved.center.x += 50 / a.Scale();
+				auto const before = shown(a, w);
+				CHECK(before.size() > 5);
+				for (Camera const& then : { moved, closer })
+				{
+					auto const spots = PlaceLabels(then, all, shaper, w).spots;
+					for (auto const& s : PlaceLabels(a, all, shaper, w).spots)
+						if (auto const p = then.ToScreen(s.at); p.x > 20 && p.y > 20 && p.x < then.width - 20 && p.y < then.height - 20)
+							CHECK(std::any_of(spots.begin(), spots.end(), [&](Spot const& o) { return o.name == s.name; }));
+				}
+				Camera out = c;
+				out.zoom = 14.9;
+				CHECK(w.category != Category::Other || PlaceLabels(out, all, shaper, w).spots.empty());
+			}
+		}
 		place(*own, 1060, Category::Fuel, "H2 Tankstelle", "fuel", Energy::Petrol); // the tile doesn't know better, the region does
 		place(*region, 1061, Category::Hydrogen, "H2 Tankstelle", "hydrogen_station", Energy::Hydrogen);
 		CHECK(PlaceLabels(c, both, shaper, Category::Fuel).spots.size() == 1 && PlaceLabels(c, both, shaper, Category::Hydrogen).spots.size() == 1);
