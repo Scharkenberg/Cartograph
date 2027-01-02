@@ -180,6 +180,14 @@ namespace Cartograph.Maps
 		Vehicle By;
 	};
 
+	// A line that leaves from a platform, and where it goes: "Laubegast, Tolkewitz".
+	struct StopLine
+	{
+		Vehicle By;
+		String Name;
+		String Goals;
+	};
+
 	struct ConnectionStop
 	{
 		String Name; // empty for the start and the destination
@@ -427,6 +435,8 @@ namespace Cartograph.Maps
 		// where neither knows it.
 		// The stop that a stop or a platform belongs to, and after it its platforms. Just the stop when no timetable knows it.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<StopPlatform> > GetPlatformsAsync(Spot stop);
+		// Every line of a platform, or of a stop that has just one. None for a stop with several, or when no timetable knows it.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<StopLine> > GetLinesAsync(Spot platform);
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Departure> > GetDeparturesAsync(Spot stop, Windows.Foundation.DateTime from, UInt32 most);
 		// Where a departure goes from its stop on. Null when that is not known any more.
 		Windows.Foundation.IAsyncOperation<Connection> GetRideAsync(Departure departure);

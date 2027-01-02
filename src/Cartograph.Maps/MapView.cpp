@@ -590,6 +590,24 @@ namespace winrt::Cartograph::Maps::implementation
 		co_return single_threaded_vector(std::move(list)).GetView();
 	}
 
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<StopLine>> MapView::GetLinesAsync(Spot platform)
+	{
+		auto const transport = m_transport;
+		co_await resume_background();
+		auto const name = to_string(platform.Name);
+		auto const platforms = transport->Platforms(carto::FromLatLon(platform.Latitude, platform.Longitude), name, to_string(platform.Kind)).second;
+		std::vector<StopLine> lines;
+		auto const at = carto::FromLatLon(platform.Latitude, platform.Longitude);
+		auto const it = std::min_element(platforms.begin(), platforms.end(), [&](auto const& a, auto const& b) { return carto::Meters(a.at, at) < carto::Meters(b.at, at); });
+		if (it != platforms.end() && (platforms.size() == 1 || (carto::StopOf(name) != name && carto::Meters(it->at, at) < 10))) for (auto const& l : it->lines)
+		{
+			std::string goals;
+			for (auto const& goal : l.goals) goals += (goals.empty() ? "" : ", ") + goal;
+			lines.push_back({ static_cast<Vehicle>(l.by), to_hstring(l.name), to_hstring(goals) });
+		}
+		co_return single_threaded_vector(std::move(lines)).GetView();
+	}
+
 	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Connection> MapView::GetRideAsync(Departure departure)
 	{
 		auto const transport = m_transport;

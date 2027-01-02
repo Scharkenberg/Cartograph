@@ -196,19 +196,20 @@ namespace carto
 	std::vector<Platform> Transit::PlatformsOf(uint32_t station) const
 	{
 		auto const& s = m_stations.at(station);
-		struct Place { Point at; std::set<std::string> codes; std::map<uint32_t, size_t> goals; Vehicle by; std::vector<uint32_t> stops; };
+		struct Place { Point at; std::set<std::string> codes; std::map<std::pair<Vehicle, uint32_t>, std::map<uint32_t, size_t>> lines; Vehicle by; std::vector<uint32_t> stops; };
 		std::vector<Place> places;
 		for (uint32_t i = s.first; i < s.first + s.count; ++i)
 		{
 			auto const& stop = m_stops[i];
 			auto by = Vehicle::Walk;
-			std::map<uint32_t, size_t> goals; // what most of them go to
+			std::map<std::pair<Vehicle, uint32_t>, std::map<uint32_t, size_t>> lines; // and how often they go where
 			for (uint32_t v = m_visitsAt[i]; v < m_visitsAt[i + 1]; ++v)
 			{
 				auto const& p = m_patterns[m_visits[v].pattern];
-				if (auto const b = m_lines[p.line].by; by == Vehicle::Walk || b < by) by = b;
+				auto const& line = m_lines[p.line];
+				if (auto const b = line.by; by == Vehicle::Walk || b < by) by = b;
 				if (m_visits[v].call + 1u < p.count && p.toward != s.name)
-					for (uint32_t t = p.trips; t < p.trips + p.tripCount; ++t) goals[p.toward] += size_t(std::popcount(m_services[m_trips[t].service]));
+					for (uint32_t t = p.trips; t < p.trips + p.tripCount; ++t) lines[{ line.by, line.name }][p.toward] += size_t(std::popcount(m_services[m_trips[t].service]));
 			}
 			if (by == Vehicle::Walk) continue;
 			auto const& code = m_names[stop.platform];
@@ -220,18 +221,41 @@ namespace carto
 			it->stops.push_back(i);
 			if (!code.empty()) it->codes.insert(code);
 			it->by = std::min(it->by, by);
-			for (auto const& [goal, n] : goals) it->goals[goal] += n;
+			for (auto const& [line, goals] : lines) for (auto const& [goal, n] : goals) it->lines[line][goal] += n;
 		}
 		std::vector<Platform> all;
 		for (auto const& p : places)
 		{
-			Platform one{ p.at, {}, {}, p.by, p.stops };
+			Platform one{ p.at, {}, {}, p.by, p.stops, {} };
 			for (auto const& code : p.codes) one.code += (one.code.empty() ? "" : "/") + code;
 			// Two when hardly more than half of them go to the first.
-			std::vector<std::pair<size_t, uint32_t>> goals;
+			auto const sorted = [](std::map<uint32_t, size_t> const& from) {
+				std::vector<std::pair<size_t, uint32_t>> goals;
+				for (auto const& [goal, n] : from) goals.push_back({ n, goal });
+				std::sort(goals.rbegin(), goals.rend());
+				return goals;
+			};
+			std::map<uint32_t, size_t> every;
 			size_t sum = 0;
-			for (auto const& [goal, n] : p.goals) { goals.push_back({ n, goal }); sum += n; }
-			std::sort(goals.rbegin(), goals.rend());
+			for (auto const& [line, to] : p.lines)
+			{
+				StopLine own{ line.first, m_names[line.second], {} };
+				size_t runs = 0;
+				for (auto const& [goal, n] : to) runs += n;
+				for (auto const& [n, goal] : sorted(to))
+				{
+					every[goal] += n;
+					sum += n;
+					if (n * 10 < runs && !own.usual) own.usual = own.goals.size();
+					if (auto text = WithoutCity(m_names[goal]); std::find(own.goals.begin(), own.goals.end(), text) == own.goals.end()) own.goals.push_back(std::move(text));
+				}
+				if (!own.usual) own.usual = own.goals.size();
+				one.lines.push_back(std::move(own));
+			}
+			// 2 before 11, and letters as they are.
+			auto const value = [](std::string const& name) { auto const at = name.find_first_of("0123456789"); return at == name.npos ? 0 : std::atoi(name.c_str() + at); };
+			std::stable_sort(one.lines.begin(), one.lines.end(), [&](StopLine const& a, StopLine const& b) { return std::tuple(a.by, value(a.name), a.name) < std::tuple(b.by, value(b.name), b.name); });
+			auto const goals = sorted(every);
 			if (!goals.empty()) one.toward = WithoutCity(m_names[goals[0].second]);
 			if (goals.size() > 1 && goals[0].first * 5 < sum * 3) one.toward += " / " + WithoutCity(m_names[goals[1].second]);
 			all.push_back(std::move(one));
@@ -301,18 +325,26 @@ namespace carto
 			for (int z = PlatformZoom * 4; z <= 72; ++z) for (size_t a = 0; a < platforms.size(); ++a)
 				if (!from[a] && (z == 72 || std::none_of(platforms.begin(), platforms.end(), [&](Platform const& o) {
 					return from[size_t(&o - platforms.data())] && std::hypot(o.at.x - platforms[a].at.x, o.at.y - platforms[a].at.y) * 512 * std::exp2(z / 4.0) < 18; }))) from[a] = z;
-			auto const add = [&](Point at, std::string const& name, std::string_view kind, uint8_t rank, std::string const& toward, int from) {
+			auto const add = [&](Point at, std::string const& name, std::string_view kind, uint8_t rank, std::vector<StopLine> const& lines, int from) {
 				double const px = (at.x - x) / side * TileExtent, py = (at.y - y) / side * TileExtent;
 				if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) return;
 				size_t const length = std::min<size_t>(name.size(), 200);
 				to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), Category::Stops, rank, uint8_t(length), uint8_t(kind.size()), uint8_t(from) });
 				to.poiText.append(name, 0, length).append(kind);
-				if (rank == PlatformRank) to.poiText.append(toward).push_back('\0');
+				if (rank != PlatformRank) return;
+				// Each line with its vehicle and where it usually goes.
+				for (auto const& line : lines)
+				{
+					to.poiText.append(1, char('0' + int(line.by))).append(line.name);
+					for (size_t g = 0; g < line.usual; ++g) to.poiText.append(1, '\t').append(line.goals[g]);
+					to.poiText.push_back('\n');
+				}
+				to.poiText.push_back('\0');
 			};
 			if (tile.z >= 14) for (size_t n = 0; n < platforms.size(); ++n)
 			{
 				auto const& p = platforms[n];
-				add(p.at, carto::NameOf(s.shortName, platforms.size() > 1 ? p : Platform{ p.at, p.code, {}, p.by }), KindOf(p.by), PlatformRank, p.toward, from[n]);
+				add(p.at, carto::NameOf(s.shortName, platforms.size() > 1 ? p : Platform{ p.at, p.code, {}, p.by, {}, {} }), KindOf(p.by), PlatformRank, p.lines, from[n]);
 			}
 			add(s.at, s.shortName, KindOf(i), 20, {}, PlatformZoom * 4);
 		}
