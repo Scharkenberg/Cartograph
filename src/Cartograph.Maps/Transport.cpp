@@ -2,6 +2,7 @@
 #include "Log.h"
 #include <algorithm>
 #include <winrt/Windows.ApplicationModel.h>
+#include <winrt/Windows.System.Threading.h>
 #include <winrt/Windows.Web.Http.Headers.h>
 
 using namespace winrt;
@@ -201,6 +202,17 @@ namespace carto
 		}
 		catch (hresult_error const& e) { Log(L"Transitous: %ls: error 0x%08X, %lld ms", call.c_str(), static_cast<uint32_t>(e.code()), Since(start)); }
 		return nullptr;
+	}
+
+	bool Transport::IsOpen(std::function<void()> then)
+	{
+		if (!m_isOpen && !m_opening.exchange(true))
+			Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), then = std::move(then)](auto&&) {
+				self->Timetables();
+				self->m_isOpen = true;
+				then();
+			});
+		return m_isOpen;
 	}
 
 	std::vector<std::shared_ptr<Transit const>> Transport::Timetables()
