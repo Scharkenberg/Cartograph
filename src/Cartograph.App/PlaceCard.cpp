@@ -1,0 +1,311 @@
+#include "PlaceCard.h"
+#include "OpenHours.h"
+#include <algorithm>
+#include <chrono>
+#include <cwchar>
+#include <ctime>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.System.h>
+#include <winrt/Windows.UI.Text.h>
+#include <winrt/Windows.UI.Xaml.Automation.h>
+#include <winrt/Windows.UI.Xaml.Documents.h>
+#include <winrt/Windows.UI.Xaml.Markup.h>
+#include <winrt/Windows.UI.Xaml.Media.h>
+
+using namespace winrt;
+using namespace Windows::UI::Xaml;
+using namespace Windows::UI::Xaml::Controls;
+using Cartograph::Maps::Spot;
+
+namespace
+{
+	constexpr wchar_t Dot[] = L" \u00B7 ";
+
+	std::wstring Get(MoreDetails const& more, wchar_t const* key)
+	{
+		auto const it = more.find(key);
+		return it == more.end() ? std::wstring() : it->second;
+	}
+	bool Is(MoreDetails const& more, wchar_t const* key) { auto const v = Get(more, key); return !v.empty() && v != L"no" && v != L"none"; }
+
+	// "italian;pizza" as "Italian, pizza".
+	std::wstring Listed(std::wstring text)
+	{
+		std::wstring out;
+		for (size_t i = 0; i < text.size(); ++i)
+		{
+			if (text[i] != L';') { out += text[i] == L'_' ? L' ' : text[i]; continue; }
+			out += L", ";
+			while (i + 1 < text.size() && text[i + 1] == L' ') ++i;
+		}
+		if (!out.empty()) out[0] = static_cast<wchar_t>(std::towupper(out[0]));
+		return out;
+	}
+	void Add(std::wstring& all, std::wstring const& one, wchar_t const* between = Dot) { if (!one.empty()) all += (all.empty() ? L"" : between) + one; }
+
+	std::wstring Clock(int minutes)
+	{
+		wchar_t text[16];
+		swprintf_s(text, L"%d:%02d", minutes / 60, minutes % 60);
+		return text;
+	}
+
+	struct Writer
+	{
+		StackPanel panel;
+		ResourceDictionary look;
+		Style resource(wchar_t const* name) const { return look.Lookup(box_value(name)).as<Style>(); }
+
+		TextBlock Text(std::wstring const& text, double size = 14) const
+		{
+			TextBlock block;
+			block.Text(text);
+			block.FontSize(size);
+			block.TextWrapping(TextWrapping::Wrap);
+			return block;
+		}
+		// An icon in the column of the tile above, and what belongs to it: a template's name, or a letter of the icon font.
+		Grid Row(wchar_t const* icon, UIElement const& content) const
+		{
+			Grid row;
+			row.Padding({ 16, 4, 16, 8 });
+			if (icon[0] < 0xE000)
+			{
+				ContentControl sign;
+				sign.Template(look.Lookup(box_value(icon)).as<ControlTemplate>());
+				sign.IsTabStop(false);
+				sign.Opacity(0.7);
+				sign.Margin({ 6, -2, 0, 0 });
+				sign.HorizontalAlignment(HorizontalAlignment::Left);
+				sign.VerticalAlignment(VerticalAlignment::Top);
+				row.Children().Append(sign);
+			}
+			else
+			{
+				TextBlock sign;
+				sign.Style(resource(L"Glyph"));
+				sign.Text(icon);
+				sign.Width(36);
+				sign.TextAlignment(TextAlignment::Center);
+				sign.HorizontalAlignment(HorizontalAlignment::Left);
+				sign.VerticalAlignment(VerticalAlignment::Top);
+				sign.Margin({ 0, 1, 0, 0 });
+				sign.Opacity(0.7);
+				row.Children().Append(sign);
+			}
+			if (auto const e = content.try_as<FrameworkElement>()) e.Margin({ 48, 0, 0, 0 });
+			row.Children().Append(content);
+			return row;
+		}
+		void Line(wchar_t const* icon, std::wstring const& text) const { if (!text.empty()) panel.Children().Append(Row(icon, Text(text))); }
+		void Link(wchar_t const* icon, std::wstring const& text, std::wstring const& link) const
+		{
+			Button button;
+			button.Style(resource(L"Flat"));
+			button.MinHeight(40);
+			auto const label = Text(text);
+			label.TextTrimming(TextTrimming::CharacterEllipsis);
+			label.TextWrapping(TextWrapping::NoWrap);
+			auto const row = Row(icon, label);
+			row.Padding({ 16, 8, 16, 8 });
+			button.Content(row);
+			Automation::AutomationProperties::SetName(button, text);
+			button.Click([link](auto&&, auto&&) {
+				try { Windows::System::Launcher::LaunchUriAsync(Windows::Foundation::Uri(link)); }
+				catch (hresult_error const&) {} // not a link; already in the log
+			});
+			panel.Children().Append(button);
+		}
+		// Words on the left, numbers on the right.
+		Grid Pair(std::wstring const& left, std::wstring const& right, bool strong) const
+		{
+			Grid pair;
+			auto const name = Text(left), value = Text(right, 15);
+			value.HorizontalAlignment(HorizontalAlignment::Right);
+			value.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+			if (strong) name.FontWeight(Windows::UI::Text::FontWeights::SemiBold());
+			else value.Opacity(0.8);
+			pair.Children().Append(name);
+			pair.Children().Append(value);
+			pair.Margin({ 0, 0, 0, 4 });
+			return pair;
+		}
+	};
+
+	// The fuels by OpenStreetMap's words, without those whose price is known.
+	std::wstring SoldFuels(MoreDetails const& more, Station const* station)
+	{
+		static constexpr struct { wchar_t const* key; wchar_t const* word; uint32_t is; } fuels[]{
+			{ L"fuel:octane_95", L"Super E5", E5 }, { L"fuel:e5", L"Super E5", E5 }, { L"fuel:octane_91", L"Normal", 0 }, { L"fuel:e10", L"Super E10", E10 }, { L"fuel:octane_98", L"Super 98", 0 }, { L"fuel:octane_100", L"Super 100", 0 }, { L"fuel:octane_102", L"Super 102", 0 }, { L"fuel:e85", L"E85", 0 },
+			{ L"fuel:diesel", L"Diesel", Diesel }, { L"fuel:HGV_diesel", L"Truck diesel", 0 }, { L"fuel:HVO100", L"HVO100", 0 }, { L"fuel:biodiesel", L"Biodiesel", 0 }, { L"fuel:lpg", L"LPG", Lpg }, { L"fuel:cng", L"CNG", Cng }, { L"fuel:lng", L"LNG", 0 },
+			{ L"fuel:h35", L"Hydrogen 350 bar", 0 }, { L"fuel:h70", L"Hydrogen 700 bar", 0 }, { L"fuel:electricity", L"Electric", Electric }, { L"fuel:adblue", L"AdBlue", 0 }, { L"fuel:adblue:canister", L"AdBlue canisters", 0 } };
+		uint32_t priced = 0;
+		if (station) for (auto const& p : station->prices) priced |= p.fuels;
+		std::wstring all;
+		for (auto const& f : fuels) if (Is(more, f.key) && !(f.is & priced) && all.find(f.word) == all.npos) Add(all, f.word);
+		return all;
+	}
+
+	std::wstring Plug(std::wstring const& key)
+	{
+		static constexpr std::pair<std::wstring_view, wchar_t const*> plugs[]{ { L"type2", L"Type 2" }, { L"type2_cable", L"Type 2, cable" }, { L"type2_combo", L"CCS" }, { L"chademo", L"CHAdeMO" }, { L"schuko", L"Schuko" }, { L"type1", L"Type 1" },
+			{ L"type1_combo", L"CCS 1" }, { L"type3c", L"Type 3C" }, { L"tesla_supercharger", L"Tesla" }, { L"tesla_supercharger_ccs", L"Tesla CCS" }, { L"tesla_destination", L"Tesla" }, { L"nacs", L"NACS" }, { L"mcs", L"MCS" },
+			{ L"cee_blue", L"CEE blue" }, { L"cee_red_16a", L"CEE 16 A" }, { L"cee_red_32a", L"CEE 32 A" }, { L"cee_red_63a", L"CEE 63 A" }, { L"typee", L"Type E" } };
+		for (auto const& [word, name] : plugs) if (key == word) return name;
+		return Listed(key);
+	}
+
+	std::wstring Features(MoreDetails const& more)
+	{
+		std::wstring all;
+		auto const fee = Get(more, L"fee");
+		if (fee == L"no") Add(all, L"Free");
+		else if (fee == L"yes" && Get(more, L"charge").empty()) Add(all, L"Fee");
+		auto const access = Get(more, L"access");
+		if (access == L"customers") Add(all, L"Customers only");
+		else if (access == L"private" || access == L"permit") Add(all, L"Private");
+		if (auto const stars = Get(more, L"stars"); !stars.empty()) Add(all, stars + L" stars");
+		if (auto const rooms = Get(more, L"rooms"); !rooms.empty()) Add(all, rooms + L" rooms");
+		if (auto const spaces = Get(more, L"capacity"); !spaces.empty() && spaces.find_first_not_of(L"0123456789") == spaces.npos) Add(all, spaces + L" spaces");
+		if (auto const spaces = Get(more, L"capacity:disabled"); !spaces.empty() && spaces != L"no" && spaces != L"0") Add(all, spaces == L"yes" ? L"Accessible spaces" : spaces + L" accessible spaces");
+		if (auto const stay = Get(more, L"maxstay"); !stay.empty() && stay != L"no" && stay != L"none") Add(all, L"Up to " + stay);
+		if (auto const height = Get(more, L"maxheight"); !height.empty() && height[0] >= L'0' && height[0] <= L'9') Add(all, L"Up to " + height + (height.find_first_not_of(L"0123456789.") == height.npos ? L" m high" : L" high"));
+		auto const wheels = Get(more, L"wheelchair");
+		if (wheels == L"yes" || wheels == L"designated") Add(all, L"Wheelchair accessible");
+		else if (wheels == L"limited") Add(all, L"Partly wheelchair accessible");
+		else if (wheels == L"no") Add(all, L"Not wheelchair accessible");
+		auto const net = Get(more, L"internet_access");
+		if (net == L"wlan" || net == L"yes" || net == L"wifi") Add(all, L"Wi-Fi");
+		static constexpr std::pair<wchar_t const*, wchar_t const*> plain[]{ { L"outdoor_seating", L"Outdoor seating" }, { L"takeaway", L"Takeout" }, { L"delivery", L"Delivery" }, { L"drive_through", L"Drive-through" },
+			{ L"reservation", L"Reservations" }, { L"breakfast", L"Breakfast" }, { L"microbrewery", L"Own brewery" }, { L"kids_area", L"Kids' area" }, { L"air_conditioning", L"Air conditioning" }, { L"swimming_pool", L"Pool" }, { L"self_service", L"Self-service" },
+			{ L"car_wash", L"Car wash" }, { L"compressed_air", L"Air" }, { L"toilets", L"Toilets" }, { L"shower", L"Showers" }, { L"drinking_water", L"Drinking water" }, { L"changing_table", L"Changing table" }, { L"atm", L"ATM" },
+			{ L"dispensing", L"Prescriptions" }, { L"covered", L"Covered" }, { L"supervised", L"Supervised" }, { L"lit", L"Lit" }, { L"tents", L"Tents" }, { L"caravans", L"RVs" }, { L"power_supply", L"Power" }, { L"organic", L"Organic" }, { L"second_hand", L"Second-hand" } };
+		for (auto const& [key, word] : plain) if (Is(more, key)) Add(all, word);
+		if (auto const dog = Get(more, L"dog"); dog == L"yes" || dog == L"leashed") Add(all, L"Dogs allowed");
+		else if (dog == L"no") Add(all, L"No dogs");
+		for (auto const& [key, word] : { std::pair{ L"diet:vegetarian", L"Vegetarian" }, { L"diet:vegan", L"Vegan" }, { L"diet:gluten_free", L"Gluten-free" }, { L"diet:halal", L"Halal" }, { L"diet:kosher", L"Kosher" } })
+			if (Is(more, key)) Add(all, Get(more, key) == L"only" ? word + std::wstring(L" only") : word);
+		return all;
+	}
+
+	std::wstring Payments(MoreDetails const& more)
+	{
+		std::wstring all;
+		if (Get(more, L"payment:cash") == L"no") Add(all, L"No cash");
+		else if (Is(more, L"payment:cash")) Add(all, L"Cash");
+		bool cards = false;
+		for (auto const key : { L"payment:cards", L"payment:credit_cards", L"payment:debit_cards", L"payment:visa", L"payment:mastercard", L"payment:girocard", L"payment:maestro", L"payment:visa_debit" }) cards |= Is(more, key);
+		if (cards) Add(all, L"Cards");
+		if (Is(more, L"payment:contactless")) Add(all, L"Contactless");
+		if (Is(more, L"payment:app")) Add(all, L"App");
+		if (Is(more, L"authentication:none")) Add(all, L"No sign-up");
+		return all;
+	}
+}
+
+std::wstring OpenText(std::wstring_view hours, bool& open)
+{
+	std::time_t const now = std::time(nullptr);
+	std::tm local{};
+	localtime_s(&local, &now);
+	int const day = (local.tm_wday + 6) % 7;
+	auto const state = IsOpen(hours, day, local.tm_hour * 60 + local.tm_min);
+	if (!state) return {};
+	open = state->open;
+	if (state->minutes < 0) return open ? L"Open 24 hours" : L"Closed";
+	static constexpr wchar_t const* days[]{ L"Mon ", L"Tue ", L"Wed ", L"Thu ", L"Fri ", L"Sat ", L"Sun " };
+	std::wstring const when = (state->days && !(open && state->days == 1) ? days[(day + state->days) % 7] : L"") + Clock(state->minutes);
+	return (open ? L"Open until " : L"Closed until ") + when;
+}
+
+void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictionary const& look, Spot const& spot, MoreDetails const& more, Station const* station, uint32_t chosen)
+{
+	sells.Children().Clear();
+	panel.Children().Clear();
+	Writer const first{ sells, look }, w{ panel, look };
+
+	// What it sells. What the user's car takes is in bold, and the rest stays readable: the registers ask for that.
+	auto const sold = SoldFuels(more, station);
+	if (station || !sold.empty())
+	{
+		StackPanel list;
+		if (station)
+		{
+			for (auto const& p : station->prices) list.Children().Append(w.Pair(p.word, Euros(p.euros), (p.fuels & chosen) != 0));
+			TextBlock source;
+			source.FontSize(12);
+			source.Opacity(0.8);
+			Documents::Hyperlink link;
+			Documents::Run name, time;
+			name.Text(station->source->name);
+			link.NavigateUri(Windows::Foundation::Uri(station->source->link));
+			link.Inlines().Append(name);
+			std::time_t const at = std::chrono::system_clock::to_time_t(station->at);
+			std::tm local{};
+			localtime_s(&local, &at);
+			time.Text(L", " + Clock(local.tm_hour * 60 + local.tm_min));
+			source.Inlines().Append(link);
+			source.Inlines().Append(time);
+			list.Children().Append(source);
+		}
+		if (!sold.empty())
+		{
+			auto const text = w.Text(sold);
+			if (station) text.Margin({ 0, 6, 0, 0 });
+			list.Children().Append(text);
+		}
+		sells.Children().Append(w.Row(L"KindFuel", list));
+	}
+
+	// Plugs: how many, and how strong.
+	StackPanel plugs;
+	for (auto const& [key, count] : more)
+	{
+		if (!key.starts_with(L"socket:") || key.find(L':', 7) != key.npos || count == L"no" || count == L"0") continue;
+		auto power = Get(more, (key + L":output").c_str());
+		if (!power.empty() && power.find_first_not_of(L"0123456789.") == power.npos) power += std::wcstod(power.c_str(), nullptr) > 1000 ? L" W" : L" kW";
+		power = Listed(power);
+		bool const counted = count.find_first_not_of(L"0123456789") == count.npos;
+		plugs.Children().Append(w.Pair(Plug(key.substr(7)), (counted ? count + (power.empty() ? L"" : L" \u00D7 ") : L"") + power, false));
+	}
+	if (plugs.Children().Size()) sells.Children().Append(w.Row(L"KindCharging", plugs));
+	first.Line(L"KindMoney", Listed(Get(more, L"charge")));
+
+	std::wstring food = Listed(Get(more, L"cuisine"));
+	w.Line(L"KindFood", food);
+	w.Line(L"\uE823", Get(more, L"collection_times").empty() ? Get(more, L"service_times") : Get(more, L"collection_times"));
+	w.Line(L"\uE8C7", Payments(more));
+
+	std::wstring recycled;
+	for (auto const& [key, value] : more) if (key.starts_with(L"recycling:") && value == L"yes") Add(recycled, Listed(key.substr(10)), L", ");
+	auto about = Features(more);
+	Add(about, Listed(Get(more, L"sport")));
+	Add(about, Listed(Get(more, L"healthcare:speciality")));
+	Add(about, Listed(Get(more, L"denomination").empty() ? Get(more, L"religion") : Get(more, L"denomination")));
+	Add(about, recycled);
+	w.Line(L"\uE946", about);
+
+	std::wstring who;
+	for (auto const key : { L"brand", L"operator", L"network" })
+		if (auto const v = Listed(Get(more, key)); !v.empty() && v != spot.Name && who.find(v) == who.npos) Add(who, v);
+	w.Line(L"\uE716", who);
+
+	std::wstring story = Get(more, L"description:en").empty() ? Get(more, L"description") : Get(more, L"description:en");
+	std::wstring made = Get(more, L"artist_name").empty() ? Get(more, L"architect") : Get(more, L"artist_name");
+	Add(made, Get(more, L"start_date"), L", ");
+	if (!made.empty()) Add(story, made, L"\n");
+	if (auto const words = Get(more, L"inscription"); !words.empty()) Add(story, L"\u201C" + words + L"\u201D", L"\n");
+	w.Line(L"\uE8A5", story);
+
+	auto mail = Get(more, L"email").empty() ? Get(more, L"contact:email") : Get(more, L"email");
+	mail = mail.substr(0, mail.find(L';'));
+	if (mail.find(L'@') != mail.npos && mail.find_first_of(L" ?&") == mail.npos) w.Link(L"\uE715", mail, L"mailto:" + mail);
+	// "de:Frauenkirche (Dresden)"
+	if (auto const page = Get(more, L"wikipedia"); page.find(L':') >= 2 && page.find(L':') <= 12 && page.find_first_not_of(L"abcdefghijklmnopqrstuvwxyz-") == page.find(L':'))
+	{
+		auto const colon = page.find(L':');
+		auto title = page.substr(colon + 1);
+		std::replace(title.begin(), title.end(), L' ', L'_');
+		w.Link(L"\uE82D", L"Wikipedia", L"https://" + page.substr(0, colon) + L".wikipedia.org/wiki/" + std::wstring(Windows::Foundation::Uri::EscapeComponent(title)));
+	}
+}

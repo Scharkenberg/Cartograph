@@ -7,6 +7,7 @@
 #include <inspectable.h>
 #include "Drive.h"
 #include "Location.h"
+#include "PlaceCard.h"
 #include "RouteOptions.h"
 #include <array>
 #include <functional>
@@ -21,6 +22,7 @@
 #include <winrt/Windows.UI.ViewManagement.h>
 #include <winrt/Windows.UI.Xaml.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
+#include <winrt/Windows.UI.Xaml.Controls.Primitives.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
 #include <winrt/Windows.UI.Xaml.Shapes.h>
 
@@ -31,7 +33,7 @@ struct Chrome
 	Chrome(winrt::Cartograph::Maps::MapView map, bool logStats);
 
 	winrt::Windows::UI::Xaml::Controls::Grid Root() const { return m_root; }
-	std::function<void()> showLog, askForKey;
+	std::function<void()> showLog, askForKey, askForPriceKey;
 
 	enum class Look { System, Light, Dark };
 	void SetLook(Look look, bool remember);
@@ -40,6 +42,8 @@ struct Chrome
 	void StartMeasure(); // from the chosen place
 	static bool WantsDark(); // as the user chose, for a page without a map
 	void ShowSettings(bool show);
+	void UseFuels(uint32_t fuels); // what the user's car takes: those of Prices.h
+	void SetPriceKey(winrt::hstring const& key); // for fuel prices in Germany
 	void ShowSource(); // after the key changed
 	bool Back();       // closes what is in front; false when there is nothing to close
 
@@ -136,6 +140,12 @@ private:
 	void ShowCredit(bool all);
 	void Write();
 	void WriteSpot();
+	void WriteMore(); // what a station sells, and other details of the place
+	void WritePrices(); // on the map and the card
+	void WantPrices(); // for what the map or the card shows
+	void MakeFilters();
+	void ListKinds(winrt::Windows::UI::Xaml::Controls::StackPanel const& list);
+	void WriteFilters();
 	void ZoomBy(double step);
 	void NorthUp();
 	void Key(winrt::Windows::UI::Core::KeyEventArgs const& e);
@@ -164,6 +174,12 @@ private:
 	std::optional<std::pair<double, double>> m_here;
 	std::optional<winrt::Cartograph::Maps::Spot> m_spot;
 	winrt::Cartograph::Maps::PlaceDetails m_details; // of the spot
+	MoreDetails m_more;
+	Prices m_prices;
+	winrt::Windows::UI::Xaml::DispatcherTimer m_pricing; // until the map has come to rest
+	using Filter = std::pair<winrt::Cartograph::Maps::Highlight, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>;
+	std::vector<Filter> m_chips, m_alongChips;
+	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings
 	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
