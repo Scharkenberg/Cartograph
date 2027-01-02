@@ -2,6 +2,7 @@
 #include "ChromeXaml.h"
 #include "CrashLog.h"
 #include "Kinds.h"
+#include "Online.h"
 #include "Signs.h"
 #include <algorithm>
 #include <cmath>
@@ -143,7 +144,7 @@ namespace
 	// An icon that Windows' font lacks shows as a box, so the log says which.
 	void CheckIcons(std::wstring_view xaml)
 	{
-		std::wstring icons = L"\uE8C7\uE946\uE716\uE715\uE82D\uE73E\uE734\uE735\uE738\uE769\uE768\uE895\uE74D\uE896\uE81D\uE74F\uE767\uE70D\uE70E\uE76C";
+		std::wstring icons = L"\uE81C\uE774\uE8C7\uE946\uE716\uE715\uE82D\uE73E\uE734\uE735\uE738\uE769\uE768\uE895\uE74D\uE896\uE81D\uE74F\uE767\uE70D\uE70E\uE76C";
 		for (size_t i = 0; (i = xaml.find(L"&#x", i)) != std::wstring_view::npos; i += 3)
 			if (auto const c = static_cast<wchar_t>(std::wcstoul(std::wstring(xaml.substr(i + 3, 4)).c_str(), nullptr, 16)); c >= 0xE700 && c < 0xF000) icons += c;
 		com_ptr<IDWriteFactory> factory;
@@ -179,7 +180,7 @@ namespace
 	// How close a place wants to be seen.
 	double ZoomFor(std::wstring_view kind)
 	{
-		for (auto const& [name, zoom] : { std::pair{ L"country", 5.0 }, { L"state", 7.0 }, { L"city", 12.0 }, { L"town", 13.0 }, { L"village", 14.0 }, { L"suburb", 14.0 }, { L"neighborhood", 15.0 }, { L"water", 14.0 }, { L"road", 16.0 } })
+		for (auto const& [name, zoom] : { std::pair{ L"country", 5.0 }, { L"state", 7.0 }, { L"county", 9.0 }, { L"city", 12.0 }, { L"town", 13.0 }, { L"village", 14.0 }, { L"suburb", 14.0 }, { L"neighborhood", 15.0 }, { L"water", 14.0 }, { L"road", 16.0 } })
 			if (kind == name) return zoom;
 		return 17;
 	}
@@ -208,6 +209,18 @@ namespace
 		Animation::Storyboard story;
 		story.Children().Append(fade);
 		story.Begin();
+	}
+
+	// A line in place of a list.
+	TextBlock Said(wchar_t const* words)
+	{
+		TextBlock block;
+		block.Text(words);
+		block.TextWrapping(TextWrapping::Wrap);
+		block.FontSize(13);
+		block.Opacity(0.7);
+		block.Margin({ 16, 8, 16, 8 });
+		return block;
 	}
 
 	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
@@ -1216,18 +1229,35 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 	m_results = std::move(found);
 	m_resultsFor = text;
 	if (std::exchange(m_picksFirst, false) && PickFirst()) co_return;
+	ListNames(false);
+}
 
+fire_and_forget Chrome::FindOnline()
+{
+	std::wstring const text(Find<TextBox>(L"Query").Text());
+	auto const list = Find<StackPanel>(L"Results");
+	m_typing.Stop();
+	m_results.clear();
+	m_resultsFor = text;
+	list.Children().Clear();
+	list.Children().Append(Said(L"Searching\u2026"));
+	auto const v = Now();
+	std::vector<Spot> found;
+	bool reached = true;
+	try { for (auto const& s : co_await FindOnlineAsync(text, v.latitude, v.longitude, v.zoom)) found.push_back(s); }
+	catch (hresult_error const&) { reached = false; } // already in the log
+	if (m_bar != Bar::Search || Find<TextBox>(L"Query").Text() != text) co_return; // there is a newer one
+	m_results = std::move(found);
+	if (reached) { ListNames(true); co_return; }
+	list.Children().Clear();
+	list.Children().Append(Said(L"No connection"));
+}
+
+void Chrome::ListNames(bool online)
+{
+	auto const& text = m_resultsFor;
 	auto const list = Find<StackPanel>(L"Results");
 	list.Children().Clear();
-	auto const say = [&](wchar_t const* words) {
-		TextBlock block;
-		block.Text(words);
-		block.TextWrapping(TextWrapping::Wrap);
-		block.FontSize(13);
-		block.Opacity(0.7);
-		block.Margin({ 16, 8, 16, 8 });
-		list.Children().Append(block);
-	};
 	auto const add = [&](Spot const& s, auto action) {
 		std::wstring line = s.Name.empty() || s.Kind == L"road" ? L"" : Kind(std::wstring(s.Kind));
 		if (!s.Town.empty() && s.Town != s.Name) line += (line.empty() ? L"" : L", ") + std::wstring(s.Town);
@@ -1272,9 +1302,56 @@ fire_and_forget Chrome::FindNames(std::wstring text)
 			m_map.IsFollowing(false);
 			Go(p.view);
 		});
+		std::vector<Spot> recent;
+		for (auto const& s : m_recent.Places()) if (Saved(s) == m_places.end()) recent.push_back(s);
+		if (recent.empty()) return;
+		auto const sign = [this](wchar_t const* glyph, HorizontalAlignment side) {
+			TextBlock block;
+			block.Style(StyleOf(m_root, L"Glyph"));
+			block.Text(glyph);
+			block.HorizontalAlignment(side);
+			block.Opacity(0.7);
+			return block;
+		};
+		auto const clock = sign(L"\uE81C", HorizontalAlignment::Left);
+		clock.Margin({ 25, 0, 0, 0 });
+		Automation::AutomationProperties::SetName(clock, L"Recent");
+		Button clear;
+		clear.Style(StyleOf(m_root, L"Tool"));
+		clear.HorizontalAlignment(HorizontalAlignment::Right);
+		clear.Content(sign(L"\uE74D", HorizontalAlignment::Center));
+		Automation::AutomationProperties::SetName(clear, L"Clear recent");
+		ToolTipService::SetToolTip(clear, box_value(L"Clear recent"));
+		clear.Click([this](auto&&, auto&&) { m_recent.Clear(); ListNames(false); });
+		Grid head;
+		head.Children().Append(clock);
+		head.Children().Append(clear);
+		list.Children().Append(head);
+		for (auto const& s : recent) add(s, [this, s] { Select(s, true); });
+		return;
 	}
-	else if (m_results.empty()) say(L"No results");
 	for (auto const& s : m_results) add(s, [this, s] { Select(s, true); });
+	if (online && m_results.empty()) list.Children().Append(Said(L"No results"));
+	if (online || m_street) return;
+	TextBlock globe, words;
+	globe.Style(StyleOf(m_root, L"Glyph"));
+	globe.Text(L"\uE774");
+	globe.Width(36);
+	globe.TextAlignment(TextAlignment::Center);
+	globe.HorizontalAlignment(HorizontalAlignment::Left);
+	words.Text(L"Search online");
+	words.FontSize(14);
+	words.VerticalAlignment(VerticalAlignment::Center);
+	words.Margin({ 48, 0, 0, 0 });
+	Grid both;
+	both.Children().Append(globe);
+	both.Children().Append(words);
+	Button row;
+	row.Style(StyleOf(m_root, L"Row"));
+	row.Content(both);
+	Automation::AutomationProperties::SetName(row, L"Search online");
+	row.Click([this](auto&&, auto&&) { FindOnline(); });
+	list.Children().Append(row);
 }
 
 // What and where a place is, and how far.
@@ -1339,7 +1416,12 @@ bool Chrome::PickFirst()
 		FindNames(text);
 		return true;
 	}
-	if (m_results.empty()) return false;
+	if (m_results.empty())
+	{
+		if (text.find_first_not_of(L' ') == text.npos) return false;
+		FindOnline();
+		return true;
+	}
 	auto const first = m_results.front();
 	Select(first, true);
 	return true;
@@ -1347,6 +1429,7 @@ bool Chrome::PickFirst()
 
 void Chrome::Select(Spot const& spot, bool go)
 {
+	if (go || m_pick != Pick::Nothing) m_recent.Add(spot);
 	if (m_pick != Pick::Nothing)
 	{
 		if (m_pick == Pick::Via) AddStop(spot);
@@ -1636,6 +1719,7 @@ void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 	m_below.reset();
 	m_from = std::move(from);
 	m_to = std::move(to);
+	if (m_to) m_recent.Add(*m_to);
 	m_vias.clear();
 	m_avoiding.Stop();
 	m_tripTime.reset();
@@ -2193,13 +2277,7 @@ fire_and_forget Chrome::FindAlong()
 	auto const list = Find<StackPanel>(L"AlongResults");
 	auto const say = [&](wchar_t const* words) {
 		list.Children().Clear();
-		TextBlock block;
-		block.Text(words);
-		block.TextWrapping(TextWrapping::Wrap);
-		block.FontSize(13);
-		block.Opacity(0.7);
-		block.Margin({ 16, 8, 16, 12 });
-		list.Children().Append(block);
+		list.Children().Append(Said(words));
 	};
 	auto const text = Find<TextBox>(L"AlongQuery").Text();
 	m_searched = m_route && (!text.empty() || m_along != Highlight::None);

@@ -31,10 +31,12 @@
     <ClCompile Include="OpenHours.cpp" />
     <ClCompile Include="PlaceCard.cpp" />
     <ClCompile Include="Prices.cpp" />
+    <ClCompile Include="Recent.cpp" />
+    <ClCompile Include="Online.cpp" />
     <ClCompile Include="LogPage.cpp" />
     <ClCompile Include="CrashLog.cpp" />
     <ClCompile Include="Location.cpp" />
-    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;Kinds.h;LogPage.h;OpenHours.h;PlaceCard.h;Prices.h;Signs.h;Voice.h" />
+    <ClInclude Include="Chrome.h;ChromeXaml.h;Drive.h;DriveXaml.h;Kinds.h;LogPage.h;Online.h;OpenHours.h;PlaceCard.h;Prices.h;Recent.h;Signs.h;Voice.h" />
     <ClInclude Include="CrashLog.h" />
     <ClInclude Include="Location.h" />
     <Midl Include="App.idl" />

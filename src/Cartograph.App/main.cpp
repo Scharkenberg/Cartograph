@@ -245,6 +245,12 @@ struct App : ApplicationT<App>
 				co_await resume_after(std::chrono::seconds(3));
 				co_await resume_foreground(dispatcher);
 			}
+			if (Has(L"online")) // in the whole world
+			{
+				chrome->FindOnline();
+				co_await resume_after(std::chrono::seconds(4));
+				co_await resume_foreground(dispatcher);
+			}
 			if (Has(L"pick")) chrome->PickFirst();
 			if (Has(L"measure")) chrome->StartMeasure();
 			if (Has(L"bike")) chrome->SetMode(Cartograph::Maps::RouteMode::Bike);

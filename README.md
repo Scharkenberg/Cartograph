@@ -30,6 +30,8 @@ They hold the roads too: `FindRouteAsync` gives the fastest way by car, by bike 
 
 Public transport: `GetDeparturesAsync` tells what leaves a stop, `FindConnectionsAsync` finds ways with their walks, and `ShowConnection` draws one. With a network, [Transitous](https://transitous.org) answers, which knows delays; it serves only open source without commerce and wants a visible link to [its sources](https://transitous.org/sources). Without one, the timetables do that come with the regions. The workflow "Timetables" makes them every Monday from the data of [DELFI e.V.](https://www.delfi.de) at [gtfs.de](https://gtfs.de) (CC BY 4.0). `UsesLiveTransport` turns Transitous off.
 
+The app's own search goes online only when asked to, by its last row or by Enter when nothing was found here: the words and the rough middle of the map then go to [Photon](https://photon.komoot.io), which komoot runs for occasional searches.
+
 Turn by turn: `Guidance` turns each position into the next step, what is left and when to speak; `Guide` moves the map along, tilted and turned, and `EndGuide` stops that. `AvoidsCarto` leaves CARTO's tiles out meanwhile, because its public terms forbid navigation in vehicles.
 
 ## License
