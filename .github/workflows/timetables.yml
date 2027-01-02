@@ -27,14 +27,6 @@ jobs:
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           core=src/Cartograph.Maps/core
-          python3 - <<'P'
-          import csv, collections
-          a = {r['agency_id']: r['agency_name'] for r in csv.DictReader(open('gtfs/agency.txt', encoding='utf-8-sig'))}
-          c = collections.Counter()
-          for r in csv.DictReader(open('gtfs/routes.txt', encoding='utf-8-sig')):
-              if r['route_type'] in ('2', '100', '101', '102', '103', '105') and r['route_short_name'].isdigit(): c[r['route_type'], a[r['agency_id']]] += 1; print(r) if c[r['route_type'], a[r['agency_id']]] < 3 else 0
-          print(c)
-          P
           g++ -std=c++20 -O2 regions/transit.cpp $core/Transit.cpp $core/Guide.cpp $core/Kinds.cpp $core/Region.cpp $core/Index.cpp $core/Style.cpp $core/Roads.cpp -o transit -lz -lpthread
           mkdir guides out
           gh release download regions --pattern '*.guide' --dir guides
