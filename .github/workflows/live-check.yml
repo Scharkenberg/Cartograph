@@ -1,25 +1,23 @@
-# Looks at names, platforms and letters in the data of public transport. Started by hand only, and gone again afterwards.
+# Looks at DELFI's own timetable file. Started by hand only, and gone again afterwards.
 name: Live check
 on: { workflow_dispatch: }
 permissions: { contents: read }
 jobs:
   ask:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
-      - id: day
-        run: echo "day=$(( $(date +%s) / 86400 - 1 ))" >> $GITHUB_OUTPUT
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with: { path: gtfs.zip, key: "gtfs-${{ steps.day.outputs.day }}" }
       - run: |
-          ls -l gtfs.zip; unzip -q gtfs.zip stops.txt routes.txt trips.txt
-          echo "== feed"; head -1 trips.txt; grep -n 'Bienenm' stops.txt | head; grep -c 'Ã' stops.txt routes.txt || true; grep 'Ã' stops.txt | head -20; grep 'Hennersdorf.*Erbgericht\|^"\?Erbgericht' stops.txt | head
-          grep '^"\?Dresden Hauptbahnhof' stops.txt | head -20
-          ask() { curl -s -m 30 -D h -A 'Cartograph/0.2 (+https://github.com/Scharkenberg/Cartograph)' "https://api.transitous.org/api/$1" > r.json; grep -i '^HTTP\|content-type' h; sleep 1; }
-          show() { jq -r '(.stopTimes[]? | [.place.scheduledDeparture, .realTime, .mode, .displayName, .headsign, .tripTo.name, .place.name, .place.stopId, .place.parentId, .place.scheduledTrack, .place.track, .place.description, .source] | map(tostring) | join(" | "))' r.json || head -c 600 r.json; }
-          echo "== find"; ask "v1/geocode?text=Hennersdorf%20Erbgericht&type=STOP"; jq -c '.[] | [.name,.id,.lat,.lon,([.areas[]?.name]|join("/"))]' r.json | head
-          AT=$(jq -r '[.[]|select(.lon>13.3 and .lon<13.8 and .lat<51)][0]|"\(.lat),\(.lon)"' r.json); echo "== $AT"
-          ask "v6/stoptimes?center=$AT&radius=250&n=8&time=2027-01-02T07:00:00Z"; show; grep -c 'Ã' r.json || true
-          for at in 51.0404,13.7320 51.0656,13.7405 51.0509,13.7373 51.0503,13.7340 51.3454,12.3821 50.9180,13.3430 51.0529,13.7420; do echo "== $at"; ask "v6/stoptimes?center=$at&radius=250&n=25&time=2027-01-02T09:00:00Z"; show; done
-          jq -c '.stopTimes[0]' r.json
-          for box in 'min=51.0380,13.7280&max=51.0425,13.7360' 'min=51.0495,13.7320&max=51.0515,13.7400'; do echo "== map $box"; ask "v1/map/stops?$box"; jq -c '.[] | [.name,.stopId,.parentId,.track,.lat,.lon,.modes]' r.json | head -60; done
+          curl -sSL -D h --retry 2 -o d.zip 'https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0' -w '%{url_effective} %{http_code} %{size_download} %{time_total}\n'
+          grep -i '^HTTP\|type\|disposition\|last-mod' h; file d.zip; unzip -l d.zip || head -c 1500 d.zip
+          mkdir g; unzip -q d.zip -d g; cd g; for f in *.txt; do echo "== $f"; head -n 3 $f | cut -c1-300; done
+          echo "== stops"; grep 'Hennersdorf Erbgericht\|Dresden Hauptbahnhof"\|Dresden Postplatz\|Leipzig Hbf' stops.txt | head -60 | cut -c1-260
+          grep '14628:1516\|14713:13000' stops.txt | head
+          echo "== platforms"; python3 - <<'P'
+          import csv,collections
+          c=collections.Counter(); k=collections.defaultdict(lambda:[0,0])
+          for r in csv.DictReader(open('stops.txt',encoding='utf-8-sig')):
+              p=(r.get('platform_code') or '').strip(); i=r['stop_id']
+              if i.startswith('de:14'): k[i.split(':')[1]][bool(p)]+=1; c[''.join('9' if x.isdigit() else x for x in p)]+=1
+          print(dict(k)); print(c.most_common(70))
+          P
