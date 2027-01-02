@@ -199,7 +199,7 @@ struct App : ApplicationT<App>
 	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
 	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
-	// by "bike", on "foot" or by public "transit" ("trip": with its legs), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
+	// by "bike", on "foot" or by public "transit" ("trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
 	fire_and_forget PrepareTest()
 	{
 		auto const dispatcher = Window::Current().Dispatcher();
@@ -261,21 +261,21 @@ struct App : ApplicationT<App>
 			}
 			if (Has(L"tohere")) chrome->StartRoute({}, chrome->Chosen());
 			if (Has(L"turns")) chrome->ShowTurns(true);
+			for (bool const aim : { true, false })
+				if (auto const at = arguments.find(aim ? L"aim=" : L"spot="); at != arguments.npos && swscanf_s(arguments.c_str() + arguments.find(L'=', at), L"=%lf,%lf", &latitude, &longitude) == 2)
+				{
+					co_await resume_after(std::chrono::seconds(3));
+					co_await resume_foreground(dispatcher);
+					Cartograph::Maps::Spot const spot{ L"", Has(L"stop") ? L"tram_stop" : L"", latitude, longitude };
+					if (aim) chrome->AimAt(spot);
+					else chrome->ShowSpot(spot);
+				}
 			if (Has(L"trip"))
 			{
 				co_await resume_after(std::chrono::seconds(8));
 				co_await resume_foreground(dispatcher);
 				chrome->OpenTrip();
 			}
-			for (bool const aim : { true, false })
-				if (auto const at = arguments.find(aim ? L"aim=" : L"spot="); at != arguments.npos && swscanf_s(arguments.c_str() + arguments.find(L'=', at), L"=%lf,%lf", &latitude, &longitude) == 2)
-				{
-					co_await resume_after(std::chrono::seconds(3));
-					co_await resume_foreground(dispatcher);
-					Cartograph::Maps::Spot const spot{ L"", L"", latitude, longitude };
-					if (aim) chrome->AimAt(spot);
-					else chrome->ShowSpot(spot);
-				}
 			if (auto const at = arguments.find(L"press="); at != arguments.npos) // buttons by their names, as in "press=RouteTo,SearchClose"
 			{
 				std::wstringstream names(arguments.substr(at + 6, arguments.find(L' ', at) - at - 6));

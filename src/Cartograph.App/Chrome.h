@@ -65,7 +65,7 @@ struct Chrome
 	void Avoid(winrt::Cartograph::Maps::RouteOptions const& options); // on this route
 	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; SetTransit(false); } // of the next route
 	void SetTransit(bool on); // public transport instead
-	void OpenTrip() { m_legsOpen = true; ListTrips(); } // for tests
+	void OpenTrip();
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
 

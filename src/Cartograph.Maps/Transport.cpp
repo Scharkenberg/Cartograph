@@ -70,7 +70,9 @@ namespace carto
 		std::string LineOf(JsonObject const& o)
 		{
 			auto name = TextOf(o, L"displayName");
-			return name.empty() ? TextOf(o, L"routeShortName") : name;
+			if (name.empty()) name = TextOf(o, L"routeShortName");
+			if (auto const number = name.find(" ("); number != name.npos && number && name.back() == ')') name.resize(number); // "RB60 (76502)"
+			return name;
 		}
 
 		Point PlaceOf(JsonObject const& place) { return FromLatLon(place.GetNamedNumber(L"lat", 0), place.GetNamedNumber(L"lon", 0)); }
@@ -79,6 +81,7 @@ namespace carto
 		{
 			auto platform = TextOf(place, L"track");
 			if (platform.empty()) platform = TextOf(place, L"scheduledTrack");
+			if (platform.starts_with("Gl")) platform.erase(0, std::min(platform.find_first_of("0123456789"), platform.size())); // "Gl.8"
 			Halt c{ TextOf(place, L"name"), platform, PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
 			// A trip's first stop has no arrival, and its last one no departure.
 			if (!c.arrives) { c.arrives = c.leaves; c.plannedArrives = c.plannedLeaves; }

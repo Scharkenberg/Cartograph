@@ -142,7 +142,7 @@ namespace
 		bool const end = above != below;
 		Grid row;
 		row.Padding({ 16, 0, 16, 0 });
-		AddColumns(row, { 76, 20, 0, -1 });
+		AddColumns(row, { 84, 20, 0, -1 });
 		Put(row, leaves ? Timed(stop.PlannedDeparture, stop.Leaves, live, 13, end) : Timed(stop.PlannedArrival, stop.Arrives, live, 13, end), 0);
 		Put(row, LinePart(color, above, below, true, end ? 36 : 28), 1);
 		auto const name = Words(std::wstring(stop.Name), end ? 14 : 13, end);
@@ -376,6 +376,14 @@ fire_and_forget Chrome::ShowRide(Departure departure)
 	if (ride) Show(ride.South(), ride.West(), ride.North(), ride.East());
 }
 
+// For tests: the legs of the chosen connection, or the first ride from the stop that is open.
+void Chrome::OpenTrip()
+{
+	if (m_bar == Bar::Spot) { if (!m_departures.empty()) ShowRide(m_departures.front()); return; }
+	m_legsOpen = true;
+	ListTrips();
+}
+
 // ---- connections ----
 
 void Chrome::WriteTripTime()
@@ -561,7 +569,7 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 			Grid row;
 			row.Padding({ 16, 0, 16, 0 });
 			row.Height(40);
-			AddColumns(row, { 76, 20, 0 });
+			AddColumns(row, { 84, 20, 0 });
 			Put(row, Words(Clock(leg.From.Leaves), 13, false, 0.7), 0);
 			auto const sign = Icon(L"\uE805", 16);
 			sign.HorizontalAlignment(HorizontalAlignment::Center);
@@ -578,7 +586,7 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 		between.Visibility(Visibility::Collapsed);
 		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(stop, true, leg.IsLive, color, true, true));
 		Grid line;
-		AddColumns(line, { 76, 20, -1, 0, -1 });
+		AddColumns(line, { 84, 20, -1, 0, -1 });
 		Put(line, LinePart(color, true, true, false, 40), 1);
 		auto const badge = Badge(leg.By, leg.Line);
 		badge.Margin({ 12, 0, 8, 0 });
@@ -595,8 +603,10 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 			StackPanel count;
 			count.Orientation(Orientation::Horizontal);
 			count.Opacity(0.7);
-			count.Children().Append(Words(std::to_wstring(leg.Stops) + L" stops ", 13));
-			count.Children().Append(Icon(L"\uE70D", 10));
+			count.Children().Append(Words(std::to_wstring(leg.Stops) + L" stops", 13));
+			auto const sign = Icon(L"\uE70D", 10);
+			sign.Margin({ 6, 0, 0, 0 });
+			count.Children().Append(sign);
 			Put(line, count, 4);
 		}
 		Button row;
