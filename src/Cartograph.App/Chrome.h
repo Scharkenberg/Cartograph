@@ -168,7 +168,7 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
-	std::array<winrt::Cartograph::Maps::RouteOptions, 3> m_options{}; // of this route, for each way of travel
+	std::array<winrt::Cartograph::Maps::RouteOptions, 4> m_options{}; // of this route, for each way of travel, and one to spare
 	winrt::Windows::UI::Xaml::DispatcherTimer m_avoiding; // until the finger rests
 	int m_routes{}, m_alongs{}; // searches so far
 	winrt::Cartograph::Maps::Highlight m_along{}; // the kind to find along the way
