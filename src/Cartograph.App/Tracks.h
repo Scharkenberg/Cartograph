@@ -62,6 +62,7 @@ private:
 	std::map<std::wstring, std::pair<std::wstring, TrackSums>> m_known; // name and sums by file, so that each is read once
 	std::optional<TrackPoint> m_at; // the user, when the open track was last compared with it
 	TrackPlace m_place{}; // on it
+	bool m_back{}; // and walks towards its start
 	int m_lists{};
 
 	Track m_own; // being recorded

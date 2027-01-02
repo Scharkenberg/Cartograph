@@ -239,12 +239,17 @@ struct App : ApplicationT<App>
 		if (Has(L"showlog")) ShowLog(0);
 		if (Has(L"layers")) chrome->ShowLayers();
 		if (Has(L" area")) chrome->ChooseArea();
-		if (Has(L"track")) // a made-up walk along the Elbe; "track=stop" ends it
+		if (Has(L"track")) // a made-up walk along the Elbe; "track=stop" ends it, "track=back" goes back on it
 		{
 			chrome->MyTracks().entered();
 			chrome->MyTracks().Record();
 			for (int i = 0; i < 300; ++i) chrome->MyTracks().Moved(51.0535 + 0.004 * std::sin(i / 40.0), 13.7300 + i * 0.0001, 5, 110 + 25 * std::sin(i / 50.0));
 			if (Has(L"track=stop")) chrome->MyTracks().Stop();
+			if (Has(L"track=back")) // from its end a part of the way back
+			{
+				chrome->MyTracks().Stop();
+				chrome->MyTracks().Moved(51.0535 + 0.004 * std::sin(5.0), 13.75, 5, 110);
+			}
 		}
 		using Cartograph::Maps::Highlight;
 		for (auto const& c : Categories())

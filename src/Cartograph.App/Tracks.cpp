@@ -172,6 +172,8 @@ void Tracks::Stop()
 	{
 		own.sums = SumOf(own.gpx);
 		m_open = std::move(own);
+		m_at.reset();
+		m_place = { 0, m_open->sums.meters }; // at its end, perhaps about to go back
 	}
 	Draw();
 	if (m_shown) Show();
@@ -184,7 +186,9 @@ void Tracks::Place(double latitude, double longitude)
 	TrackPoint const here{ latitude, longitude };
 	if (m_at && MetersBetween(*m_at, here) < 10) return;
 	m_at = here;
-	m_place = PlaceOn(m_open->gpx, here, m_place.done);
+	double const before = m_place.done;
+	m_place = PlaceOn(m_open->gpx, here, before);
+	if (std::abs(m_place.done - before) > 5) m_back = m_place.done < before;
 	Write();
 }
 
@@ -316,6 +320,7 @@ fire_and_forget Tracks::Open(std::wstring file)
 	m_open = std::move(track);
 	m_at.reset();
 	m_place = {};
+	m_back = false;
 	m_folded = false;
 	m_map.IsFollowing(false);
 	entered();
@@ -434,7 +439,8 @@ void Tracks::Write()
 	auto sums = own ? SumOf(m_own.gpx) : track->sums;
 	if (own && !m_paused && !m_gap && !m_own.gpx.parts.empty()) sums.seconds += double(Seconds() - m_own.gpx.parts.back().back().time);
 	SetText(Find<TextBlock>(L"TrackName"), track->name);
-	SetText(Find<TextBlock>(L"TrackAbout"), own ? m_paused ? L"Paused" : m_own.gpx.parts.empty() ? L"Locating\u2026" : L"Recording" : !m_at ? m_folded ? Line(sums) : L"" : m_place.off > 50 ? Length(m_place.off) + L" to the track" : Length(std::max(0.0, sums.meters - m_place.done)) + L" left");
+	double const left = m_back ? m_place.done : sums.meters - m_place.done;
+	SetText(Find<TextBlock>(L"TrackAbout"), own ? m_paused ? L"Paused" : m_own.gpx.parts.empty() ? L"Locating\u2026" : L"Recording" : !m_at || (m_place.off <= 50 && left < 20) ? m_folded ? Line(sums) : L"" : m_place.off > 50 ? Length(m_place.off) + L" to the track" : Length(left) + L" left");
 	show(L"TrackAbout", !Find<TextBlock>(L"TrackAbout").Text().empty());
 	SetText(Find<TextBlock>(L"TrackLength"), Length(sums.meters));
 	SetText(Find<TextBlock>(L"TrackTime"), sums.seconds > 0 ? TimeText(sums.seconds) : std::wstring());
