@@ -43,7 +43,7 @@ namespace
 
 	int64_t Seconds() { return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 
-	std::wstring Line(TrackSums const& sums) { return Length(sums.meters) + (sums.seconds > 0 ? L" \u00B7 " + TimeText(sums.seconds) : L""); }
+	std::wstring Line(TrackSums const& sums) { return Length(sums.meters) + (sums.seconds > 0 ? L", " + TimeText(sums.seconds) : L""); }
 
 	std::wstring Climbs(TrackSums const& sums) { return sums.hasHeights ? L"\u2191 " + Length(sums.climb) + L"  \u2193 " + Length(sums.descent) : std::wstring(); }
 }

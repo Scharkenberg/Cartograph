@@ -19,7 +19,7 @@ using Cartograph::Maps::Spot;
 
 namespace
 {
-	constexpr wchar_t Dot[] = L" \u00B7 ";
+	constexpr wchar_t Comma[] = L", ";
 
 	std::wstring Get(MoreDetails const& more, wchar_t const* key)
 	{
@@ -41,7 +41,13 @@ namespace
 		if (!out.empty()) out[0] = static_cast<wchar_t>(std::towupper(out[0]));
 		return out;
 	}
-	void Add(std::wstring& all, std::wstring const& one, wchar_t const* between = Dot) { if (!one.empty()) all += (all.empty() ? L"" : between) + one; }
+	void Add(std::wstring& all, std::wstring const& one, wchar_t const* between = Comma) { if (!one.empty()) all += (all.empty() ? L"" : between) + one; }
+	// "Cash, cards", but "Toilets, ATM, Wi-Fi".
+	void AddWord(std::wstring& all, std::wstring word)
+	{
+		if (!all.empty() && word.size() > 1 && std::iswlower(word[1]) && word != L"Wi-Fi") word[0] = static_cast<wchar_t>(std::towlower(word[0]));
+		Add(all, word);
+	}
 
 	std::wstring Clock(int minutes)
 	{
@@ -159,46 +165,46 @@ namespace
 	{
 		std::wstring all;
 		auto const fee = Get(more, L"fee");
-		if (fee == L"no") Add(all, L"Free");
-		else if (fee == L"yes" && Get(more, L"charge").empty()) Add(all, L"Fee");
+		if (fee == L"no") AddWord(all, L"Free");
+		else if (fee == L"yes" && Get(more, L"charge").empty()) AddWord(all, L"Fee");
 		auto const access = Get(more, L"access");
-		if (access == L"customers") Add(all, L"Customers only");
-		else if (access == L"private" || access == L"permit") Add(all, L"Private");
-		if (auto const stars = Get(more, L"stars"); !stars.empty()) Add(all, stars + L" stars");
-		if (auto const rooms = Get(more, L"rooms"); !rooms.empty()) Add(all, rooms + L" rooms");
-		if (auto const spaces = Get(more, L"capacity"); !spaces.empty() && spaces.find_first_not_of(L"0123456789") == spaces.npos) Add(all, spaces + L" spaces");
-		if (auto const spaces = Get(more, L"capacity:disabled"); !spaces.empty() && spaces != L"no" && spaces != L"0") Add(all, spaces == L"yes" ? L"Accessible spaces" : spaces + L" accessible spaces");
-		if (auto const stay = Get(more, L"maxstay"); !stay.empty() && stay != L"no" && stay != L"none") Add(all, L"Up to " + stay);
-		if (auto const height = Get(more, L"maxheight"); !height.empty() && height[0] >= L'0' && height[0] <= L'9') Add(all, L"Up to " + height + (height.find_first_not_of(L"0123456789.") == height.npos ? L" m high" : L" high"));
+		if (access == L"customers") AddWord(all, L"Customers only");
+		else if (access == L"private" || access == L"permit") AddWord(all, L"Private");
+		if (auto const stars = Get(more, L"stars"); !stars.empty()) AddWord(all, stars + L" stars");
+		if (auto const rooms = Get(more, L"rooms"); !rooms.empty()) AddWord(all, rooms + L" rooms");
+		if (auto const spaces = Get(more, L"capacity"); !spaces.empty() && spaces.find_first_not_of(L"0123456789") == spaces.npos) AddWord(all, spaces + L" spaces");
+		if (auto const spaces = Get(more, L"capacity:disabled"); !spaces.empty() && spaces != L"no" && spaces != L"0") AddWord(all, spaces == L"yes" ? L"Accessible spaces" : spaces + L" accessible spaces");
+		if (auto const stay = Get(more, L"maxstay"); !stay.empty() && stay != L"no" && stay != L"none") AddWord(all, L"Up to " + stay);
+		if (auto const height = Get(more, L"maxheight"); !height.empty() && height[0] >= L'0' && height[0] <= L'9') AddWord(all, L"Up to " + height + (height.find_first_not_of(L"0123456789.") == height.npos ? L" m high" : L" high"));
 		auto const wheels = Get(more, L"wheelchair");
-		if (wheels == L"yes" || wheels == L"designated") Add(all, L"Wheelchair accessible");
-		else if (wheels == L"limited") Add(all, L"Partly wheelchair accessible");
-		else if (wheels == L"no") Add(all, L"Not wheelchair accessible");
+		if (wheels == L"yes" || wheels == L"designated") AddWord(all, L"Wheelchair accessible");
+		else if (wheels == L"limited") AddWord(all, L"Partly wheelchair accessible");
+		else if (wheels == L"no") AddWord(all, L"Not wheelchair accessible");
 		auto const net = Get(more, L"internet_access");
-		if (net == L"wlan" || net == L"yes" || net == L"wifi") Add(all, L"Wi-Fi");
+		if (net == L"wlan" || net == L"yes" || net == L"wifi") AddWord(all, L"Wi-Fi");
 		static constexpr std::pair<wchar_t const*, wchar_t const*> plain[]{ { L"outdoor_seating", L"Outdoor seating" }, { L"takeaway", L"Takeout" }, { L"delivery", L"Delivery" }, { L"drive_through", L"Drive-through" },
 			{ L"reservation", L"Reservations" }, { L"breakfast", L"Breakfast" }, { L"microbrewery", L"Own brewery" }, { L"kids_area", L"Kids' area" }, { L"air_conditioning", L"Air conditioning" }, { L"swimming_pool", L"Pool" }, { L"self_service", L"Self-service" },
 			{ L"car_wash", L"Car wash" }, { L"compressed_air", L"Air" }, { L"toilets", L"Toilets" }, { L"shower", L"Showers" }, { L"drinking_water", L"Drinking water" }, { L"changing_table", L"Changing table" }, { L"atm", L"ATM" },
 			{ L"dispensing", L"Prescriptions" }, { L"covered", L"Covered" }, { L"supervised", L"Supervised" }, { L"tents", L"Tents" }, { L"caravans", L"RVs" }, { L"power_supply", L"Power" }, { L"organic", L"Organic" }, { L"second_hand", L"Second-hand" } };
-		for (auto const& [key, word] : plain) if (Is(more, key)) Add(all, word);
-		if (auto const dog = Get(more, L"dog"); dog == L"yes" || dog == L"leashed") Add(all, L"Dogs allowed");
-		else if (dog == L"no") Add(all, L"No dogs");
+		for (auto const& [key, word] : plain) if (Is(more, key)) AddWord(all, word);
+		if (auto const dog = Get(more, L"dog"); dog == L"yes" || dog == L"leashed") AddWord(all, L"Dogs allowed");
+		else if (dog == L"no") AddWord(all, L"No dogs");
 		for (auto const& [key, word] : { std::pair{ L"diet:vegetarian", L"Vegetarian" }, { L"diet:vegan", L"Vegan" }, { L"diet:gluten_free", L"Gluten-free" }, { L"diet:halal", L"Halal" }, { L"diet:kosher", L"Kosher" } })
-			if (Is(more, key)) Add(all, Get(more, key) == L"only" ? word + std::wstring(L" only") : word);
+			if (Is(more, key)) AddWord(all, Get(more, key) == L"only" ? word + std::wstring(L" only") : word);
 		return all;
 	}
 
 	std::wstring Payments(MoreDetails const& more)
 	{
 		std::wstring all;
-		if (Get(more, L"payment:cash") == L"no") Add(all, L"No cash");
-		else if (Is(more, L"payment:cash")) Add(all, L"Cash");
+		if (Get(more, L"payment:cash") == L"no") AddWord(all, L"No cash");
+		else if (Is(more, L"payment:cash")) AddWord(all, L"Cash");
 		bool cards = false;
 		for (auto const key : { L"payment:cards", L"payment:credit_cards", L"payment:debit_cards", L"payment:visa", L"payment:mastercard", L"payment:girocard", L"payment:maestro", L"payment:visa_debit" }) cards |= Is(more, key);
-		if (cards) Add(all, L"Cards");
-		if (Is(more, L"payment:contactless")) Add(all, L"Contactless");
-		if (Is(more, L"payment:app")) Add(all, L"App");
-		if (Is(more, L"authentication:none")) Add(all, L"No sign-up");
+		if (cards) AddWord(all, L"Cards");
+		if (Is(more, L"payment:contactless")) AddWord(all, L"Contactless");
+		if (Is(more, L"payment:app")) AddWord(all, L"App");
+		if (Is(more, L"authentication:none")) AddWord(all, L"No sign-up");
 		return all;
 	}
 }
@@ -235,7 +241,7 @@ void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictiona
 			std::time_t const at = std::chrono::system_clock::to_time_t(station->at);
 			std::tm local{};
 			localtime_s(&local, &at);
-			auto const name = w.Text(station->source->name + std::wstring(Dot) + Clock(local.tm_hour * 60 + local.tm_min), 12);
+			auto const name = w.Text(station->source->name + std::wstring(Comma) + Clock(local.tm_hour * 60 + local.tm_min), 12);
 			name.Opacity(0.7);
 			Button source;
 			source.Style(w.resource(L"Flat"));
@@ -283,8 +289,8 @@ void ShowMore(StackPanel const& sells, StackPanel const& panel, ResourceDictiona
 	w.Line(L"\uE946", about);
 
 	std::wstring who;
-	for (auto const key : { L"brand", L"operator", L"network" })
-		if (auto const v = Listed(Get(more, key)); !v.empty() && v != spot.Name && who.find(v) == who.npos) Add(who, v);
+	for (auto const key : { L"brand", L"operator", L"network" }) // a filling station's operator is its tenant
+		if (auto const v = Listed(Get(more, key)); !v.empty() && !(spot.Kind == L"fuel" && key == std::wstring_view(L"operator")) && v != spot.Name && who.find(v) == who.npos) Add(who, v);
 	w.Line(L"\uE716", who);
 
 	std::wstring story = Get(more, L"description:en").empty() ? Get(more, L"description") : Get(more, L"description:en");
