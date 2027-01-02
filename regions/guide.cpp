@@ -177,7 +177,7 @@ static std::vector<std::pair<string, string>> MoreOf(osmium::TagList const& t)
 	{
 		if (!keys.contains(tag.key()) && std::none_of(std::begin(starts), std::end(starts), [&](char const* s) { return !std::strncmp(tag.key(), s, std::strlen(s)); })) continue;
 		string value = tag.value();
-		if (value == "no" && std::strncmp(tag.key(), "wheelchair", 10) && std::strcmp(tag.key(), "fee") && std::strcmp(tag.key(), "smoking") && std::strcmp(tag.key(), "payment:cash")) continue;
+		if (value == "no" && std::strncmp(tag.key(), "wheelchair", 10) && std::strcmp(tag.key(), "fee") && std::strcmp(tag.key(), "smoking") && std::strcmp(tag.key(), "motorcar") && std::strcmp(tag.key(), "payment:cash")) continue;
 		if (value.size() > 400) { size_t end = 400; while (end && (value[end] & 0xC0) == 0x80) --end; value = value.substr(0, end) + "\u2026"; }
 		more.push_back({ tag.key(), std::move(value) });
 	}
@@ -392,7 +392,8 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 		bool const parts = !t.name.empty() && t.kind != "parking" && !t.details.energies;
 		if (auto const it = std::find_if(same.begin(), same.end(), [&](auto const& s) {
 			double const away = Meters(s.second->at, t.at);
-			return !s.second->reach && !t.reach ? false : s.second->reach && t.reach ? away < (parts ? 100 : 10) : away < std::max(s.second->reach, t.reach);
+			double const site = t.kind == "fuel" ? 40 : 10; // its roof, its shop and its ground
+			return !s.second->reach && !t.reach ? false : s.second->reach && t.reach ? away < (parts ? 100 : site) : away < std::max({ s.second->reach, t.reach, site });
 		}); it != same.end())
 		{
 			++twice;
