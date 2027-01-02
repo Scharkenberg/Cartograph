@@ -18,6 +18,9 @@ public static class Launcher {
     var m = (IManager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("45BA127D-10A8-46EA-8AB7-56EA9078943C")));
     uint pid; Marshal.ThrowExceptionForHR(m.ActivateApplication(id, args, 0, out pid)); return pid;
   }
+  // Windows' processor times count whole clock ticks and miss work that is shorter, such as a map that draws 45 frames a second.
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+  public static double Cycles(IntPtr process) { ulong n; if (!QueryProcessCycleTime(process, out n)) throw new System.ComponentModel.Win32Exception(); return n; }
 }
 '@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -27,6 +30,7 @@ function Cut-Network {
 	New-NetFirewallRule -DisplayName CartographCut -Direction Outbound -Action Block -Package $sid | Out-Null
 	"cut: $sid"
 }
+$perMs = (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed * 1000
 $failed = $false
 foreach ($arguments in $Cases) {
 	$wait = if ($arguments -match 'cut=(\d+)') { [int]$Matches[1] } else { -1 }
@@ -34,13 +38,15 @@ foreach ($arguments in $Cases) {
 	$id = [Launcher]::Start("$($app.PackageFamilyName)!App", $arguments)
 	if ($wait -gt 0) { Start-Sleep $wait; Cut-Network; Start-Sleep ($Seconds - 3 - $wait) } else { Start-Sleep ($Seconds - 3) }
 	if ($arguments -match 'keys=(\S+)') { [Windows.Forms.SendKeys]::SendWait($Matches[1]) }
-	$before = (Get-Process -Id $id -ErrorAction SilentlyContinue).TotalProcessorTime.TotalMilliseconds
+	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
+	$before = if ($alive) { [Launcher]::Cycles($alive.Handle) / $perMs }
 	Start-Sleep 3
 	$alive = Get-Process -Id $id -ErrorAction SilentlyContinue
+	$after = if ($alive) { [Launcher]::Cycles($alive.Handle) / $perMs }
 	$text = Get-ChildItem $logs | Sort-Object Name | Select-Object -Last 1 | Get-Content -Raw -Encoding UTF8
 	"== $arguments"
 	$text
-	if ($alive) { 'processor: {0:n0} ms in the last 3 s, {1:n0} ms before; {2:n0} MB' -f ($alive.TotalProcessorTime.TotalMilliseconds - $before), $before, ($alive.PrivateMemorySize64 / 1MB) }
+	if ($alive) { 'processor: {0:n1} ms in the last 3 s, {1:n0} ms before; {2:n0} MB' -f ($after - $before), $before, ($alive.PrivateMemorySize64 / 1MB) }
 	if ($arguments -match ' light basic ' -and $text -notmatch 'region 1: here, (\d+) of \1 tiles') { 'FAILED: the region is not complete'; $failed = $true }
 	if (-not $alive -or $text -match 'STOPPED|CRASH' -or $text -notmatch 'stats: .*[1-9]\d* tiles') { 'FAILED'; $failed = $true }
 	$screen = [Windows.Forms.Screen]::PrimaryScreen.Bounds
