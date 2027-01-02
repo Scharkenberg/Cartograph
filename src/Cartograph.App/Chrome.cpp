@@ -402,7 +402,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 	m_drive.night = [this](bool dark) { m_night = dark; ApplyLook(); };
 	m_map.RouteTapped([this](auto&&, uint32_t index) { if (m_bar == Bar::Spot && m_below == Bar::Route) LeaveSpot(); if (m_bar == Bar::Route) Choose(index); });
 	Find<ScrollViewer>(L"AlongScroll").ViewChanged([this](Windows::Foundation::IInspectable const& sender, auto&&) {
-		auto const scroll = Find<ScrollViewer>(L"NearScroll");
+		auto const scroll = sender.as<ScrollViewer>();
 		if (m_bar == Bar::Along && scroll.VerticalOffset() > scroll.ScrollableHeight() - 400) ListFound();
 	});
 	Find<Button>(L"AlongClose").Click([this](auto&&, auto&&) { Back(); });
