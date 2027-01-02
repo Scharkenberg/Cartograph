@@ -741,7 +741,9 @@ namespace carto
 					if (auto const slope = by == Travel::Car && !avoid.up && !avoid.down ? std::nullopt : SlopeOf(w); !slope) heights = false;
 					else if (kind != RoadKind::Ferry)
 					{
-						double const rise = HeightOf(w.region, arc.to) - HeightOf(w.region, w.node);
+						double const start = HeightOf(w.region, w.node), rise = HeightOf(w.region, arc.to) - start;
+						if (route.profile.empty()) route.profile.emplace_back(0, start + rise * from);
+						route.profile.emplace_back(route.meters + meters, start + rise * to);
 						route.climb += (std::max(0., rise) + slope->more) * (to - from);
 						route.descent += (std::max(0., -rise) + slope->more) * (to - from);
 						route.up = std::max(route.up, slope->up);

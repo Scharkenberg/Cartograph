@@ -26,10 +26,11 @@ LR"(
           <Button x:Name="TrackStop" Grid.Column="1" Style="{StaticResource Action}" Height="52" Background="{ThemeResource Way}" AutomationProperties.Name="Stop" ToolTipService.ToolTip="Stop"><Rectangle Width="16" Height="16" Fill="White"/></Button>
         </Grid>
         <Grid x:Name="TrackActions" Grid.Row="2" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1,0,0">
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
           <Button x:Name="TrackShare" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Share" ToolTipService.ToolTip="Share"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE72D;"/></Button>
           <Button x:Name="TrackSave" Grid.Column="1" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Save file" ToolTipService.ToolTip="Save file"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE74E;"/></Button>
           <Button x:Name="TrackDelete" Grid.Column="2" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Delete" ToolTipService.ToolTip="Delete"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE74D;"/></Button>
+          <Button x:Name="TrackKeep" Grid.Column="3" Style="{StaticResource Action}" Height="52" AutomationProperties.Name="Save places" ToolTipService.ToolTip="Save places"><TextBlock x:Name="TrackKeepSign" Style="{StaticResource Glyph}" FontSize="20" Text="&#xE734;"/></Button>
         </Grid>
       </Grid>
 )"

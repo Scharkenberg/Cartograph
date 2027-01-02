@@ -10,7 +10,7 @@ struct TrackPoint { double latitude, longitude, height{ NAN }; int64_t time{}; }
 
 struct Gpx
 {
-	struct Place { std::string name; double latitude, longitude; };
+	struct Place { std::string name, kind; double latitude, longitude; };
 	std::string name;
 	std::vector<std::vector<TrackPoint>> parts; // tracks and routes, without what lies between two parts
 	std::vector<Place> places;
@@ -22,6 +22,7 @@ Gpx ReadGpx(std::string_view text); // leaves out what it can't read; what was c
 std::string GpxHead(std::string_view name);
 std::string GpxPoint(TrackPoint const& p);
 constexpr std::string_view GpxPart = "<trkseg>\n", GpxPartEnd = "</trkseg>\n", GpxFoot = "</trk>\n</gpx>\n";
+std::string GpxOf(std::vector<Gpx::Place> const& places);
 std::string Closed(std::string text); // with its end, when the app was ended while it wrote
 
 struct TrackSums { double meters{}, seconds{}, climb{}, descent{}; bool hasHeights{}; double south{ 90 }, west{ 180 }, north{ -90 }, east{ -180 }; };

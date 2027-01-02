@@ -16,6 +16,7 @@
 #include <winrt/Windows.Foundation.Metadata.h>
 #include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.Storage.h>
+#include <winrt/Windows.Storage.Pickers.h>
 #include <winrt/Windows.System.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Core.h>
@@ -475,6 +476,10 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		ShowBar(Bar::Tracks);
 	};
 	m_tracks.left = [this] { ShowBar(Bar::Home); };
+	m_tracks.keep = [this](std::vector<Spot> const& places) {
+		for (auto const& s : places) if (Saved(s) == m_places.end()) m_places.push_back({ s, { s.Latitude, s.Longitude, ZoomFor(s.Kind), 0, 0 } });
+		SavePlaces();
+	};
 	m_tracks.fit = [this](double south, double west, double north, double east) { m_sheet.UpdateLayout(); Show(south, west, north, east); };
 	Find<Button>(L"Locate").Click([this](auto&&, auto&&) { LocateClick(); });
 	m_location.moved = [this](double latitude, double longitude, double accuracy) {
@@ -1396,6 +1401,32 @@ void Chrome::ListNames(bool online)
 			EndSearch();
 			Highlight(kind);
 		});
+		auto const sign = [this](wchar_t const* glyph, HorizontalAlignment side) {
+			TextBlock block;
+			block.Style(StyleOf(m_root, L"Glyph"));
+			block.Text(glyph);
+			block.HorizontalAlignment(side);
+			block.Opacity(0.7);
+			return block;
+		};
+		// What follows, and what can be done with all of it.
+		auto const head = [&](wchar_t const* glyph, wchar_t const* name, wchar_t const* tool, wchar_t const* does, auto act) {
+			auto const what = sign(glyph, HorizontalAlignment::Left);
+			what.Margin({ 25, 0, 0, 0 });
+			Automation::AutomationProperties::SetName(what, name);
+			Button button;
+			button.Style(StyleOf(m_root, L"Tool"));
+			button.HorizontalAlignment(HorizontalAlignment::Right);
+			button.Content(sign(tool, HorizontalAlignment::Center));
+			Automation::AutomationProperties::SetName(button, does);
+			ToolTipService::SetToolTip(button, box_value(does));
+			button.Click([act](auto&&, auto&&) { act(); });
+			Grid line;
+			line.Children().Append(what);
+			line.Children().Append(button);
+			list.Children().Append(line);
+		};
+		if (!m_places.empty()) head(L"\uE735", L"Saved", L"\uE74E", L"Save to file", [this] { ExportPlaces(); });
 		for (auto const& p : m_places) add(p.spot, [this, p] {
 			bool const end = m_pick != Pick::Nothing;
 			Select(p.spot, false);
@@ -1406,28 +1437,7 @@ void Chrome::ListNames(bool online)
 		std::vector<Spot> recent;
 		for (auto const& s : m_recent.Places()) if (Saved(s) == m_places.end()) recent.push_back(s);
 		if (recent.empty()) return;
-		auto const sign = [this](wchar_t const* glyph, HorizontalAlignment side) {
-			TextBlock block;
-			block.Style(StyleOf(m_root, L"Glyph"));
-			block.Text(glyph);
-			block.HorizontalAlignment(side);
-			block.Opacity(0.7);
-			return block;
-		};
-		auto const clock = sign(L"\uE81C", HorizontalAlignment::Left);
-		clock.Margin({ 25, 0, 0, 0 });
-		Automation::AutomationProperties::SetName(clock, L"Recent");
-		Button clear;
-		clear.Style(StyleOf(m_root, L"Tool"));
-		clear.HorizontalAlignment(HorizontalAlignment::Right);
-		clear.Content(sign(L"\uE74D", HorizontalAlignment::Center));
-		Automation::AutomationProperties::SetName(clear, L"Clear recent");
-		ToolTipService::SetToolTip(clear, box_value(L"Clear recent"));
-		clear.Click([this](auto&&, auto&&) { m_recent.Clear(); ListNames(false); });
-		Grid head;
-		head.Children().Append(clock);
-		head.Children().Append(clear);
-		list.Children().Append(head);
+		head(L"\uE81C", L"Recent", L"\uE74D", L"Clear recent", [this] { m_recent.Clear(); ListNames(false); });
 		for (auto const& s : recent) add(s, [this, s] { Select(s, true); });
 		return;
 	}
@@ -2256,7 +2266,9 @@ void Chrome::ListRoutes()
 		aside.FontSize(14);
 		aside.HorizontalAlignment(HorizontalAlignment::Right);
 		aside.VerticalAlignment(VerticalAlignment::Center);
-		double const clear = band.empty() ? 0 : 8; // of the band
+		auto const profile = route.Profile();
+		bool const hills = chosen && climbs && profile.Size() > 2;
+		double const clear = hills ? 24 : band.empty() ? 0 : 8; // of the band, or of the profile
 		aside.Margin({ 0, 0, 0, clear });
 		StackPanel both;
 		both.VerticalAlignment(VerticalAlignment::Center);
@@ -2281,9 +2293,24 @@ void Chrome::ListRoutes()
 		line.Children().Append(both);
 		line.Children().Append(aside);
 		line.Children().Append(stripes);
+		if (hills)
+		{
+			float low = profile.GetAt(0).Y, high = low;
+			for (auto const& p : profile) { low = std::min(low, p.Y); high = std::max(high, p.Y); }
+			Shapes::Polygon shape;
+			shape.Points().Append({ 0, high - low });
+			for (auto const& p : profile) shape.Points().Append({ p.X, high - p.Y });
+			shape.Points().Append({ profile.GetAt(profile.Size() - 1).X, high - low });
+			shape.Stretch(Stretch::Fill);
+			shape.Height(std::clamp((high - low) / 4., 2., 20.)); // a flat way looks flat
+			shape.VerticalAlignment(VerticalAlignment::Bottom);
+			shape.Fill(Find<Button>(L"RouteGo").Background());
+			shape.Opacity(0.5);
+			line.Children().Append(shape);
+		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(chosen ? 72 : 48);
+		row.Height(hills ? 88 : chosen ? 72 : 48);
 		row.Opacity(chosen ? 1 : 0.7);
 		row.Content(line);
 		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()));
@@ -2869,6 +2896,20 @@ void Chrome::LoadPlaces()
 		}
 		at = end + 1;
 	}
+}
+
+fire_and_forget Chrome::ExportPlaces()
+{
+	std::vector<Gpx::Place> places;
+	for (auto const& p : m_places) places.push_back({ to_string(NameOf(p.spot)), to_string(p.spot.Kind), p.spot.Latitude, p.spot.Longitude });
+	try
+	{
+		Windows::Storage::Pickers::FileSavePicker picker;
+		picker.FileTypeChoices().Insert(L"GPX", single_threaded_vector<hstring>({ L".gpx" }));
+		picker.SuggestedFileName(L"Places");
+		if (auto const file = co_await picker.PickSaveFileAsync()) co_await Windows::Storage::FileIO::WriteTextAsync(file, to_hstring(GpxOf(places)));
+	}
+	catch (hresult_error const&) {} // already in the log
 }
 
 void Chrome::SavePlaces()

@@ -21,6 +21,7 @@ struct Tracks
 
 	std::function<void()> left;    // the panel is to be closed
 	std::function<void()> entered; // it is to be opened
+	std::function<void(std::vector<winrt::Cartograph::Maps::Spot> const&)> keep; // the places of a file among the user's own
 	std::function<void(double south, double west, double north, double east)> fit; // the map to what it shows
 
 	void Show();     // what the panel holds: all tracks, or the one that is open
@@ -41,6 +42,7 @@ private:
 	template <typename T = Element> T Find(wchar_t const* name) const { return m_root.FindName(name).as<T>(); }
 	struct Track { std::wstring file, name; Gpx gpx; TrackSums sums; };
 
+	std::vector<winrt::Cartograph::Maps::Spot> Places() const; // of the open one
 	winrt::fire_and_forget List();
 	winrt::fire_and_forget Pick();
 	winrt::fire_and_forget Save();

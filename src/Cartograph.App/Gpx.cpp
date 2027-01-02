@@ -43,6 +43,8 @@ namespace
 		return out;
 	}
 
+	std::string const GpxStart = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Cartograph\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n";
+
 	std::string Escaped(std::string_view text)
 	{
 		std::string out;
@@ -97,7 +99,13 @@ Gpx ReadGpx(std::string_view text)
 			at = close;
 		}
 		if (!(std::abs(p.latitude) <= 85 && std::abs(p.longitude) <= 180)) continue;
-		if (place) { all.places.push_back({ Plain(Inside(about, "name")), p.latitude, p.longitude }); continue; }
+		if (place)
+		{
+			std::string const kind(Inside(about, "type"));
+			bool const ours = kind.find_first_not_of("abcdefghijklmnopqrstuvwxyz_-") == kind.npos; // other maps have words of their own
+			all.places.push_back({ Plain(Inside(about, "name")), ours ? kind : "", p.latitude, p.longitude });
+			continue;
+		}
 		if (auto const height = Inside(about, "ele"); !height.empty()) p.height = std::strtod(std::string(height).c_str(), nullptr);
 		p.time = ReadTime(std::string(Inside(about, "time")));
 		if (std::exchange(begins, false)) all.parts.emplace_back();
@@ -108,7 +116,19 @@ Gpx ReadGpx(std::string_view text)
 
 std::string GpxHead(std::string_view name)
 {
-	return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Cartograph\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk><name>" + Escaped(name) + "</name>\n";
+	return GpxStart + "<trk><name>" + Escaped(name) + "</name>\n";
+}
+
+std::string GpxOf(std::vector<Gpx::Place> const& places)
+{
+	std::string text = GpxStart;
+	for (auto const& p : places)
+	{
+		char at[80];
+		std::snprintf(at, sizeof at, "<wpt lat=\"%.6f\" lon=\"%.6f\"><name>", p.latitude, p.longitude);
+		text += at + Escaped(p.name) + "</name>" + (p.kind.empty() ? "" : "<type>" + Escaped(p.kind) + "</type>") + "</wpt>\n";
+	}
+	return text + "</gpx>\n";
 }
 
 std::string GpxPoint(TrackPoint const& p)

@@ -67,6 +67,10 @@ Tracks::Tracks(Cartograph::Maps::MapView map, Grid root, Location& location) : m
 	});
 	Find<Button>(L"TrackShare").Click([](auto&&, auto&&) { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); });
 	Find<Button>(L"TrackSave").Click([this](auto&&, auto&&) { Save(); });
+	Find<Button>(L"TrackKeep").Click([this](auto&&, auto&&) {
+		keep(Places());
+		Find<TextBlock>(L"TrackKeepSign").Text(L"\uE735");
+	});
 	MenuFlyoutItem remove;
 	remove.Text(L"Delete");
 	remove.Click([this](auto&&, auto&&) { Remove(); });
@@ -289,11 +293,9 @@ fire_and_forget Tracks::Open(std::wstring file)
 	track.name = NameOf(track.gpx, file);
 	co_await ui;
 	m_known[file] = { track.name, track.sums };
-	std::vector<Cartograph::Maps::Spot> places;
 	double south = track.sums.south, west = track.sums.west, north = track.sums.north, east = track.sums.east;
 	for (auto const& p : track.gpx.places)
 	{
-		places.push_back({ to_hstring(p.name), L"", p.latitude, p.longitude });
 		south = std::min(south, p.latitude);
 		north = std::max(north, p.latitude);
 		west = std::min(west, p.longitude);
@@ -303,9 +305,20 @@ fire_and_forget Tracks::Open(std::wstring file)
 	m_folded = false;
 	m_map.IsFollowing(false);
 	entered();
+	auto const places = Places();
 	m_map.ShowDots(places);
+	Find<TextBlock>(L"TrackKeepSign").Text(L"\uE734");
+	Find(L"TrackKeep").Visibility(places.empty() ? Visibility::Collapsed : Visibility::Visible);
+	Find<Grid>(L"TrackActions").ColumnDefinitions().GetAt(3).Width(GridLengthHelper::FromValueAndType(places.empty() ? 0 : 1, GridUnitType::Star));
 	Draw();
 	if (south <= north) fit(south, west, north, east);
+}
+
+std::vector<Cartograph::Maps::Spot> Tracks::Places() const
+{
+	std::vector<Cartograph::Maps::Spot> places;
+	if (m_open) for (auto const& p : m_open->gpx.places) places.push_back({ to_hstring(p.name), to_hstring(p.kind), p.latitude, p.longitude });
+	return places;
 }
 
 fire_and_forget Tracks::Save()

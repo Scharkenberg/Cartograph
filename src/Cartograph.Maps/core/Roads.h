@@ -56,6 +56,7 @@ namespace carto
 		bool unknown{}; // a region on the way is too old to tell
 		bool hasHeights{};
 		double climb{}, descent{}; // meters
+		std::vector<std::pair<double, double>> profile; // meters along the way, and the height there
 		uint8_t up{}, down{}; // the steepest, in percent
 	};
 

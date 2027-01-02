@@ -20,6 +20,7 @@ namespace winrt::Cartograph::Maps::implementation
 		RoadTraits Against() const { return static_cast<RoadTraits>(m_against); }
 		bool LacksRoadData() const { return m_route.unknown; }
 		bool HasHeights() const { return m_route.hasHeights; }
+		Windows::Foundation::Collections::IVectorView<Windows::Foundation::Point> Profile() const { return m_profile; }
 		double Climb() const { return m_route.climb; }
 		double Descent() const { return m_route.descent; }
 		double SteepestClimb() const { return m_route.up; }
@@ -29,6 +30,7 @@ namespace winrt::Cartograph::Maps::implementation
 	private:
 		carto::Route m_route;
 		Windows::Foundation::Collections::IVectorView<RouteStep> m_steps;
+		Windows::Foundation::Collections::IVectorView<Windows::Foundation::Point> m_profile;
 		double m_south{}, m_west{}, m_north{}, m_east{};
 		uint32_t m_against{};
 	};

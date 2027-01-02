@@ -85,6 +85,7 @@ namespace Cartograph.Maps
 		RoadTraits Against{ get; };
 		Boolean LacksRoadData{ get; }; // a region on the way is too old to tell what its roads are like
 		Boolean HasHeights{ get; }; // and so the next ones, in meters and percent
+		Windows.Foundation.Collections.IVectorView<Windows.Foundation.Point> Profile{ get; }; // meters along the way, and the height there
 		Double Climb{ get; };
 		Double Descent{ get; };
 		Double SteepestClimb{ get; };

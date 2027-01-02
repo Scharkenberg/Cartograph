@@ -193,6 +193,7 @@ private:
 	std::vector<Place>::iterator Saved(winrt::Cartograph::Maps::Spot const& spot);
 	void LoadPlaces();
 	void SavePlaces();
+	winrt::fire_and_forget ExportPlaces(); // as .gpx, which Tracks reads
 
 	winrt::Cartograph::Maps::MapView m_map;
 	winrt::Windows::UI::Xaml::Controls::Grid m_root{ nullptr };

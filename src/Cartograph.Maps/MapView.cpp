@@ -479,6 +479,10 @@ namespace winrt::Cartograph::Maps::implementation
 			steps.push_back({ static_cast<RouteTurn>(s.turn), s.exit, to_hstring(s.name), to_hstring(s.ref), to_hstring(s.toward), s.meters, s.seconds, Latitude(at.y), (at.x - 0.5) * 360, WayOf(s.kind), heading });
 		}
 		m_steps = single_threaded_vector(std::move(steps)).GetView();
+		std::vector<Windows::Foundation::Point> profile; // no finer than a phone can show
+		if (m_route.hasHeights) for (auto const& [meters, height] : m_route.profile)
+			if (profile.empty() || meters - profile.back().X > m_route.meters / 200) profile.push_back({ float(meters), float(height) });
+		m_profile = single_threaded_vector(std::move(profile)).GetView();
 		// A few meters of a path at its end are not worth a word, those of a ferry are.
 		for (uint32_t bit = 0; bit < m_route.against.size(); ++bit)
 			if (m_route.against[bit] > ((1u << bit) & (carto::Avoid::Tolls | carto::Avoid::Motorways | carto::Avoid::Ferries) ? 0 : 20)) m_against |= 1u << bit;
