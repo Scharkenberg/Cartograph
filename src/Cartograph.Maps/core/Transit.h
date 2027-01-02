@@ -1,0 +1,117 @@
+// The timetable of a part of the world: what leaves a stop, and connections from one place to another with their walks.
+// regions/transit.cpp makes these files from public timetables (GTFS).
+//
+// The file: TransitHead, then one gzip block. Its numbers are varints (signed ones zigzag), a text is its length and its bytes,
+// places are in steps of 2^-26 of the world, and a list has its length in front.
+//   name and source; names; stations (name, x, y from the one before, their stops: x, y from the station, platform);
+//   lines (name, vehicle, color + 1 or 0, agency); services (a bit for each day);
+//   stretches (stop, stop, points in between), sorted; patterns (line, headsign, stops with bits for no boarding and no
+//   leaving, each stretch + 1 or 0; time profiles; trips: minutes after the one before, profile, service).
+// A profile has for each stop the minutes from leaving the last one, and those it waits. No trip of a pattern overtakes another.
+// Texts are indices into the names. All times are minutes in the time of the region.
+#pragma once
+#include "Index.h"
+#include <functional>
+#include <memory>
+#include <optional>
+
+namespace carto
+{
+	struct TransitHead
+	{
+		static constexpr uint32_t Mark = 0x31544743; // "CGT1", changes with the format
+		uint32_t mark{ Mark }, day{}, days{}, size{}; // the first day, since 1970, and how many; size: of the block
+	};
+
+	enum class Vehicle : uint8_t { Walk, Train, Suburban, Subway, Tram, Bus, Ferry, Cable };
+
+	struct Call { std::string stop, platform; Point at; int64_t arrives{}, leaves{}; }; // minutes since 1970
+
+	struct Leg
+	{
+		Vehicle by{};
+		std::string line, toward, agency;
+		uint32_t color{}; // 0xRRGGBB; 0: none is known
+		std::vector<Call> calls; // where it starts, stops in between, and ends
+		std::vector<Point> way;
+		int64_t Leaves() const { return calls.front().leaves; }
+		int64_t Arrives() const { return calls.back().arrives; }
+	};
+
+	struct Connection
+	{
+		std::vector<Leg> legs;
+		int64_t Leaves() const { return legs.front().Leaves(); }
+		int64_t Arrives() const { return legs.back().Arrives(); }
+		size_t Changes() const { size_t n = 0; for (auto const& l : legs) n += l.by != Vehicle::Walk; return n ? n - 1 : 0; }
+	};
+
+	struct Departure
+	{
+		int64_t at{};
+		Vehicle by{};
+		std::string line, toward, platform;
+		uint32_t color{}, trip{}, stop{}; // of Transit::Ride, with `day`
+		int32_t day{};
+	};
+
+	struct Transit
+	{
+		static constexpr double Steps = 1 << 26;
+
+		// Throws std::runtime_error when the file is none of these or damaged.
+		explicit Transit(std::vector<uint8_t> const& file);
+
+		uint32_t FirstDay() const { return m_day; }
+		uint32_t Days() const { return m_days; }
+		bool Knows(int64_t minute) const { return minute >= int64_t(m_day) * 1440 && minute < int64_t(m_day + m_days) * 1440; }
+		std::string const& Name() const { return m_name; }
+		std::string const& Source() const { return m_source; } // whose data it is
+
+		// The station that a stop on the map belongs to.
+		std::optional<uint32_t> StationAt(Point at, std::string_view name) const;
+		std::string const& NameOf(uint32_t station) const { return m_names[m_stations[station].name]; }
+		Point PlaceOf(uint32_t station) const { return m_stations[station].at; }
+		std::vector<Departure> Departures(uint32_t station, int64_t from, size_t most) const;
+		// From the stop of this departure to the last one.
+		Leg Ride(Departure const& departure) const;
+
+		// The best ways, in the order in which they leave: none that leaves earlier and arrives later than another one without
+		// fewer changes. With `arrive` they arrive by then. Nothing when `stop` says so.
+		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive, size_t most, std::function<bool()> const& stop = {}) const;
+
+	private:
+		struct Station { uint32_t name, first, count; Point at; };
+		struct Stop { uint32_t station, platform; Point at; };
+		struct Line { uint32_t name, agency, color; Vehicle by; };
+		struct Pattern { uint32_t line, toward, first, count, times, trips, tripCount; }; // first: in m_calls; times: in m_times
+		struct PatternCall { uint32_t stop : 30, noBoarding : 1, noLeaving : 1; uint32_t stretch; }; // the stretch after it, + 1
+		struct Times { uint16_t arrives, leaves; }; // minutes after the start
+		struct Trip { uint16_t start, profile, service; };
+		struct Visit { uint32_t pattern; uint16_t call; };
+		struct Near { uint32_t stop; uint16_t minutes; };
+		struct Search;
+
+		bool Runs(uint16_t service, int64_t day) const { return day >= 0 && day < int64_t(m_days) && m_services[service] >> day & 1; }
+		Times const* TimesOf(Pattern const& p, Trip const& t) const { return &m_times[p.times + size_t(t.profile) * p.count]; }
+		std::vector<Near> Around(Point at, double meters, uint32_t least) const;
+		Leg LegOf(uint32_t pattern, Trip const& trip, int64_t start, uint32_t first, uint32_t last) const;
+
+		uint32_t m_day{}, m_days{};
+		std::string m_name, m_source;
+		std::vector<std::string> m_names;
+		std::vector<Station> m_stations;
+		std::vector<Stop> m_stops;
+		std::vector<Line> m_lines;
+		std::vector<uint64_t> m_services;
+		std::vector<uint8_t> m_points; // of the stretches, still packed
+		std::vector<uint32_t> m_stretches; // where each begins
+		std::vector<Pattern> m_patterns;
+		std::vector<PatternCall> m_calls;
+		std::vector<Times> m_times;
+		std::vector<Trip> m_trips;
+		std::vector<uint32_t> m_visitsAt; // by stop
+		std::vector<Visit> m_visits;
+		std::unordered_map<uint64_t, std::vector<uint32_t>> m_cells; // stops
+	};
+}
