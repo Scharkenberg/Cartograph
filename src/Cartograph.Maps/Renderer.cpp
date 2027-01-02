@@ -269,6 +269,9 @@ namespace carto
 		m_constants.palette[size_t(MarkColor::SignBlue)] = Ride(0x0052A5); // as in the app's Shield
 		m_constants.palette[size_t(MarkColor::SignYellow)] = Ride(0xFAC800);
 		m_constants.palette[size_t(MarkColor::SignInk)] = {};
+		// The kinds are bright on a dark map, where white would not stand out on them.
+		auto const& kind = theme.kinds[size_t(Category::Stops) - 1];
+		m_constants.palette[size_t(MarkColor::OnKind)] = kind.r * 0.3f + kind.g * 0.6f + kind.b * 0.1f > 0.5f ? Color{ 0.05f, 0.07f, 0.09f } : Color{ 1, 1, 1 };
 		auto const draw = [&](ID3D11Buffer* vertices, size_t count, Point center, double zoom, double bearing) {
 			uint32_t const stride = sizeof(LabelVertex), offset = 0;
 			c->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);

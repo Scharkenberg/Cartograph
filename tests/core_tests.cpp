@@ -546,7 +546,7 @@ int main(int argc, char** argv)
 			auto const stop = std::make_shared<TileMesh>();
 			stop->fromRegion = true;
 			auto const add = [&](int x, std::string const& name, uint8_t rank) {
-				stop->pois.push_back({ int16_t(x), 2048, uint32_t(stop->poiText.size()), Category::Stops, rank, uint8_t(name.size()), 8, 66 });
+				stop->pois.push_back({ int16_t(x), 2048, uint32_t(stop->poiText.size()), Category::Stops, rank, uint8_t(name.size()), 8, 64 });
 				stop->poiText += name + "bus_stop" + "Freiberg" + '\0';
 			};
 			add(2048, "Markt", 20);
@@ -555,12 +555,12 @@ int main(int argc, char** argv)
 			Camera near;
 			near.width = 600; near.height = 800;
 			near.center = { (8800 + 0.5) / 16384, (5480 + 0.5) / 16384 };
-			near.zoom = 16;
+			near.zoom = 15.5;
 			std::vector<NamedTile> const one{ { { 14, 8800, 5480 }, stop } };
 			struct Blank : Shaper { Shape shape{ { { -1, -0.5f, 2, 1, 0, 0, 1, 1 } }, 2, 1 }; Shape const& Get(std::string const&, bool, bool) override { return shape; } } blank;
 			CHECK(PlaceLabels(near, one, blank).spots.size() == 1 && PlaceLabels(near, one, blank).spots[0].name == "Markt");
 			CHECK(PlaceLabels(near, one, blank, {}, Layers::All, {}, {}, {}, near.center).spots.size() == 2);
-			near.zoom = 16.5;
+			near.zoom = 16;
 			CHECK(PlaceLabels(near, one, blank).spots.size() == 2);
 		}
 		CHECK(StationKind("fuel", "H2 Tankstelle") == "hydrogen_station" && StationKind("fuel", "Total") == "fuel");

@@ -96,9 +96,10 @@ namespace carto
 		std::vector<Platform> PlatformsOf(uint32_t station) const;
 		// The number of the platform at this very place; empty when there is none.
 		std::string const& CodeAt(Point at, std::string_view name) const;
-		// Each station as a place of the map, and each of its platforms. Poi::energies says from which zoom on, in quarters, the
-		// platforms take the place of the station, which is when they can be told apart. Their rank is
-		// PlatformRank, and behind their kind stands where most leave to, up to a zero.
+		// Each station as a place of the map, and each of its platforms. From PlatformZoom on they take its place, and those that
+		// are very close to another one follow when there is room between them: Poi::energies has the zoom in quarters. Their rank
+		// is PlatformRank, and behind their kind stands where most leave to, up to a zero.
+		static constexpr int PlatformZoom = 16;
 		static constexpr uint8_t PlatformRank = 21;
 		void AddStops(TileId tile, TileMesh& to) const;
 
