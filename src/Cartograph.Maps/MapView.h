@@ -1,5 +1,7 @@
 #pragma once
 #include "Engine.h"
+#include "Transport.h"
+#include "Connection.g.h"
 #include "MapView.g.h"
 #include "Route.g.h"
 
@@ -29,6 +31,26 @@ namespace winrt::Cartograph::Maps::implementation
 		Windows::Foundation::Collections::IVectorView<RouteStep> m_steps;
 		double m_south{}, m_west{}, m_north{}, m_east{};
 		uint32_t m_against{};
+	};
+
+	struct Connection : ConnectionT<Connection>
+	{
+		explicit Connection(carto::Connection connection);
+		Windows::Foundation::DateTime Leaves() const;
+		Windows::Foundation::DateTime Arrives() const;
+		uint32_t Changes() const { return static_cast<uint32_t>(m_connection.Changes()); }
+		Windows::Foundation::Collections::IVectorView<ConnectionLeg> Legs() const { return m_legs; }
+		Windows::Foundation::Collections::IVectorView<ConnectionStop> StopsOf(uint32_t leg) const;
+		double South() const { return m_south; }
+		double West() const { return m_west; }
+		double North() const { return m_north; }
+		double East() const { return m_east; }
+		carto::Connection const& Get() const { return m_connection; }
+
+	private:
+		carto::Connection m_connection;
+		Windows::Foundation::Collections::IVectorView<ConnectionLeg> m_legs;
+		double m_south{}, m_west{}, m_north{}, m_east{};
 	};
 
 	struct MapView : MapViewT<MapView>
@@ -61,6 +83,12 @@ namespace winrt::Cartograph::Maps::implementation
 		void EndGuide();
 		bool AvoidsCarto() const { return m_settings.avoidsCarto; }
 		void AvoidsCarto(bool value);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> GetDeparturesAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most);
+		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Connection> GetRideAsync(Departure departure);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Connection>> FindConnectionsAsync(double fromLatitude, double fromLongitude, double toLatitude, double toLongitude, Windows::Foundation::DateTime time, bool arrive);
+		void ShowConnection(Cartograph::Maps::Connection const& connection);
+		bool UsesLiveTransport() const { return m_transport->isLive; }
+		void UsesLiveTransport(bool value) { m_transport->isLive = value; }
 		void ShowDots(array_view<Spot const> spots);
 		void PauseRegion(uint32_t id) { m_regions->Pause(id); }
 		void ResumeRegion(uint32_t id) { m_regions->Resume(id); }
@@ -146,6 +174,7 @@ namespace winrt::Cartograph::Maps::implementation
 		carto::Camera m_camera;
 		std::shared_ptr<carto::Engine> m_engine;
 		std::shared_ptr<carto::Regions> m_regions;
+		std::shared_ptr<carto::Transport> m_transport;
 		bool m_keyAllowsOffline{}, m_fromCarto{};
 		uint32_t m_origin{};
 		event_token m_network{}, m_suspending{}, m_resuming{};

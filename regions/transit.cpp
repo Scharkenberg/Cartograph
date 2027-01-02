@@ -443,10 +443,14 @@ static void Try(Transit const& t, string const& what)
 	static char const* const by[]{ "walk", "train", "S", "U", "tram", "bus", "ferry", "cable" };
 	if (part[0] == "stop")
 	{
-		auto const s = t.StationAt(ToPoint(part.at(1)), part.at(2));
-		printf("%s: %s\n", what.c_str(), s ? t.NameOf(*s).c_str() : "no station");
-		if (!s) return;
-		auto const all = t.Departures(*s, day + 8 * 60, 8);
+		printf("%s:", what.c_str());
+		std::vector<carto::Departure> all;
+		for (auto const s : t.StationsAt(ToPoint(part.at(1)), part.at(2)))
+		{
+			printf(" %s;", t.NameOf(s).c_str());
+			for (auto& d : t.Departures(s, day + 8 * 60, 8)) all.push_back(std::move(d));
+		}
+		printf("\n");
 		double const ms = took();
 		for (auto const& d : all) printf("  %s %s %s to %s, platform '%s', %zu stops\n", Clock(d.at).c_str(), by[int(d.by)], d.line.c_str(), d.toward.c_str(), d.platform.c_str(), t.Ride(d).calls.size());
 		printf("  %.1f ms\n", ms);

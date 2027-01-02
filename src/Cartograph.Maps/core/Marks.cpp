@@ -147,6 +147,36 @@ namespace carto
 		};
 		for (auto const& o : others) way(o.line, MarkColor::Other, 6, 220);
 		way(route, MarkColor::Here, 3, 1200, guided ? passed : 0, guided && onRoute && here ? &*here : nullptr);
+		for (auto const& r : rides)
+		{
+			auto const color = MarkColor(int(MarkColor::Rides) + r.vehicle);
+			if (r.vehicle) { way(r.line, color, 3, 700); continue; }
+			// A walk is dotted.
+			double left = 0;
+			size_t count = 0;
+			for (size_t i = 1; i < r.line.size() && count < 300; ++i)
+			{
+				Point const a = plane(r.line[i - 1]), b = plane(r.line[i]);
+				double const l = std::hypot(b.x - a.x, b.y - a.y), step = 9 * dpi;
+				if (std::min(a.x, b.x) > reach || std::max(a.x, b.x) < -reach || std::min(a.y, b.y) > reach || std::max(a.y, b.y) < -reach) continue;
+				for (; left < l && count < 300; left += step, ++count) AddMark(out, MarkShape::Disc, { a.x + (b.x - a.x) * left / l, a.y + (b.y - a.y) * left / l }, 5.5 * dpi / DiscShare, color);
+				left -= l;
+			}
+		}
+		for (auto const& r : rides)
+		{
+			auto const color = MarkColor(int(MarkColor::Rides) + r.vehicle);
+			Point last{ 1e9, 1e9 };
+			for (size_t i = 0; i < r.stops.size(); ++i)
+			{
+				bool const end = !i || i + 1 == r.stops.size(); // where someone gets on or off
+				Point const at = plane(r.stops[i]);
+				if (!end && (std::hypot(at.x - last.x, at.y - last.y) < 16 * dpi || std::abs(at.x) > reach || std::abs(at.y) > reach)) continue;
+				last = at;
+				AddMark(out, MarkShape::Disc, at, (end ? 14 : 8) * dpi / DiscShare, color, 0, 0, !end);
+				AddMark(out, MarkShape::Disc, at, (end ? 8 : 4) * dpi / DiscShare, MarkColor::White, 0, 0, true);
+			}
+		}
 		for (auto const& p : stops) AddMark(out, MarkShape::Disc, plane(p), 13 * dpi / DiscShare, MarkColor::Text);
 		// The first ones matter most; what would lie upon them waits until the map is closer.
 		std::vector<Point> shown;

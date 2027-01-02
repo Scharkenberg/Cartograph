@@ -14,14 +14,6 @@ namespace carto
 	{
 		constexpr wchar_t Published[] = L"https://github.com/Scharkenberg/Cartograph/releases/download/regions/";
 
-		Windows::Foundation::IAsyncOperation<Windows::Storage::Streams::IBuffer> Get(hstring file)
-		{
-			Windows::Web::Http::Filters::HttpBaseProtocolFilter filter;
-			filter.CacheControl().ReadBehavior(Windows::Web::Http::Filters::HttpCacheReadBehavior::MostRecent);
-			filter.CacheControl().WriteBehavior(Windows::Web::Http::Filters::HttpCacheWriteBehavior::NoCache);
-			co_return co_await Windows::Web::Http::HttpClient(filter).GetBufferAsync(Windows::Foundation::Uri(Published + file));
-		}
-
 		Guide::Read ReaderOf(std::wstring const& path)
 		{
 			auto const file = std::make_shared<file_handle>(CreateFile2(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, OPEN_EXISTING, nullptr));
@@ -56,21 +48,27 @@ namespace carto
 			place.OffsetHigh = DWORD(at >> 32);
 			return place;
 		}
+	}
 
-		enum class Cost { None, Free, Metered };
+	Windows::Foundation::IAsyncOperation<Windows::Storage::Streams::IBuffer> GetPublished(hstring file)
+	{
+		Windows::Web::Http::Filters::HttpBaseProtocolFilter filter;
+		filter.CacheControl().ReadBehavior(Windows::Web::Http::Filters::HttpCacheReadBehavior::MostRecent);
+		filter.CacheControl().WriteBehavior(Windows::Web::Http::Filters::HttpCacheWriteBehavior::NoCache);
+		co_return co_await Windows::Web::Http::HttpClient(filter).GetBufferAsync(Windows::Foundation::Uri(Published + file));
+	}
 
-		Cost CostNow()
+	Cost CostNow()
+	{
+		using namespace Windows::Networking::Connectivity;
+		try
 		{
-			using namespace Windows::Networking::Connectivity;
-			try
-			{
-				auto const profile = NetworkInformation::GetInternetConnectionProfile();
-				auto const cost = profile ? profile.GetConnectionCost().NetworkCostType() : NetworkCostType::Unknown;
-				if (cost != NetworkCostType::Unrestricted) Log(L"regions: %ls", !profile ? L"Windows knows of no connection" : cost == NetworkCostType::Unknown ? L"the connection's cost is not known" : L"the connection is metered");
-				return !profile ? Cost::None : cost == NetworkCostType::Unrestricted || cost == NetworkCostType::Unknown ? Cost::Free : Cost::Metered;
-			}
-			catch (hresult_error const&) { return Cost::None; }
+			auto const profile = NetworkInformation::GetInternetConnectionProfile();
+			auto const cost = profile ? profile.GetConnectionCost().NetworkCostType() : NetworkCostType::Unknown;
+			if (cost != NetworkCostType::Unrestricted) Log(L"regions: %ls", !profile ? L"Windows knows of no connection" : cost == NetworkCostType::Unknown ? L"the connection's cost is not known" : L"the connection is metered");
+			return !profile ? Cost::None : cost == NetworkCostType::Unrestricted || cost == NetworkCostType::Unknown ? Cost::Free : Cost::Metered;
 		}
+		catch (hresult_error const&) { return Cost::None; }
 	}
 
 	bool Regions::Region::Read(uint64_t at, void* to, size_t size) const
@@ -261,7 +259,7 @@ namespace carto
 		auto const self = shared_from_this();
 		co_await resume_background();
 		Open();
-		auto const data = co_await Get(L"regions.json");
+		auto const data = co_await GetPublished(L"regions.json");
 		auto const list = Windows::Data::Json::JsonArray::Parse(to_hstring(std::string_view(reinterpret_cast<char const*>(data.data()), data.Length())));
 		for (auto const& value : list)
 		{
@@ -292,7 +290,7 @@ namespace carto
 		co_await resume_background();
 		Open();
 		auto const source = to_string(id);
-		auto const data = co_await Get(id + L".guide");
+		auto const data = co_await GetPublished(id + L".guide");
 		std::wstring const fresh{ m_folder + L"\\" + id + L".new" };
 		struct Leftover { std::wstring path; ~Leftover() { if (!path.empty()) DeleteFileW(path.c_str()); } } leftover; // when it fails
 		{
