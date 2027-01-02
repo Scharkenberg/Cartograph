@@ -7,6 +7,8 @@
 #include <inspectable.h>
 #include "Drive.h"
 #include "Location.h"
+#include "RouteOptions.h"
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -55,6 +57,8 @@ struct Chrome
 	std::optional<winrt::Cartograph::Maps::Spot> const& Chosen() const { return m_spot; }
 	void StartDrive(); // along the route: live from where the user is, else a preview of its turns
 	void Simulate(double skip = 0); // a made-up drive, for tests
+	void ShowAvoid(bool show); // the options of this route
+	void Avoid(winrt::Cartograph::Maps::RouteOptions const& options); // on this route
 	void SetMode(winrt::Cartograph::Maps::RouteMode mode) { m_mode = mode; } // of the next route
 	void OpenGeo(std::wstring const& link); // "geo:51.05,13.74?q=..."
 	void Highlight(winrt::Cartograph::Maps::Highlight kind);
@@ -81,6 +85,9 @@ private:
 
 	enum class Pick { Nothing, From, To, Via };
 	void EndRoute();
+	winrt::Cartograph::Maps::RouteOptions& Options() { return m_options[size_t(m_mode)]; }
+	void WriteAvoid();
+	void ShowKept(winrt::Cartograph::Maps::RouteMode mode); // the defaults, in the settings
 	winrt::fire_and_forget FindRoute(bool live = false); // and then begins to navigate
 	void BeginDrive(Drive::Kind kind);
 	void FindWhere(Pick what); // searches for an end of the route or a stop
@@ -161,6 +168,8 @@ private:
 	winrt::Cartograph::Maps::Route m_route{ nullptr }; // the chosen one
 	std::vector<winrt::Cartograph::Maps::Route> m_choices; // it and the alternatives
 	winrt::Cartograph::Maps::RouteMode m_mode{};
+	std::array<winrt::Cartograph::Maps::RouteOptions, 3> m_options{}; // of this route, for each way of travel
+	winrt::Windows::UI::Xaml::DispatcherTimer m_avoiding; // until the finger rests
 	int m_routes{}, m_alongs{}; // searches so far
 	winrt::Cartograph::Maps::Highlight m_along{}; // the kind to find along the way
 	std::vector<winrt::Cartograph::Maps::AlongSpot> m_found; // along the way

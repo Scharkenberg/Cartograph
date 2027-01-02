@@ -61,7 +61,7 @@ Drive::Drive(MapView map, Grid root, Location& location) : m_map(std::move(map))
 	Find(L"DriveSign").SizeChanged([this](auto&&, auto&&) { if (m_on) resized(); });
 }
 
-void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, Kind kind)
+void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, RouteOptions const& options, Kind kind)
 {
 	m_on = true;
 	++m_drive;
@@ -72,6 +72,7 @@ void Drive::Start(Route route, std::vector<Spot> stops, RouteMode mode, Kind kin
 	for (auto const& s : m_route.Steps()) m_steps.push_back(s);
 	m_stops = std::move(stops);
 	m_mode = mode;
+	m_options = options;
 	m_state = {};
 	m_north = m_searching = m_lit = false;
 	m_along = m_speed = 0;
@@ -277,7 +278,7 @@ fire_and_forget Drive::FindAgain()
 	size_t const done = std::min<size_t>(m_state.Stops, m_stops.size() - 1);
 	for (size_t i = done; i < m_stops.size(); ++i) places.insert(places.end(), { m_stops[i].Latitude, m_stops[i].Longitude });
 	Route route{ nullptr };
-	try { route = co_await m_map.FindRouteAsync(places, m_mode, m_speed > 2 ? m_state.Bearing : std::nan("")); }
+	try { route = co_await m_map.FindRouteAsync(places, m_mode, m_speed > 2 ? m_state.Bearing : std::nan(""), m_options); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_drive || !m_on) co_return; // another one by now
 	m_searching = false;

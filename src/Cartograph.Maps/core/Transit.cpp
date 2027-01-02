@@ -1,0 +1,448 @@
+#include "Transit.h"
+#include "Cursor.h"
+#include "Region.h"
+#include <algorithm>
+#include <cstring>
+#include <limits>
+
+namespace carto
+{
+	namespace
+	{
+		constexpr double CellSide = 1 / 65536.0; // about 390 m at 51 degrees
+		constexpr int Never = std::numeric_limits<int>::max() / 2;
+
+		uint64_t CellOf(Point p) { return uint64_t(uint32_t(p.x / CellSide)) << 32 | uint32_t(p.y / CellSide); }
+		double WorldPerMeter(Point p) { return std::cosh(Pi * (1 - 2 * p.y)) / 40'075'017; }
+		// At 4.5 km/h, and ways are a third longer than the straight line.
+		uint32_t WalkMinutes(double meters) { return uint32_t(std::ceil(meters * 1.3 / 75)); }
+		[[noreturn]] void Damaged() { throw std::runtime_error("damaged timetable"); }
+	}
+
+	Transit::Transit(std::vector<uint8_t> const& file)
+	{
+		TransitHead head;
+		if (file.size() < sizeof head) Damaged();
+		std::memcpy(&head, file.data(), sizeof head);
+		if (head.mark != TransitHead::Mark || head.size != file.size() - sizeof head || head.days == 0 || head.days > 64) Damaged();
+		m_day = head.day;
+		m_days = head.days;
+		auto const data = Unzip(std::span(file).subspan(sizeof head));
+		Cursor c{ data };
+		auto const below = [](uint64_t v, size_t end) { if (v >= end) Damaged(); return uint32_t(v); };
+		m_name = c.Text();
+		m_source = c.Text();
+		m_names.resize(c.Count());
+		for (auto& n : m_names) n = c.Text();
+		int64_t x = 0, y = 0;
+		m_stations.resize(c.Count());
+		for (auto& s : m_stations)
+		{
+			s.name = below(c.Number(), m_names.size());
+			x += c.Signed();
+			y += c.Signed();
+			s.at = { double(x) / Steps, double(y) / Steps };
+			s.first = uint32_t(m_stops.size());
+			s.count = c.Count();
+			for (uint32_t i = 0; i < s.count; ++i)
+			{
+				double const sx = double(x + c.Signed()) / Steps, sy = double(y + c.Signed()) / Steps;
+				m_stops.push_back({ uint32_t(&s - m_stations.data()), below(c.Number(), m_names.size()), { sx, sy } });
+			}
+		}
+		m_lines.resize(c.Count());
+		for (auto& l : m_lines)
+		{
+			l.name = below(c.Number(), m_names.size());
+			l.by = Vehicle(below(c.Number(), size_t(Vehicle::Cable) + 1));
+			l.color = c.Small();
+			l.agency = below(c.Number(), m_names.size());
+		}
+		m_services.resize(c.Count());
+		for (auto& s : m_services) s = c.Number();
+		uint32_t const stretches = c.Count();
+		size_t const points = c.at;
+		for (uint32_t i = 0; i < stretches; ++i)
+		{
+			m_stretches.push_back(uint32_t(c.at - points));
+			for (uint32_t n = c.Count(); n--;) { c.Signed(); c.Signed(); }
+		}
+		m_points.assign(data.begin() + std::ptrdiff_t(points), data.begin() + std::ptrdiff_t(c.at));
+		m_patterns.resize(c.Count());
+		for (auto& p : m_patterns)
+		{
+			p.line = below(c.Number(), m_lines.size());
+			p.toward = below(c.Number(), m_names.size());
+			p.first = uint32_t(m_calls.size());
+			p.count = c.Count();
+			if (p.count < 2 || p.count > 0xFFFF) Damaged();
+			for (uint32_t i = 0; i < p.count; ++i)
+			{
+				uint64_t const v = c.Number();
+				PatternCall call{ below(v >> 2, m_stops.size()), uint32_t(v & 1), uint32_t(v >> 1 & 1), 0 };
+				if (i + 1 < p.count) call.stretch = below(c.Number(), size_t(stretches) + 1);
+				m_calls.push_back(call);
+			}
+			p.times = uint32_t(m_times.size());
+			uint32_t const profiles = c.Count();
+			for (uint32_t k = 0; k < profiles; ++k)
+			{
+				uint64_t t = 0;
+				for (uint32_t i = 0; i < p.count; ++i)
+				{
+					uint64_t const arrives = t += c.Number(), leaves = t += c.Number();
+					if (leaves > 0xFFFF) Damaged();
+					m_times.push_back({ uint16_t(arrives), uint16_t(leaves) });
+				}
+			}
+			p.trips = uint32_t(m_trips.size());
+			p.tripCount = c.Count();
+			uint64_t start = 0;
+			for (uint32_t i = 0; i < p.tripCount; ++i)
+			{
+				start += c.Number();
+				if (start > 0x7FFF) Damaged();
+				uint16_t const profile = uint16_t(below(c.Number(), profiles)), service = uint16_t(below(c.Number(), m_services.size()));
+				m_trips.push_back({ uint16_t(start), profile, service });
+			}
+		}
+
+		m_visitsAt.assign(m_stops.size() + 1, 0);
+		for (auto const& call : m_calls) ++m_visitsAt[call.stop + 1];
+		for (size_t i = 1; i < m_visitsAt.size(); ++i) m_visitsAt[i] += m_visitsAt[i - 1];
+		m_visits.resize(m_calls.size());
+		auto next = m_visitsAt;
+		for (uint32_t p = 0; p < m_patterns.size(); ++p)
+			for (uint32_t i = 0; i < m_patterns[p].count; ++i) m_visits[next[m_calls[m_patterns[p].first + i].stop]++] = { p, uint16_t(i) };
+		for (uint32_t s = 0; s < m_stops.size(); ++s) if (m_visitsAt[s] != m_visitsAt[s + 1]) m_cells[CellOf(m_stops[s].at)].push_back(s);
+	}
+
+	// Stops with a line, and the walk there.
+	std::vector<Transit::Near> Transit::Around(Point at, double meters, uint32_t least) const
+	{
+		std::vector<Near> found;
+		double const r = meters * WorldPerMeter(at);
+		for (auto x = uint32_t((at.x - r) / CellSide), x1 = uint32_t((at.x + r) / CellSide); x <= x1; ++x)
+			for (auto y = uint32_t((at.y - r) / CellSide), y1 = uint32_t((at.y + r) / CellSide); y <= y1; ++y)
+				if (auto const c = m_cells.find(uint64_t(x) << 32 | y); c != m_cells.end())
+					for (auto const s : c->second)
+						if (double const d = std::hypot(m_stops[s].at.x - at.x, m_stops[s].at.y - at.y); d <= r) found.push_back({ s, uint16_t(std::max(least, WalkMinutes(d / r * meters))) });
+		return found;
+	}
+
+	std::optional<uint32_t> Transit::StationAt(Point at, std::string_view name) const
+	{
+		std::string wanted, other;
+		Fold(name, wanted);
+		std::optional<uint32_t> best;
+		double least = 250;
+		for (auto const& n : Around(at, 400, 0))
+		{
+			auto const station = m_stops[n.stop].station;
+			double away = Meters(at, m_stops[n.stop].at);
+			Fold(m_names[m_stations[station].name], other);
+			// The map says "Hauptbahnhof", the timetable "Dresden Hauptbahnhof", or the other way round.
+			if (!wanted.empty() && (other.find(wanted) != other.npos || wanted.find(other) != wanted.npos)) away -= 200;
+			if (away < least) { least = away; best = station; }
+		}
+		return best;
+	}
+
+	std::vector<Departure> Transit::Departures(uint32_t station, int64_t from, size_t most) const
+	{
+		std::vector<Departure> found;
+		auto const& s = m_stations.at(station);
+		int64_t const today = from >= 0 ? from / 1440 - m_day : -1;
+		for (uint32_t stop = s.first; stop < s.first + s.count; ++stop)
+			for (uint32_t v = m_visitsAt[stop]; v < m_visitsAt[stop + 1]; ++v)
+			{
+				auto const& p = m_patterns[m_visits[v].pattern];
+				auto const& call = m_calls[p.first + m_visits[v].call];
+				if (m_visits[v].call + 1u == p.count || call.noBoarding) continue;
+				for (uint32_t t = p.trips; t < p.trips + p.tripCount; ++t)
+				{
+					auto const& trip = m_trips[t];
+					int64_t const after = trip.start + TimesOf(p, trip)[m_visits[v].call].leaves;
+					for (int64_t day = today - 1; day <= today + 1; ++day)
+						if (int64_t const time = (day + m_day) * 1440 + after; time >= from && time < from + 1440 && Runs(trip.service, day))
+							found.push_back({ time, m_lines[p.line].by, {}, {}, {}, 0, t, m_visits[v].call, int32_t(day) });
+				}
+			}
+		auto const earlier = [&](Departure const& a, Departure const& b) { return a.at != b.at ? a.at < b.at : a.trip < b.trip; };
+		if (found.size() > most) { std::partial_sort(found.begin(), found.begin() + std::ptrdiff_t(most), found.end(), earlier); found.resize(most); }
+		else std::sort(found.begin(), found.end(), earlier);
+		for (auto& d : found)
+		{
+			auto const& p = *(std::upper_bound(m_patterns.begin(), m_patterns.end(), d.trip, [](uint32_t t, Pattern const& q) { return t < q.trips; }) - 1);
+			d.line = m_names[m_lines[p.line].name];
+			d.toward = m_names[p.toward];
+			d.platform = m_names[m_stops[m_calls[p.first + d.stop].stop].platform];
+			d.color = m_lines[p.line].color;
+		}
+		return found;
+	}
+
+	Leg Transit::Ride(Departure const& d) const
+	{
+		if (d.trip >= m_trips.size()) Damaged();
+		auto const p = uint32_t(std::upper_bound(m_patterns.begin(), m_patterns.end(), d.trip, [](uint32_t t, Pattern const& q) { return t < q.trips; }) - m_patterns.begin() - 1);
+		if (d.stop + 1 >= m_patterns[p].count) Damaged();
+		return LegOf(p, m_trips[d.trip], (int64_t(d.day) + m_day) * 1440 + m_trips[d.trip].start, d.stop, m_patterns[p].count - 1);
+	}
+
+	Leg Transit::LegOf(uint32_t pattern, Trip const& trip, int64_t start, uint32_t first, uint32_t last) const
+	{
+		auto const& p = m_patterns[pattern];
+		auto const& line = m_lines[p.line];
+		Leg leg{ line.by, m_names[line.name], m_names[p.toward], m_names[line.agency], line.color, {}, {} };
+		auto const* const times = TimesOf(p, trip);
+		for (uint32_t i = first; i <= last; ++i)
+		{
+			auto const& call = m_calls[p.first + i];
+			auto const& stop = m_stops[call.stop];
+			leg.calls.push_back({ m_names[m_stations[stop.station].name], m_names[stop.platform], stop.at, start + times[i].arrives, start + times[i].leaves });
+			leg.way.push_back(stop.at);
+			if (i == last || !call.stretch) continue;
+			Cursor c{ m_points, m_stretches[call.stretch - 1] };
+			auto x = std::llround(stop.at.x * Steps), y = std::llround(stop.at.y * Steps);
+			for (uint32_t n = c.Count(); n--;)
+			{
+				x += c.Signed();
+				y += c.Signed();
+				leg.way.push_back({ double(x) / Steps, double(y) / Steps });
+			}
+		}
+		return leg;
+	}
+
+	// Rounds of rides (Delling, Pajor, Werneck: RAPTOR), for every minute at which it makes sense to leave, the latest first:
+	// what a later start has reached stays, so an earlier one only looks at what it does better. Times are minutes from midnight
+	// of the day that was asked for.
+	struct Transit::Search
+	{
+		static constexpr int Rides = 6;
+		struct Run { int start; uint32_t trip; };
+		struct Label
+		{
+			int ride = Never, ready = Never;  // arrives by a ride; can board the next one
+			uint32_t pattern{}, run{};        // of the ride
+			uint16_t on{}, off{};             // its calls
+			uint32_t walked{};                // ready after a ride to this stop
+		};
+
+		Transit const& t;
+		std::vector<uint32_t> runsAt; // by pattern
+		std::vector<Run> runs;
+		std::vector<std::vector<Label>> labels; // by rides so far, then by stop
+		std::vector<std::vector<Near>> walks;   // from a stop, once they are needed
+		std::vector<Near> access, egress;
+		std::vector<int> walkTo;                // by stop, to the destination; -1: too far
+		std::array<int, Rides + 1> reached;
+		int64_t midnight;
+
+		Search(Transit const& transit, Point from, Point to, int64_t day) : t(transit), midnight((day + transit.m_day) * 1440)
+		{
+			runsAt.reserve(t.m_patterns.size() + 1);
+			for (auto const& p : t.m_patterns)
+			{
+				runsAt.push_back(uint32_t(runs.size()));
+				for (int64_t d = -1; d <= 1; ++d)
+					for (uint32_t i = p.trips; i < p.trips + p.tripCount; ++i)
+						if (t.Runs(t.m_trips[i].service, day + d)) runs.push_back({ int(d * 1440) + t.m_trips[i].start, i });
+				std::stable_sort(runs.begin() + runsAt.back(), runs.end(), [](Run const& a, Run const& b) { return a.start < b.start; });
+			}
+			runsAt.push_back(uint32_t(runs.size()));
+			for (double reach = 1000; reach <= 4000 && access.empty(); reach *= 2) access = t.Around(from, reach, 0);
+			for (double reach = 1000; reach <= 4000 && egress.empty(); reach *= 2) egress = t.Around(to, reach, 0);
+			walks.resize(t.m_stops.size());
+			walkTo.assign(t.m_stops.size(), -1);
+			for (auto const& e : egress) walkTo[e.stop] = e.minutes;
+			Forget();
+		}
+
+		void Forget()
+		{
+			labels.assign(Rides + 1, std::vector<Label>(t.m_stops.size()));
+			reached.fill(Never);
+		}
+
+		int Leaves(Pattern const& p, Run const& r, uint32_t call) const { return r.start + t.TimesOf(p, t.m_trips[r.trip])[call].leaves; }
+		int Arrives(Pattern const& p, Run const& r, uint32_t call) const { return r.start + t.TimesOf(p, t.m_trips[r.trip])[call].arrives; }
+
+		std::vector<Near> const& Walks(uint32_t stop)
+		{
+			auto& w = walks[stop];
+			if (w.empty())
+			{
+				w = t.Around(t.m_stops[stop].at, 350, 2);
+				for (auto& n : w) if (n.stop == stop) n.minutes = 1;
+			}
+			return w;
+		}
+
+		std::vector<int> Starts(int from, int to) const // minutes at which someone has to leave for some ride, the latest first
+		{
+			std::vector<int> starts;
+			for (auto const& a : access)
+				for (uint32_t v = t.m_visitsAt[a.stop]; v < t.m_visitsAt[a.stop + 1]; ++v)
+				{
+					auto const& visit = t.m_visits[v];
+					auto const& p = t.m_patterns[visit.pattern];
+					if (visit.call + 1u == p.count || t.m_calls[p.first + visit.call].noBoarding) continue;
+					for (uint32_t r = runsAt[visit.pattern]; r < runsAt[visit.pattern + 1]; ++r)
+						if (int const s = Leaves(p, runs[r], visit.call) - a.minutes; s >= from && s < to) starts.push_back(s);
+				}
+			std::sort(starts.begin(), starts.end(), std::greater<>());
+			starts.erase(std::unique(starts.begin(), starts.end()), starts.end());
+			return starts;
+		}
+
+		// All that is better than what a later start has reached. No later than the limit.
+		void Leave(int start, int limit, std::vector<Connection>& found)
+		{
+			std::vector<uint32_t> marked;
+			for (auto const& a : access)
+				if (auto& l = labels[0][a.stop]; start + a.minutes < l.ready) { l.ready = start + a.minutes; marked.push_back(a.stop); }
+			std::vector<std::pair<uint32_t, uint16_t>> queue; // patterns and the first call to look at
+			std::array<uint32_t, Rides + 1> last;
+			last.fill(~0u);
+			for (int k = 1; k <= Rides && !marked.empty(); ++k)
+			{
+				queue.clear();
+				for (auto const s : marked) for (uint32_t v = t.m_visitsAt[s]; v < t.m_visitsAt[s + 1]; ++v) queue.push_back({ t.m_visits[v].pattern, t.m_visits[v].call });
+				std::sort(queue.begin(), queue.end());
+				marked.clear();
+				int const bound = std::min(limit + 1, *std::min_element(reached.begin(), reached.begin() + k + 1));
+				for (size_t q = 0; q < queue.size(); ++q)
+				{
+					if (q && queue[q].first == queue[q - 1].first) continue;
+					uint32_t const pattern = queue[q].first, first = runsAt[pattern], end = runsAt[pattern + 1];
+					auto const& p = t.m_patterns[pattern];
+					uint32_t run = end, on = 0;
+					for (uint32_t i = queue[q].second; i < p.count; ++i)
+					{
+						auto const& call = t.m_calls[p.first + i];
+						if (run != end)
+						{
+							int const at = Arrives(p, runs[run], i);
+							if (at >= bound) run = end; // but an earlier one may be reached at a later stop
+							else if (!call.noLeaving)
+							{
+								bool better = true;
+								for (int j = 1; j <= k && better; ++j) better = at < labels[j][call.stop].ride;
+								if (better)
+								{
+									auto& l = labels[k][call.stop];
+									l.ride = at;
+									l.pattern = pattern;
+									l.run = run;
+									l.on = uint16_t(on);
+									l.off = uint16_t(i);
+									marked.push_back(call.stop);
+								}
+							}
+						}
+						int const ready = labels[k - 1][call.stop].ready;
+						if (call.noBoarding || ready >= bound || (run != end && ready > Leaves(p, runs[run], i))) continue;
+						auto const r = uint32_t(std::partition_point(runs.begin() + first, runs.begin() + run, [&](Run const& x) { return Leaves(p, x, i) < ready; }) - runs.begin());
+						if (r < run) { run = r; on = i; }
+					}
+				}
+				std::sort(marked.begin(), marked.end());
+				marked.erase(std::unique(marked.begin(), marked.end()), marked.end());
+				for (auto const s : marked)
+					if (walkTo[s] >= 0)
+						if (int const at = labels[k][s].ride + walkTo[s]; at <= limit && at < *std::min_element(reached.begin(), reached.begin() + k + 1)) { reached[k] = at; last[k] = s; }
+				std::vector<uint32_t> ready;
+				for (auto const s : marked)
+				{
+					int const ride = labels[k][s].ride;
+					for (auto const& n : Walks(s))
+					{
+						int const at = ride + n.minutes;
+						bool better = at < bound;
+						for (int j = 1; j <= k && better; ++j) better = at < labels[j][n.stop].ready;
+						if (!better) continue;
+						labels[k][n.stop].ready = at;
+						labels[k][n.stop].walked = s;
+						ready.push_back(n.stop);
+					}
+				}
+				std::sort(ready.begin(), ready.end());
+				ready.erase(std::unique(ready.begin(), ready.end()), ready.end());
+				marked = std::move(ready);
+			}
+			int least = Never; // another change has to be worth it
+			for (int k = 1; k <= Rides; ++k)
+				if (last[k] != ~0u && (least == Never || reached[k] + 2 < least)) { found.push_back(Trace(k, last[k])); least = reached[k]; }
+		}
+
+		// From the destination back to the start; the walks at both ends have only one end yet.
+		Connection Trace(int k, uint32_t stop) const
+		{
+			Connection c;
+			for (;; --k)
+			{
+				auto const& l = labels[k][stop];
+				auto const& p = t.m_patterns[l.pattern];
+				auto const& r = runs[l.run];
+				c.legs.insert(c.legs.begin(), t.LegOf(l.pattern, t.m_trips[r.trip], midnight + r.start, l.on, l.off));
+				stop = t.m_calls[p.first + l.on].stop;
+				if (k == 1) return c;
+				auto const from = labels[k - 1][stop].walked;
+				if (from != stop)
+				{
+					auto const& a = t.m_stops[from];
+					auto const& b = c.legs.front().calls.front();
+					int64_t const arrives = midnight + labels[k - 1][stop].ready;
+					Leg walk{ Vehicle::Walk, {}, {}, {}, 0, {}, { a.at, b.at } };
+					walk.calls = { { t.m_names[t.m_stations[a.station].name], t.m_names[a.platform], a.at, midnight + labels[k - 1][from].ride, midnight + labels[k - 1][from].ride }, { b.stop, b.platform, b.at, arrives, arrives } };
+					c.legs.insert(c.legs.begin(), std::move(walk));
+				}
+				stop = from;
+			}
+		}
+	};
+
+	std::vector<Connection> Transit::Connect(Point from, Point to, int64_t when, bool arrive, size_t most, std::function<bool()> const& stop) const
+	{
+		std::vector<Connection> all;
+		if (!Knows(when)) return all;
+		int64_t const day = when / 1440 - m_day;
+		int const at = int(when % 1440);
+		Search search(*this, from, to, day);
+		if (search.access.empty() || search.egress.empty()) return all;
+		int const onFoot = int(WalkMinutes(Meters(from, to)));
+
+		auto const better = [](Connection const& a, Connection const& b) { return a.Leaves() >= b.Leaves() && a.Arrives() <= b.Arrives() && a.Changes() <= b.Changes(); };
+		for (int length = 60, begin = at; std::abs(begin - at) < 1440 && all.size() < most; length = std::min(length * 2, 480))
+		{
+			int const end = arrive ? begin : begin + length;
+			std::vector<Connection> found;
+			if (!arrive) search.Forget(); // later starts first, so each stretch of time begins anew
+			for (auto const s : search.Starts(arrive ? begin - length : begin, end))
+			{
+				if (stop && stop()) return {};
+				search.Leave(s, std::min(arrive ? at : Never, s + onFoot), found);
+			}
+			for (auto& c : found)
+			{
+				// The walks at both ends: as late as possible, and straight until someone knows the streets.
+				auto const walk = [](Point a, Point b, int64_t leaves, int64_t arrives) { return Leg{ Vehicle::Walk, {}, {}, {}, 0, { { {}, {}, a, leaves, leaves }, { {}, {}, b, arrives, arrives } }, { a, b } }; };
+				auto const first = c.legs.front().calls.front(), last = c.legs.back().calls.back();
+				if (auto const m = WalkMinutes(Meters(from, first.at))) { c.legs.insert(c.legs.begin(), walk(from, first.at, first.leaves - m, first.leaves)); c.legs.front().calls.back().stop = first.stop; }
+				if (auto const m = WalkMinutes(Meters(last.at, to))) { c.legs.push_back(walk(last.at, to, last.arrives, last.arrives + m)); c.legs.back().calls.front().stop = last.stop; }
+				if (std::any_of(all.begin(), all.end(), [&](auto const& a) { return better(a, c); })) continue;
+				std::erase_if(all, [&](auto const& a) { return better(c, a); });
+				all.push_back(std::move(c));
+			}
+			begin += arrive ? -length : length;
+		}
+		// Those that arrive first, or for an arrival those that leave last.
+		auto const leaves = [](auto const& a, auto const& b) { return a.Leaves() != b.Leaves() ? a.Leaves() < b.Leaves() : a.Arrives() < b.Arrives(); };
+		std::stable_sort(all.begin(), all.end(), [&](auto const& a, auto const& b) { return arrive ? leaves(b, a) : a.Arrives() != b.Arrives() ? a.Arrives() < b.Arrives() : leaves(b, a); });
+		if (all.size() > most) all.resize(most);
+		std::stable_sort(all.begin(), all.end(), leaves);
+		return all;
+	}
+}

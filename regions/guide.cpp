@@ -1,6 +1,6 @@
 // Makes the files that core/Guide.h describes, for every region in the list that lies in one OpenStreetMap file:
-//   guide map.osm.pbf regions.txt europe/germany/sachsen output-folder
-// Then it reads them back with the app's own code and searches them.
+//   guide map.osm.pbf regions.txt europe/germany/sachsen output-folder [terrain=folder]
+// The folder keeps the tiles with heights; without it the roads have no slopes. Then it reads them back with the app's own code and searches them.
 #include "../src/Cartograph.Maps/core/Guide.h"
 #include <osmium/area/assembler.hpp>
 #include <osmium/area/multipolygon_manager.hpp>
@@ -10,6 +10,7 @@
 #include <osmium/visitor.hpp>
 #include <zlib.h>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -407,7 +408,7 @@ static Bytes Make(string const& title, uint32_t day, std::vector<Border const*> 
 	return file;
 }
 
-// "car:51.0504,13.7373:51.3397,12.3731" over all the regions made here.
+// "car:51.0504,13.7373:51.3397,12.3731", or to keep clear of something "bike/unpaved/up8:..." over all the regions made here.
 static void Drive(std::vector<std::shared_ptr<Roads>> const& regions, string const& way, std::atomic<size_t> const& bytes)
 {
 	auto const part = Split(way, ':');
@@ -415,10 +416,20 @@ static void Drive(std::vector<std::shared_ptr<Roads>> const& regions, string con
 	for (size_t i = 1; i < part.size(); ++i) { auto const at = Split(part[i], ','); through.push_back(FromLatLon(std::stod(at.at(0)), std::stod(at.at(1)))); }
 	size_t const before = bytes;
 	auto const start = std::chrono::steady_clock::now();
-	auto const route = FindRoute(regions, through, part[0] == "car" ? Travel::Car : part[0] == "bike" ? Travel::Bike : Travel::Foot);
+	auto const words = Split(part[0], '/');
+	static std::map<string, int> const bits{ { "tolls", Avoid::Tolls }, { "unpaved", Avoid::Unpaved }, { "cobbles", Avoid::Cobbles }, { "busy", Avoid::Busy }, { "motorways", Avoid::Motorways }, { "ferries", Avoid::Ferries }, { "steps", Avoid::Steps } };
+	Avoid avoid;
+	for (size_t i = 1; i < words.size(); ++i)
+		if (words[i].rfind("up", 0) == 0) avoid.up = uint8_t(std::stoi(words[i].substr(2)));
+		else if (words[i].rfind("down", 0) == 0) avoid.down = uint8_t(std::stoi(words[i].substr(4)));
+		else avoid.what |= uint8_t(bits.at(words[i]));
+	auto const route = FindRoute(regions, through, words[0] == "car" ? Travel::Car : words[0] == "bike" ? Travel::Bike : Travel::Foot, {}, std::nan(""), avoid);
 	printf("%s: %.0f ms, %zu KB read", way.c_str(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), (bytes - before) >> 10);
 	if (!route) { printf(", no way\n"); return; }
 	printf(", %.1f km, %.1f s, %zu points, %zu steps\n", route->meters / 1000, route->seconds, route->line.size(), route->steps.size());
+	if (route->hasHeights) printf("    %.0f m up, %.0f m down, at most %d %% and %d %%\n", route->climb, route->descent, route->up, route->down);
+	for (auto const& [name, bit] : bits) if (double const m = route->against[size_t(std::countr_zero(unsigned(bit)))]; m > 0) printf("    still %.0f m of %s\n", m, name.c_str());
+	if (double const m = route->against[7]; m > 0) printf("    still %.0f m too steep\n", m);
 	static char const* const turns[] = { "start", "straight on", "slightly left", "left", "sharp left", "slightly right", "right", "sharp right", "turn back", "roundabout, exit", "ferry", "arrive", "stop", "ramp on the left", "ramp on the right", "merge" };
 	for (size_t i = 0; i < route->steps.size(); ++i)
 		if (auto const& s = route->steps[i]; i < 14 || i + 6 > route->steps.size()) printf("    %s%s %s [%s] > %s, %.1f km\n", turns[int(s.turn)], s.exit ? (" " + std::to_string(s.exit)).c_str() : "", s.name.c_str(), s.ref.c_str(), s.toward.c_str(), s.meters / 1000);
@@ -459,6 +470,15 @@ try
 	}
 	printf("read: %zu borders, %zu named places, %zu addresses, %zu named roads\n", all.borders.size(), all.things.size(), all.numbers.size(), all.roads.size());
 	all.network.Connect();
+	Terrain terrain;
+	if (argc > 5 && !std::strncmp(argv[5], "terrain=", 8)) { terrain.folder = argv[5] + 8; std::rotate(argv + 5, argv + 6, argv + argc--); }
+	if (!terrain.folder.empty())
+	{
+		std::set<string> names;
+		std::ifstream list(argv[2]);
+		for (string line; std::getline(list, line);) if (auto const part = Split(line, '|'); part.size() == 5 && part[3] == argv[3]) for (auto const& name : Split(part[4], ';')) names.insert(name);
+		all.network.Climb(terrain, [&](Point p) { return std::any_of(all.borders.begin(), all.borders.end(), [&](Border const& b) { return b.level == 6 && names.contains(b.name) && b.Has(p); }); });
+	}
 	if (!day) day = uint32_t(std::time(nullptr) / 86400);
 
 	// A town is a municipality, or a city that is a district of its own.

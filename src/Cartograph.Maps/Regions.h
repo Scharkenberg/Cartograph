@@ -50,7 +50,7 @@ namespace carto
 		std::vector<std::pair<std::string, Point>> NumbersOf(Point at, std::string const& street, std::string const& town);
 		std::optional<Details> Lookup(Point at, std::string const& name);
 		// On the roads of all regions. Takes its time; a later call ends it with nothing.
-		std::optional<Route> Way(std::vector<Point> const& through, Travel by, double heading = std::numeric_limits<double>::quiet_NaN()); // the heading: see FindRoute
+		std::optional<Route> Way(std::vector<Point> const& through, Travel by, double heading = std::numeric_limits<double>::quiet_NaN(), Avoid avoid = {}); // the heading: see FindRoute
 		std::vector<Route> OtherWays(Route const& route); // ended by the next Way
 		void GiveUp() { ++m_ways; ++m_alongs; }
 

@@ -161,7 +161,34 @@ constexpr wchar_t ChromeXaml[] = LR"(
       </Grid>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
-</ResourceDictionary></Grid.Resources>
+)" LR"(  <ControlTemplate x:Key="Sliders" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M2,7 L9,7 M15,7 L22,7 M2,17 L5,17 M11,17 L22,17 M12,4 A3,3 0 1 1 11.99,4 Z M8,14 A3,3 0 1 1 7.99,14 Z" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="RoadBusy" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="{TemplateBinding Foreground}" Text="&#xE804;"/></Grid></ControlTemplate>
+  <ControlTemplate x:Key="RoadFerry" TargetType="ContentControl"><Grid Width="24" Height="24"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Foreground="{TemplateBinding Foreground}" Text="&#xE7E3;"/></Grid></ControlTemplate>
+  <ControlTemplate x:Key="RoadSteps" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M2,21 L7,21 L7,16 L12,16 L12,11 L17,11 L17,6 L22,6" Stroke="{TemplateBinding Foreground}" StrokeThickness="2.2" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="RoadUnpaved" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M8,3 L3,21 M16,3 L21,21" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/><Path Fill="{TemplateBinding Foreground}" Data="M11,4 L13,4 L13,6 L11,6 Z M9,9 L11,9 L11,11 L9,11 Z M13,11 L15,11 L15,13 L13,13 Z M8,15 L10,15 L10,17 L8,17 Z M13,17 L15,17 L15,19 L13,19 Z"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="RoadCobbles" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M3,5 L10,5 L10,10 L3,10 Z M13,5 L21,5 L21,10 L13,10 Z M3,13 L6,13 L6,19 L3,19 Z M9,13 L16,13 L16,19 L9,19 Z M19,13 L21,13 L21,19 L19,19 Z" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.6" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="RoadSteep" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M2,20 L22,20 L22,10 Z" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/><Path Data="M5,12 L14,7.5 M10,6.5 L14.5,7.2 L12.5,11.3" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <ControlTemplate x:Key="RoadFalls" TargetType="ContentControl"><Canvas Width="24" Height="24"><Path Data="M22,20 L2,20 L2,10 Z" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/><Path Data="M10,7.5 L19,12 M17.3,7.8 L19.3,12.2 L14.8,13" Stroke="{TemplateBinding Foreground}" StrokeThickness="1.8" StrokeLineJoin="Round"/></Canvas></ControlTemplate>
+  <Style x:Key="Avoid" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{ThemeResource Ink}"/><Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/><Setter Property="Height" Value="64"/>
+    <Setter Property="FontSize" Value="12"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Grid Background="Transparent">
+        <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+          <VisualState x:Name="Normal"/><VisualState x:Name="PointerOver"/><VisualState x:Name="Pressed"/><VisualState x:Name="Disabled"/><VisualState x:Name="Indeterminate"/>
+          <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Body.Opacity" Value="1"/><Setter Target="Bar.Opacity" Value="1"/><Setter Target="Strike.Opacity" Value="1"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Body.Opacity" Value="1"/><Setter Target="Bar.Opacity" Value="1"/><Setter Target="Strike.Opacity" Value="1"/></VisualState.Setters></VisualState>
+          <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Body.Opacity" Value="1"/><Setter Target="Bar.Opacity" Value="1"/><Setter Target="Strike.Opacity" Value="1"/></VisualState.Setters></VisualState>
+        </VisualStateGroup></VisualStateManager.VisualStateGroups>
+        <StackPanel x:Name="Body" Opacity="0.6" VerticalAlignment="Center">
+          <Grid HorizontalAlignment="Center"><ContentControl Template="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{TemplateBinding Foreground}" IsTabStop="False" HorizontalAlignment="Center"/><Path x:Name="Strike" Data="M2,22 L22,2" Stroke="{ThemeResource Accent}" StrokeThickness="2.5" Opacity="0"/></Grid>
+          <ContentPresenter Content="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+        </StackPanel>
+        <Border x:Name="Bar" Height="3" Margin="8,0" Background="{ThemeResource Way}" VerticalAlignment="Bottom" Opacity="0"/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+)" LR"(</ResourceDictionary></Grid.Resources>
 
 <Grid Background="{ThemeResource Ground}">
   <Grid x:Name="MapHost"/>
@@ -187,6 +214,7 @@ constexpr wchar_t ChromeXaml[] = LR"(
         <TextBlock x:Name="OriginAbout" FontSize="12" Foreground="{ThemeResource Ink}" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Data &#xA9; <Hyperlink NavigateUri="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</Hyperlink></TextBlock>
         <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Maps &#xA9; <Hyperlink NavigateUri="https://carto.com/attributions">CARTO</Hyperlink>, <Hyperlink NavigateUri="https://openfreemap.org">OpenFreeMap</Hyperlink> &#xA9; <Hyperlink NavigateUri="https://openmaptiles.org">OpenMapTiles</Hyperlink></TextBlock>
+        <TextBlock FontSize="12" Foreground="{ThemeResource Soft}" TextWrapping="Wrap">Heights &#xA9; <Hyperlink NavigateUri="https://www.landesvermessung.sachsen.de">GeoSN</Hyperlink>, <Hyperlink NavigateUri="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</Hyperlink>, <Hyperlink NavigateUri="https://mapterhorn.com/attribution">Mapterhorn</Hyperlink></TextBlock>
       </StackPanel>
     </Border>
     <Button x:Name="CreditOpen" Style="{StaticResource Flat}" HorizontalAlignment="Right" Height="32" AutomationProperties.Name="Map info"><Grid>
@@ -322,12 +350,19 @@ LR"(
           <Button x:Name="RouteSwap" Grid.Row="2" Grid.Column="2" Style="{StaticResource Tool}" Height="44" AutomationProperties.Name="Reverse"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8CB;"/></Button>
         </Grid>
         <Grid Grid.Row="1" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,1">
-          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+          <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
           <ToggleButton x:Name="ByCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
           <ToggleButton x:Name="ByBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
           <ToggleButton x:Name="OnFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
+          <ToggleButton x:Name="RouteAvoid" Grid.Column="3" Width="56" Style="{StaticResource Filter}" AutomationProperties.Name="Route options" ToolTipService.ToolTip="Route options"><Grid><ContentControl x:Name="AvoidNone" Template="{StaticResource Sliders}" Foreground="{ThemeResource Ink}" IsTabStop="False"/><ContentControl x:Name="AvoidSome" Template="{StaticResource Sliders}" Foreground="{ThemeResource Way}" IsTabStop="False" Visibility="Collapsed"/></Grid></ToggleButton>
         </Grid>
         <ScrollViewer x:Name="RouteScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" VerticalScrollMode="Auto"><StackPanel>
+          <Border x:Name="AvoidBar" Visibility="Collapsed" Background="{ThemeResource Raised}" BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1"><StackPanel>
+            <StackPanel x:Name="AvoidPanel"/>
+            <TextBlock x:Name="AvoidAbout" Text="Update offline map" FontSize="13" Foreground="{ThemeResource Accent}" Margin="48,0,16,8" Visibility="Collapsed"/>
+            <Button x:Name="AvoidKeep" Style="{StaticResource Row}" Height="44" Visibility="Collapsed"><Grid>
+              <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE718;"/><TextBlock Text="Set as default" FontSize="14" VerticalAlignment="Center" Margin="32,0,0,0"/></Grid></Button>
+          </StackPanel></Border>
           <StackPanel x:Name="RouteState" Margin="16,12">
             <TextBlock x:Name="RouteTime" FontSize="14" Foreground="{ThemeResource Ink}" TextWrapping="Wrap"/>
             <TextBlock x:Name="RouteAbout" FontSize="13" Foreground="{ThemeResource Soft}" TextWrapping="Wrap"/>
@@ -460,6 +495,16 @@ LR"(
           <TextBlock Text="Pure black" FontSize="15" Foreground="{ThemeResource Ink}" VerticalAlignment="Center" Margin="32,0,64,0"/>
           <ToggleSwitch x:Name="BlackRow" OnContent="" OffContent="" MinWidth="0" Width="44" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="Pure black in dark mode"/>
         </Grid>
+        <TextBlock Text="Routes" FontSize="18" Foreground="{ThemeResource Ink}" Margin="0,16,0,8"/>
+        <Border BorderBrush="{ThemeResource Line}" BorderThickness="1" Margin="0,0,0,8"><StackPanel>
+          <Grid BorderBrush="{ThemeResource Line}" BorderThickness="0,0,0,1">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+            <ToggleButton x:Name="KeptCar" Style="{StaticResource Filter}" AutomationProperties.Name="Car"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE804;"/></ToggleButton>
+            <ToggleButton x:Name="KeptBike" Grid.Column="1" Style="{StaticResource Filter}" AutomationProperties.Name="Bike"><Canvas Width="24" Height="24"><Path Data="M5.5,11.5 A4,4 0 1 1 5.49,11.5 Z M18.5,11.5 A4,4 0 1 1 18.49,11.5 Z M5.5,15.5 L9,8.5 L16,8.5 L12,15.5 Z M8,6 L12,15.5 M6.5,6 L9.5,6 M18.5,15.5 L15,5.5 L17.5,5.5" Stroke="{ThemeResource Ink}" StrokeThickness="1.4" StrokeLineJoin="Round"/></Canvas></ToggleButton>
+            <ToggleButton x:Name="KeptFoot" Grid.Column="2" Style="{StaticResource Filter}" AutomationProperties.Name="Walk"><TextBlock Style="{StaticResource Glyph}" FontSize="20" Text="&#xE805;"/></ToggleButton>
+          </Grid>
+          <StackPanel x:Name="KeptPanel"/>
+        </StackPanel></Border>
         <Button x:Name="SourceRow" Style="{StaticResource Row}" Height="48" Margin="-16,0"><Grid>
           <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE8D7;"/>
           <TextBlock x:Name="Source" FontSize="15" VerticalAlignment="Center" Margin="32,0,36,0"/>

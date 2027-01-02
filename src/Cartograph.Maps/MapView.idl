@@ -54,8 +54,26 @@ namespace Cartograph.Maps
 		WayKind Way; // what most of it is, for one without a name
 	};
 
+	// What a route can keep clear of. BusyRoads: big ones on which bikes have no lane of their own.
+	[flags] enum RoadTraits { None = 0, Tolls = 1, Unpaved = 2, Cobbles = 4, BusyRoads = 8, Motorways = 16, Ferries = 32, Steps = 64, Steep = 128 };
+
+	struct RouteOptions
+	{
+		RoadTraits Avoid;
+		Double MaxClimb; // in percent, 0: any
+		Double MaxDescent;
+	};
+
 	runtimeclass Route
 	{
+		// What it goes over although it was to be avoided, because there is no other way.
+		RoadTraits Against{ get; };
+		Boolean LacksRoadData{ get; }; // a region on the way is too old to tell what its roads are like
+		Boolean HasHeights{ get; }; // and so the next ones, in meters and percent
+		Double Climb{ get; };
+		Double Descent{ get; };
+		Double SteepestClimb{ get; };
+		Double SteepestDescent{ get; };
 		Double Meters{ get; };
 		Double Seconds{ get; };
 		Windows.Foundation.Collections.IVectorView<RouteStep> Steps{ get; };
@@ -272,8 +290,9 @@ namespace Cartograph.Maps
 		// The fastest way through places, given as latitude, longitude, latitude and so on, on the roads of the regions on the
 		// device and without the network. Null when there is none. A later search ends one that still runs, with null.
 		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode);
-		// The same for someone on the way, who moves in this direction, in degrees from north: turning round counts as slow.
-		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode, Double heading);
+		// The same for someone on the way, who moves in this direction, in degrees from north (NaN: not known): turning round counts
+		// as slow. Its alternatives and searches along it keep to the same options.
+		Windows.Foundation.IAsyncOperation<Route> FindRouteAsync(Double[] places, RouteMode mode, Double heading, RouteOptions options);
 		// Up to three other ways between the same two places, the fastest first: little slower and for a good part elsewhere. None for
 		// a route with stops. Takes a few times as long as the route itself; the next FindRouteAsync ends it, with nothing.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Route> > FindAlternativesAsync(Route route);

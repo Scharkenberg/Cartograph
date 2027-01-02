@@ -420,8 +420,15 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		Find<Primitives::ToggleButton>(name).Click([this, mode = mode](auto&&, auto&&) {
 			SetMode(mode);
 			Settings().Insert(L"mode", box_value(static_cast<int32_t>(mode)));
+			ShowAvoid(Find<Primitives::ToggleButton>(L"RouteAvoid").IsChecked().Value());
 			FindRoute();
 		});
+	Find<Primitives::ToggleButton>(L"RouteAvoid").Click([this](auto&&, auto&&) { ShowAvoid(Find<Primitives::ToggleButton>(L"RouteAvoid").IsChecked().Value()); });
+	Find<Button>(L"AvoidKeep").Click([this](auto&&, auto&&) { KeepOptions(m_mode, Options()); WriteAvoid(); });
+	m_avoiding.Interval(std::chrono::milliseconds(400));
+	m_avoiding.Tick([this](auto&&, auto&&) { m_avoiding.Stop(); if (m_bar == Bar::Route) FindRoute(); });
+	for (auto const& [name, mode] : { std::pair{ L"KeptCar", RouteMode::Car }, { L"KeptBike", RouteMode::Bike }, { L"KeptFoot", RouteMode::Foot } })
+		Find<Primitives::ToggleButton>(name).Click([this, mode = mode](auto&&, auto&&) { ShowKept(mode); });
 	m_mode = static_cast<RouteMode>(std::clamp(unbox_value_or<int32_t>(Settings().TryLookup(L"mode"), 0), 0, 2));
 	Find<Button>(L"SpotClose").Click([this](auto&&, auto&&) { Deselect(); });
 	Find<Button>(L"MeasureUndo").Click([this](auto&&, auto&&) {
@@ -1327,10 +1334,62 @@ void Chrome::StartRoute(std::optional<Spot> from, std::optional<Spot> to)
 	m_from = std::move(from);
 	m_to = std::move(to);
 	m_vias.clear();
+	m_avoiding.Stop();
+	for (int i = 0; i < 3; ++i) m_options[size_t(i)] = DefaultOptions(static_cast<Cartograph::Maps::RouteMode>(i));
 	ShowTurns(false);
+	ShowAvoid(false);
 	m_map.IsFollowing(false);
 	ShowBar(Bar::Route);
 	FindRoute();
+}
+
+void Chrome::ShowAvoid(bool show)
+{
+	Find<Primitives::ToggleButton>(L"RouteAvoid").IsChecked(show);
+	Find(L"AvoidBar").Visibility(show ? Visibility::Visible : Visibility::Collapsed);
+	if (show)
+	{
+		ShowOptions(Find<StackPanel>(L"AvoidPanel"), m_root.Resources(), m_mode, Options(), [this](auto const& options) { Avoid(options); });
+		Find<ScrollViewer>(L"RouteScroll").ChangeView(nullptr, 0.0, nullptr, true);
+	}
+	WriteAvoid();
+}
+
+void Chrome::Avoid(Cartograph::Maps::RouteOptions const& options)
+{
+	if (Options() == options) return;
+	Options() = options;
+	WriteAvoid();
+	m_avoiding.Stop();
+	m_avoiding.Start();
+}
+
+void Chrome::WriteAvoid()
+{
+	auto const show = [this](wchar_t const* name, bool shown) { Find(name).Visibility(shown ? Visibility::Visible : Visibility::Collapsed); };
+	bool const any = IsAny(Options());
+	show(L"AvoidNone", !any);
+	show(L"AvoidSome", any);
+	show(L"AvoidKeep", !(Options() == DefaultOptions(m_mode)));
+	show(L"AvoidAbout", m_route && m_route.LacksRoadData());
+}
+
+void Chrome::ShowKept(Cartograph::Maps::RouteMode mode)
+{
+	using Cartograph::Maps::RouteMode;
+	for (auto const& [name, own] : { std::pair{ L"KeptCar", RouteMode::Car }, { L"KeptBike", RouteMode::Bike }, { L"KeptFoot", RouteMode::Foot } })
+		Find<Primitives::ToggleButton>(name).IsChecked(own == mode);
+	ShowOptions(Find<StackPanel>(L"KeptPanel"), m_root.Resources(), mode, DefaultOptions(mode), [this, mode](auto const& options) {
+		// A route that is open follows, unless it was given options of its own.
+		bool const same = m_options[size_t(mode)] == DefaultOptions(mode);
+		KeepOptions(mode, options);
+		if (!same) return;
+		m_options[size_t(mode)] = options;
+		if (mode != m_mode || m_bar != Bar::Route) return;
+		ShowAvoid(Find<Primitives::ToggleButton>(L"RouteAvoid").IsChecked().Value());
+		m_avoiding.Stop();
+		m_avoiding.Start();
+	});
 }
 
 // Back to the place that it led to.
@@ -1495,7 +1554,7 @@ fire_and_forget Chrome::FindRoute(bool live)
 	ends.push_back(Placed(*m_to));
 	std::vector<double> places;
 	for (auto const& e : ends) places.insert(places.end(), { e.Latitude, e.Longitude });
-	try { route = co_await m_map.FindRouteAsync(places, m_mode); }
+	try { route = co_await m_map.FindRouteAsync(places, m_mode, std::nan(""), Options()); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_routes) co_return;
 	if (!route)
@@ -1543,6 +1602,7 @@ void Chrome::Choose(size_t index)
 {
 	if (index >= m_choices.size()) return;
 	m_route = m_choices[index];
+	WriteAvoid();
 	m_map.ShowRoutes(m_choices, static_cast<uint32_t>(index));
 	ListRoutes();
 	ListSteps();
@@ -1594,7 +1654,21 @@ void Chrome::ListRoutes()
 		top.Orientation(Orientation::Horizontal);
 		top.Children().Append(time);
 		for (size_t r = 0; r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
-		length.Text(Length(route.Meters()));
+		// What it could not keep clear of.
+		for (auto const& t : TraitsOf(route.Against()))
+		{
+			ContentControl sign;
+			sign.Template(m_root.Resources().Lookup(box_value(t.icon)).as<ControlTemplate>());
+			sign.Foreground(Find<TextBlock>(L"AvoidAbout").Foreground());
+			sign.IsTabStop(false);
+			sign.VerticalAlignment(VerticalAlignment::Center);
+			sign.Margin({ 0, 0, 6, 0 });
+			ToolTipService::SetToolTip(sign, box_value(t.word));
+			Automation::AutomationProperties::SetName(sign, t.word);
+			top.Children().Append(sign);
+		}
+		bool const climbs = route.HasHeights() && (m_mode != Cartograph::Maps::RouteMode::Car || m_options[0].MaxClimb > 0 || m_options[0].MaxDescent > 0);
+		length.Text(Length(route.Meters()) + (climbs ? L"  \u2191 " + Length(route.Climb()) + (chosen ? L"  \u2193 " + Length(route.Descent()) : L"") : L""));
 		length.FontSize(13);
 		length.Opacity(chosen ? 0.7 : 1); // the whole row is paler
 		auto const arrival = winrt::clock::now() + std::chrono::duration_cast<Windows::Foundation::TimeSpan>(std::chrono::minutes(Minutes(route.Seconds())));
@@ -1734,7 +1808,7 @@ void Chrome::BeginDrive(Drive::Kind kind)
 	stops.push_back(Placed(*m_to));
 	ShowBar(Bar::Drive);
 	m_sheet.UpdateLayout();
-	m_drive.Start(m_route, std::move(stops), m_mode, kind);
+	m_drive.Start(m_route, std::move(stops), m_mode, Options(), kind);
 	ShowLocating();
 }
 
@@ -2245,7 +2319,7 @@ void Chrome::ShowSettings(bool show)
 	page.Visibility(show ? Visibility::Visible : Visibility::Collapsed);
 	Find<Button>(L"AreaChoose").IsEnabled(m_bar != Bar::Drive);
 	Find<Button>(L"SimulateRow").IsEnabled(m_route && (m_bar == Bar::Route || m_bar == Bar::Along));
-	if (show) ShowOffers();
+	if (show) { ShowOffers(); ShowKept(m_mode); }
 	ColorBars();
 }
 
