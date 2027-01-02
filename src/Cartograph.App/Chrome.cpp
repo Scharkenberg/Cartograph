@@ -10,6 +10,7 @@
 #include <cwchar>
 #include <cwctype>
 #include <dwrite.h>
+#include <map>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.ApplicationModel.Core.h>
 #include <winrt/Windows.ApplicationModel.DataTransfer.h>
@@ -2230,6 +2231,25 @@ void Chrome::Choose(size_t index)
 	ListSteps();
 }
 
+// For each route the street that sets it apart most from the others.
+static std::vector<std::wstring> StreetsApart(std::vector<Cartograph::Maps::Route> const& routes)
+{
+	std::vector<std::map<std::wstring, double>> meters(routes.size());
+	for (size_t i = 0; i < routes.size(); ++i) for (auto const& s : routes[i].Steps()) if (!s.Road.empty()) meters[i][std::wstring(s.Road)] += s.Meters;
+	std::vector<std::wstring> streets(routes.size());
+	for (size_t i = 0; i < routes.size(); ++i)
+	{
+		double best = 0;
+		for (auto const& [name, here] : meters[i])
+		{
+			double there = 0;
+			for (size_t k = 0; k < routes.size(); ++k) if (auto const it = meters[k].find(name); k != i && it != meters[k].end()) there = std::max(there, it->second);
+			if (double const lead = here - 0.9 * there; lead > best) { best = lead; streets[i] = name; }
+		}
+	}
+	return streets;
+}
+
 // Each route with its time, its main roads and a band that shows which kinds of road it takes, and for how long.
 void Chrome::ListRoutes()
 {
@@ -2246,6 +2266,7 @@ void Chrome::ListRoutes()
 	Automation::AutomationProperties::SetName(Find(L"RouteGo"), unbox_value<hstring>(go));
 	if (!m_route) return;
 	bool const turns = Find<Primitives::ToggleButton>(L"RouteTurns").IsChecked().Value();
+	auto const streets = StreetsApart({ m_choices.begin(), m_choices.end() });
 	for (size_t i = 0; i < m_choices.size(); ++i)
 	{
 		auto const route = m_choices[i];
@@ -2276,7 +2297,7 @@ void Chrome::ListRoutes()
 		StackPanel top;
 		top.Orientation(Orientation::Horizontal);
 		top.Children().Append(time);
-		for (size_t r = 0; r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
+		for (size_t r = 0; m_mode == Cartograph::Maps::RouteMode::Car && r < roads.size() && r < (chosen ? 2u : 1u); ++r) if (roads[r].first > route.Meters() * 0.1) top.Children().Append(Shield(roads[r].second));
 		// What it could not keep clear of.
 		for (auto const& t : TraitsOf(route.Against()))
 		{
@@ -2312,7 +2333,13 @@ void Chrome::ListRoutes()
 		both.Margin({ 0, 0, 0, clear });
 		both.Children().Append(top);
 		length.VerticalAlignment(VerticalAlignment::Center);
-		(chosen ? both : top).Children().Append(length); // the others take one line, so that four fit on a phone
+		TextBlock street;
+		street.Text(streets[i]);
+		street.FontSize(13);
+		street.TextTrimming(TextTrimming::CharacterEllipsis);
+		street.Margin({ 0, 0, 64, 0 }); // of the time at the right
+		if (!streets[i].empty()) both.Children().Append(street);
+		(chosen ? both : top).Children().Append(length); // the others are lower, so that four fit on a phone
 		Grid stripes;
 		stripes.Height(4);
 		stripes.VerticalAlignment(VerticalAlignment::Bottom);
@@ -2345,10 +2372,10 @@ void Chrome::ListRoutes()
 		}
 		Button row;
 		row.Style(StyleOf(m_root, L"Row"));
-		row.Height(hills ? 88 : chosen ? 72 : 48);
+		row.Height((hills ? 88 : chosen ? 72 : 48) + (chosen && !streets[i].empty() ? 16 : 0));
 		row.Opacity(chosen ? 1 : 0.7);
 		row.Content(line);
-		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()));
+		Automation::AutomationProperties::SetName(row, TimeText(route.Seconds()) + L", " + Length(route.Meters()) + (streets[i].empty() ? L"" : L", " + streets[i]));
 		row.Click([this, i](auto&&, auto&&) { Choose(i); });
 		list.Children().Append(row);
 	}
