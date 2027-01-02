@@ -3314,7 +3314,7 @@ void Chrome::PaintGlass()
 		set(L"Light", { a, 255, 255, 255 });
 		set(L"Dark", m_black ? Color{ a, 0, 0, 0 } : Color{ a, 32, 38, 45 });
 	};
-	int const panel = solid ? 255 : blurred ? (most ? 95 : 155) : most ? 180 : 218, button = glass == Glass::Solid ? 255 : blurred ? (most ? 75 : 130) : most ? 150 : 195;
+	int const panel = solid ? 255 : blurred ? (most ? 50 : 165) : most ? 155 : 222, button = glass == Glass::Solid ? 255 : blurred ? (most ? 40 : 140) : most ? 125 : 200;
 	paint(L"Glass", panel);
 	paint(L"Float", button);
 	std::wstring const now = L"glass: step " + std::to_wstring(m_clear) + L", panels " + std::to_wstring(panel * 100 / 255) + L" %, buttons " + std::to_wstring(button * 100 / 255) + L" %, " + (glass == Glass::Solid ? L"solid" : blurred ? L"blurred" : L"no blur") + (why.empty() ? L"" : L": " + why);
