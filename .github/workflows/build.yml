@@ -1,14 +1,16 @@
-# Every push makes two bundles side by side: Cartograph for 64-bit devices, which is ready first and is started here once, and
+# One build of main at a time: while it runs, only the newest push waits, so all pushes in between share one run.
+# A run makes two bundles side by side: Cartograph for 64-bit devices, which is ready first and is started here once, and
 # Cartograph-32bit for the Lumias. Started by hand with "one" it makes a single bundle for all of them.
 name: Build
 on:
   push:
-    paths: ['src/**', 'tests/**', 'build/**', '.github/workflows/build.yml']
+    paths: ['src/**', 'tests/run-app.ps1', 'build/bundle.ps1', '.github/workflows/build.yml', '!**.md']
   workflow_dispatch:
     inputs:
       one: { type: boolean, default: true, description: One bundle for all processors }
 permissions:
   contents: read
+concurrency: { group: 'build-${{ github.event_name }}', cancel-in-progress: false }
 jobs:
   app:
     name: ${{ matrix.name }}
