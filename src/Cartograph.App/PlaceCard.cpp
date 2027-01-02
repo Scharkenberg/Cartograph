@@ -55,7 +55,7 @@ namespace
 	std::wstring Clock(int minutes)
 	{
 		wchar_t text[16];
-		swprintf_s(text, L"%d:%02d", minutes / 60, minutes % 60);
+		swprintf_s(text, L"%02d:%02d", minutes / 60, minutes % 60);
 		return text;
 	}
 

@@ -110,7 +110,7 @@ void Tracks::Record()
 	m_own = {};
 	m_settled.clear();
 	m_part = m_from = 0;
-	m_own.name = DateTimeFormatter::ShortDate().Format(now) + L" " + DateTimeFormatter::ShortTime().Format(now);
+	m_own.name = DateTimeFormatter::ShortDate().Format(now) + L" " + Clock(now);
 	m_own.file = std::to_wstring(Seconds()) + L".gpx";
 	m_recording = m_gap = true;
 	m_paused = m_folded = false;

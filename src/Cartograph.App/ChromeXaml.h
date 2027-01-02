@@ -336,7 +336,7 @@ LR"(
             <TextBlock Style="{StaticResource Glyph}" HorizontalAlignment="Left" Foreground="{ThemeResource Soft}" Text="&#xE823;"/><TextBlock x:Name="DepartWhenText" FontSize="14" VerticalAlignment="Center" Margin="30,0,0,0"/></Grid></Button>
           <StackPanel x:Name="DepartPanel" Visibility="Collapsed" Margin="14,0,14,12">
             <CalendarDatePicker x:Name="DepartDay" HorizontalAlignment="Stretch" Margin="0,0,0,8" AutomationProperties.Name="Date"/>
-            <TimePicker x:Name="DepartClock" HorizontalAlignment="Stretch" MinWidth="0" Width="NaN" AutomationProperties.Name="Time"/>
+            <TimePicker x:Name="DepartClock" ClockIdentifier="24HourClock" HorizontalAlignment="Stretch" MinWidth="0" Width="NaN" AutomationProperties.Name="Time"/>
             <Button x:Name="DepartNow" Style="{StaticResource Action}" Height="40" Content="Now"/>
           </StackPanel>
         </StackPanel>
@@ -414,7 +414,7 @@ LR"(
                 <Button x:Name="TripNow" Grid.Column="2" Style="{StaticResource Action}" Height="40" Content="Now"/>
               </Grid>
               <CalendarDatePicker x:Name="TripDay" HorizontalAlignment="Stretch" Margin="14,0,14,8" AutomationProperties.Name="Date"/>
-              <TimePicker x:Name="TripClock" HorizontalAlignment="Stretch" MinWidth="0" Width="NaN" Margin="14,0" AutomationProperties.Name="Time"/>
+              <TimePicker x:Name="TripClock" ClockIdentifier="24HourClock" HorizontalAlignment="Stretch" MinWidth="0" Width="NaN" Margin="14,0" AutomationProperties.Name="Time"/>
             </StackPanel>
           </StackPanel>
           <StackPanel x:Name="RouteState" Margin="14,12">

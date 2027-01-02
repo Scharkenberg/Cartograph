@@ -732,17 +732,15 @@ void Chrome::WriteSpot()
 	SetText(line, about);
 	line.Visibility(about.empty() ? Visibility::Collapsed : Visibility::Visible);
 
-	// The street is the nearest one, which need not be the one in the address.
 	bool const large = kind == L"country" || kind == L"state" || kind == L"city" || kind == L"town" || kind == L"village" || kind == L"water";
 	auto const around = m_around = m_map.PinAddress();
 	hstring const town = around.Town.empty() ? m_spot->Town : around.Town;
 	bool const stop = look.icon == std::wstring_view(L"KindStop") || look.icon == std::wstring_view(L"KindTrain");
 	std::wstring address;
-	for (auto const& part : { around.Street, around.Quarter, town })
+	if (!stop || name.empty()) for (auto const& part : { around.Quarter, town }) // a stop's name tells it
 	{
-		if (part.empty() || part == name || (kind == L"road" && part == around.Street)) continue;
-		if (stop && !name.empty() && part != around.Street) break; // its departures need the room, and its name tells the town
-		address += (address.empty() ? part == around.Street ? L"Near " : L"" : L", ") + std::wstring(part);
+		if (part.empty() || part == name) continue;
+		address += (address.empty() ? L"" : L", ") + std::wstring(part);
 	}
 	if (!m_details.Street.empty()) // a region knows it exactly
 	{
@@ -775,8 +773,8 @@ void Chrome::WriteSpot()
 	if (web.ends_with(L'/')) web.pop_back();
 	fill(L"SpotWebText", L"SpotWeb", web);
 	auto const where = Find<TextBlock>(L"SpotAddress");
-	SetText(where, address.empty() ? L" " : address); // its line is kept free until it is known
-	where.Visibility(large || (address.empty() && stop && !name.empty()) ? Visibility::Collapsed : Visibility::Visible);
+	SetText(where, address);
+	where.Visibility(large || address.empty() ? Visibility::Collapsed : Visibility::Visible);
 	SetText(Find<TextBlock>(L"SpotAt"), Coordinates(m_spot->Latitude, m_spot->Longitude));
 }
 
@@ -1891,7 +1889,7 @@ void Chrome::NoteCar(std::wstring const& place)
 {
 	auto const now = winrt::clock::now();
 	using Windows::Globalization::DateTimeFormatting::DateTimeFormatter;
-	Settings().Insert(L"car", box_value(place + L"\n" + DateTimeFormatter(L"dayofweek.abbreviated").Format(now) + L" " + DateTimeFormatter::ShortTime().Format(now)));
+	Settings().Insert(L"car", box_value(place + L"\n" + DateTimeFormatter(L"dayofweek.abbreviated").Format(now) + L" " + Clock(now)));
 }
 
 // There is only one: where it stood before is of no use.

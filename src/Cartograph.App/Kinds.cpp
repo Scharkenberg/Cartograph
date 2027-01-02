@@ -21,7 +21,7 @@ std::wstring Kind(std::wstring kind)
 		{ L"information", L"Information board" }, { L"jewelry", L"Jewelry store" }, { L"laundry", L"Laundry" }, { L"mall", L"Shopping center" }, { L"motorcycle", L"Motorcycle dealer" },
 		{ L"nature_reserve", L"Nature reserve" }, { L"neighborhood", L"Neighborhood" }, { L"newsagent", L"Newsstand" }, { L"optician", L"Optician" }, { L"parcel_locker", L"Parcel locker" },
 		{ L"pitch", L"Sports ground" }, { L"place_of_worship", L"Place of worship" }, { L"post", L"Post office" }, { L"post_box", L"Mailbox" }, { L"public_bookcase", L"Public bookcase" },
-		{ L"rest_area", L"Rest area" }, { L"services", L"Service area" }, { L"social_facility", L"Social services" }, { L"sports_centre", L"Sports center" }, { L"station", L"Train station" },
+		{ L"rest_area", L"Rest area" }, { L"services", L"Service area" }, { L"social_facility", L"Social services" }, { L"sports_centre", L"Sports center" }, { L"station", L"Train station" }, { L"railway", L"Train station" },
 		{ L"railway_station", L"Historic station" }, { L"subway_entrance", L"Subway entrance" }, { L"train_station_entrance", L"Station entrance" }, { L"swimming_area", L"Swimming area" }, { L"theatre", L"Theater" }, { L"ticket", L"Ticket office" }, { L"townhall", L"Town hall" },
 		{ L"tourist_office", L"Tourist information" }, { L"track", L"Running track" }, { L"travel_agency", L"Travel agency" }, { L"tyres", L"Tire shop" }, { L"variety_store", L"Variety store" }, { L"vending_machine", L"Vending machine" },
 		{ L"water_point", L"Drinking water" }, { L"wayside_cross", L"Wayside cross" }, { L"wayside_shrine", L"Wayside shrine" } };

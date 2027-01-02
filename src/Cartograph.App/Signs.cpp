@@ -3,7 +3,6 @@
 #include <cmath>
 #include <cwchar>
 #include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Globalization.DateTimeFormatting.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
@@ -25,7 +24,16 @@ void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_
 
 Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 
-std::wstring Clock(Windows::Foundation::DateTime time) { return std::wstring(Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime().Format(time)); }
+std::wstring Clock(Windows::Foundation::DateTime time)
+{
+	FILETIME const utc = winrt::clock::to_file_time(time);
+	SYSTEMTIME there{}, here{};
+	FileTimeToSystemTime(&utc, &there);
+	SystemTimeToTzSpecificLocalTime(nullptr, &there, &here);
+	wchar_t text[8];
+	swprintf_s(text, L"%02u:%02u", here.wHour, here.wMinute); // 24 hours, whatever the region says
+	return text;
+}
 
 std::wstring Length(double meters)
 {
