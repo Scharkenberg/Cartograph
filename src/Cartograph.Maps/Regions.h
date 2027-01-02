@@ -18,6 +18,11 @@ namespace carto
 	// A ready-made region: the map along its border, and its towns, addresses and places.
 	struct Offer { winrt::hstring id, name, group; uint32_t day{}; uint64_t bytes{}; bool installed{}, newer{}; };
 
+	// What the connection to the network costs the user.
+	enum class Cost { None, Free, Metered }; // None: there is no connection
+	Cost CostNow();
+	winrt::Windows::Foundation::IAsyncOperation<winrt::Windows::Storage::Streams::IBuffer> GetPublished(winrt::hstring file); // from the release with the regions
+
 	struct Regions : std::enable_shared_from_this<Regions>
 	{
 		// OpenFreeMap's terms allow 3,000 tiles and 50 MB in one download. CARTO's own limit is its monthly quota.

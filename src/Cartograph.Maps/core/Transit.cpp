@@ -55,7 +55,7 @@ namespace carto
 		{
 			l.name = below(c.Number(), m_names.size());
 			l.by = Vehicle(below(c.Number(), size_t(Vehicle::Cable) + 1));
-			l.color = c.Small();
+			c.Small(); // its color
 			l.agency = below(c.Number(), m_names.size());
 		}
 		m_services.resize(c.Count());
@@ -130,22 +130,24 @@ namespace carto
 		return found;
 	}
 
-	std::optional<uint32_t> Transit::StationAt(Point at, std::string_view name) const
+	std::vector<uint32_t> Transit::StationsAt(Point at, std::string_view name) const
 	{
 		std::string wanted, other;
 		Fold(name, wanted);
-		std::optional<uint32_t> best;
+		std::vector<uint32_t> named;
+		std::optional<uint32_t> closest;
 		double least = 250;
 		for (auto const& n : Around(at, 400, 0))
 		{
 			auto const station = m_stops[n.stop].station;
-			double away = Meters(at, m_stops[n.stop].at);
+			double const away = Meters(at, m_stops[n.stop].at);
 			Fold(m_names[m_stations[station].name], other);
 			// The map says "Hauptbahnhof", the timetable "Dresden Hauptbahnhof", or the other way round.
-			if (!wanted.empty() && (other.find(wanted) != other.npos || wanted.find(other) != wanted.npos)) away -= 200;
-			if (away < least) { least = away; best = station; }
+			if (!wanted.empty() && (other.find(wanted) != other.npos || wanted.find(other) != wanted.npos) && std::find(named.begin(), named.end(), station) == named.end()) named.push_back(station);
+			if (away < least) { least = away; closest = station; }
 		}
-		return best;
+		if (named.empty() && closest) named.push_back(*closest);
+		return named;
 	}
 
 	std::vector<Departure> Transit::Departures(uint32_t station, int64_t from, size_t most) const
@@ -165,7 +167,7 @@ namespace carto
 					int64_t const after = trip.start + TimesOf(p, trip)[m_visits[v].call].leaves;
 					for (int64_t day = today - 1; day <= today + 1; ++day)
 						if (int64_t const time = (day + m_day) * 1440 + after; time >= from && time < from + 1440 && Runs(trip.service, day))
-							found.push_back({ time, m_lines[p.line].by, {}, {}, {}, 0, t, m_visits[v].call, int32_t(day) });
+							found.push_back({ time, m_lines[p.line].by, {}, {}, {}, t, m_visits[v].call, int32_t(day), time, false, false, {} });
 				}
 			}
 		auto const earlier = [&](Departure const& a, Departure const& b) { return a.at != b.at ? a.at < b.at : a.trip < b.trip; };
@@ -177,7 +179,6 @@ namespace carto
 			d.line = m_names[m_lines[p.line].name];
 			d.toward = m_names[p.toward];
 			d.platform = m_names[m_stops[m_calls[p.first + d.stop].stop].platform];
-			d.color = m_lines[p.line].color;
 		}
 		return found;
 	}
@@ -194,7 +195,7 @@ namespace carto
 	{
 		auto const& p = m_patterns[pattern];
 		auto const& line = m_lines[p.line];
-		Leg leg{ line.by, m_names[line.name], m_names[p.toward], m_names[line.agency], line.color, {}, {} };
+		Leg leg{ line.by, m_names[line.name], m_names[p.toward], m_names[line.agency], {}, {} };
 		auto const* const times = TimesOf(p, trip);
 		for (uint32_t i = first; i <= last; ++i)
 		{
@@ -395,7 +396,7 @@ namespace carto
 					auto const& a = t.m_stops[from];
 					auto const& b = c.legs.front().calls.front();
 					int64_t const arrives = midnight + labels[k - 1][stop].ready;
-					Leg walk{ Vehicle::Walk, {}, {}, {}, 0, {}, { a.at, b.at } };
+					Leg walk{ Vehicle::Walk, {}, {}, {}, {}, { a.at, b.at } };
 					walk.calls = { { t.m_names[t.m_stations[a.station].name], t.m_names[a.platform], a.at, midnight + labels[k - 1][from].ride, midnight + labels[k - 1][from].ride }, { b.stop, b.platform, b.at, arrives, arrives } };
 					c.legs.insert(c.legs.begin(), std::move(walk));
 				}
@@ -428,7 +429,7 @@ namespace carto
 			for (auto& c : found)
 			{
 				// The walks at both ends: as late as possible, and straight until someone knows the streets.
-				auto const walk = [](Point a, Point b, int64_t leaves, int64_t arrives) { return Leg{ Vehicle::Walk, {}, {}, {}, 0, { { {}, {}, a, leaves, leaves }, { {}, {}, b, arrives, arrives } }, { a, b } }; };
+				auto const walk = [](Point a, Point b, int64_t leaves, int64_t arrives) { return Leg{ Vehicle::Walk, {}, {}, {}, { { {}, {}, a, leaves, leaves }, { {}, {}, b, arrives, arrives } }, { a, b } }; };
 				auto const first = c.legs.front().calls.front(), last = c.legs.back().calls.back();
 				if (auto const m = WalkMinutes(Meters(from, first.at))) { c.legs.insert(c.legs.begin(), walk(from, first.at, first.leaves - m, first.leaves)); c.legs.front().calls.back().stop = first.stop; }
 				if (auto const m = WalkMinutes(Meters(last.at, to))) { c.legs.push_back(walk(last.at, to, last.arrives, last.arrives + m)); c.legs.back().calls.front().stop = last.stop; }

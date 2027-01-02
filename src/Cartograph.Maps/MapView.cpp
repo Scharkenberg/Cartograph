@@ -22,6 +22,15 @@ namespace
 		return { winrt::to_hstring(name), winrt::to_hstring(kind), std::atan(std::sinh(carto::Pi * (1 - 2 * at.y))) * 180 / carto::Pi, (at.x - 0.5) * 360 };
 	}
 
+	winrt::Windows::Foundation::DateTime ToTime(int64_t minute) { return winrt::clock::from_time_t(time_t(minute * 60)); }
+	int64_t ToMinute(winrt::Windows::Foundation::DateTime time) { return winrt::clock::to_time_t(time) / 60; }
+
+	winrt::Cartograph::Maps::ConnectionStop ToStop(carto::Call const& c)
+	{
+		auto const at = ToSpot(c.at, {}, {});
+		return { winrt::to_hstring(c.stop), winrt::to_hstring(c.platform), at.Latitude, at.Longitude, ToTime(c.arrives), ToTime(c.plannedArrives), ToTime(c.leaves), ToTime(c.plannedLeaves) };
+	}
+
 	winrt::event<winrt::Windows::Foundation::EventHandler<winrt::hstring>> g_logged;
 
 	// Every error that C++/WinRT raises in this library, also those that are caught later.
@@ -71,6 +80,7 @@ namespace winrt::Cartograph::Maps::implementation
 		IsDark(true);
 
 		m_regions = std::make_shared<carto::Regions>(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\regions");
+		m_transport = std::make_shared<carto::Transport>(std::wstring(Windows::Storage::ApplicationData::Current().LocalFolder().Path()) + L"\\regions", m_regions);
 		m_regions->changed = [weak = get_weak(), dispatcher = Dispatcher()] {
 			try
 			{
@@ -78,6 +88,7 @@ namespace winrt::Cartograph::Maps::implementation
 					auto const self = weak.get();
 					if (!self) return;
 					self->Credit();
+					self->m_transport->Renew();
 					self->m_regionsChanged(*self, nullptr);
 				});
 			}
@@ -158,10 +169,12 @@ namespace winrt::Cartograph::Maps::implementation
 		if (!m_notes.empty()) m_engine->SetNotes(m_notes);
 		m_engine->SetHere(m_marks.here, m_marks.accuracy);
 		m_engine->SetHeading(m_marks.heading);
+		m_engine->SetRides(m_marks.rides);
 		m_engine->Follow(m_follows);
 		std::weak_ptr<carto::Engine> const engine = m_engine;
-		m_network = NetworkInformation::NetworkStatusChanged([engine, regions = m_regions](auto&&) {
+		m_network = NetworkInformation::NetworkStatusChanged([engine, regions = m_regions, transport = m_transport](auto&&) {
 			regions->Wake();
+			transport->Renew();
 			if (auto const e = engine.lock()) e->Retry();
 		});
 		// What failed meanwhile, or was never told.
@@ -465,6 +478,83 @@ namespace winrt::Cartograph::Maps::implementation
 			for (auto const& s : r.steps) if (s.turn == carto::Turn::Start || s.turn == carto::Turn::Stop) m_marks.stops.push_back(r.line.at(s.point));
 		}
 		if (m_engine) m_engine->SetRoute(m_marks.route, m_marks.stops, m_marks.others);
+	}
+
+	Connection::Connection(carto::Connection connection) : m_connection(std::move(connection))
+	{
+		double left = 1, right = 0, top = 1, bottom = 0;
+		std::vector<ConnectionLeg> legs;
+		for (auto const& l : m_connection.legs)
+		{
+			for (auto const& p : l.way) { left = std::min(left, p.x); right = std::max(right, p.x); top = std::min(top, p.y); bottom = std::max(bottom, p.y); }
+			legs.push_back({ static_cast<Vehicle>(l.by), to_hstring(l.line), to_hstring(l.toward), to_hstring(l.agency), ToStop(l.calls.front()), ToStop(l.calls.back()),
+				static_cast<uint32_t>(l.calls.size() - 1), l.meters, l.live, l.cancelled });
+		}
+		// The start and the destination have no name of their own.
+		if (!legs.empty() && legs.front().By == Vehicle::Walk) legs.front().From.Name = {};
+		if (!legs.empty() && legs.back().By == Vehicle::Walk) legs.back().To.Name = {};
+		m_legs = single_threaded_vector(std::move(legs)).GetView();
+		auto const first = ToSpot({ left, top }, {}, {}), last = ToSpot({ right, bottom }, {}, {});
+		m_north = first.Latitude; m_west = first.Longitude;
+		m_south = last.Latitude; m_east = last.Longitude;
+	}
+
+	Windows::Foundation::DateTime Connection::Leaves() const { return ToTime(m_connection.Leaves()); }
+	Windows::Foundation::DateTime Connection::Arrives() const { return ToTime(m_connection.Arrives()); }
+
+	Windows::Foundation::Collections::IVectorView<ConnectionStop> Connection::StopsOf(uint32_t leg) const
+	{
+		std::vector<ConnectionStop> stops;
+		auto const& calls = m_connection.legs.at(leg).calls;
+		for (size_t i = 1; i + 1 < calls.size(); ++i) stops.push_back(ToStop(calls[i]));
+		return single_threaded_vector(std::move(stops)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> MapView::GetDeparturesAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most)
+	{
+		auto const transport = m_transport;
+		co_await resume_background();
+		std::vector<Departure> all;
+		for (auto const& d : transport->Departures(carto::FromLatLon(stop.Latitude, stop.Longitude), to_string(stop.Name), ToMinute(from), std::clamp(most, 1u, 60u)))
+			// The id of a trip in a timetable is where it stands there.
+			all.push_back({ static_cast<Vehicle>(d.by), to_hstring(d.line), to_hstring(d.toward), to_hstring(d.platform), ToTime(d.planned), ToTime(d.at), d.live, d.cancelled,
+				d.id.empty() ? L":" + to_hstring(d.trip) + L":" + to_hstring(d.stop) + L":" + to_hstring(d.day) : to_hstring(d.id) });
+		co_return single_threaded_vector(std::move(all)).GetView();
+	}
+
+	Windows::Foundation::IAsyncOperation<Cartograph::Maps::Connection> MapView::GetRideAsync(Departure departure)
+	{
+		auto const transport = m_transport;
+		co_await resume_background();
+		carto::Departure d;
+		d.line = to_string(departure.Line);
+		d.toward = to_string(departure.Toward);
+		d.planned = ToMinute(departure.Planned);
+		if (swscanf_s(departure.Id.c_str(), L":%u:%u:%d", &d.trip, &d.stop, &d.day) != 3) d.id = to_string(departure.Id);
+		auto ride = transport->Ride(d);
+		if (!ride) co_return nullptr;
+		co_return make<implementation::Connection>(std::move(*ride));
+	}
+
+	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Cartograph::Maps::Connection>> MapView::FindConnectionsAsync(double fromLatitude, double fromLongitude, double toLatitude, double toLongitude, Windows::Foundation::DateTime time, bool arrive)
+	{
+		auto const transport = m_transport;
+		co_await resume_background();
+		std::vector<Cartograph::Maps::Connection> all;
+		for (auto& c : transport->Connect(carto::FromLatLon(fromLatitude, fromLongitude), carto::FromLatLon(toLatitude, toLongitude), ToMinute(time), arrive)) all.push_back(make<implementation::Connection>(std::move(c)));
+		co_return single_threaded_vector(std::move(all)).GetView();
+	}
+
+	void MapView::ShowConnection(Cartograph::Maps::Connection const& connection)
+	{
+		m_marks.rides.clear();
+		if (connection) for (auto const& l : get_self<implementation::Connection>(connection)->Get().legs)
+		{
+			carto::Marks::Ride ride{ l.way, {}, static_cast<uint8_t>(l.by) };
+			if (l.by != carto::Vehicle::Walk) for (auto const& c : l.calls) ride.stops.push_back(c.at);
+			m_marks.rides.push_back(std::move(ride));
+		}
+		if (m_engine) m_engine->SetRides(m_marks.rides);
 	}
 
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> MapView::FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters)

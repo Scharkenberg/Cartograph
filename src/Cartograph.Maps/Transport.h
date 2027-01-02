@@ -1,0 +1,43 @@
+// Public transport: what leaves a stop, and connections. With a network Transitous answers, a free service run by volunteers
+// that knows delays; without one, or when it fails, the timetables on the device do, which come with the regions.
+#pragma once
+#include "Regions.h"
+#include "core/Transit.h"
+#include <map>
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Web.Http.h>
+
+namespace carto
+{
+	// All times here are minutes since 1970 in UTC.
+	struct Transport : std::enable_shared_from_this<Transport>
+	{
+		Transport(std::wstring folder, std::shared_ptr<Regions> regions) : m_folder(std::move(folder)), m_regions(std::move(regions)) {}
+
+		std::atomic<bool> isLive{ true }; // may ask Transitous
+
+		// Brings the timetables of the regions on the device up to date, when the connection costs nothing, and deletes those
+		// without a region.
+		winrt::fire_and_forget Renew();
+
+		// From a background thread. All of them take their time and throw nothing.
+		std::vector<Departure> Departures(Point at, std::string const& name, int64_t from, size_t most);
+		std::optional<Connection> Ride(Departure const& departure); // from that stop on
+		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive); // a later call ends it with nothing
+
+	private:
+		std::vector<std::shared_ptr<Transit const>> Timetables();
+		winrt::Windows::Data::Json::JsonObject Ask(std::wstring const& what, std::chrono::seconds patience);
+		std::vector<Connection> Offline(Point from, Point to, int64_t when, bool arrive, uint32_t mine);
+
+		std::wstring m_folder;
+		std::shared_ptr<Regions> m_regions;
+		std::mutex m_lock;
+		std::map<std::wstring, std::shared_ptr<Transit const>> m_open; // by file
+		std::chrono::steady_clock::time_point m_asked{};
+		std::string m_askedFor; // the regions
+		bool m_renewing{};
+		std::atomic<uint32_t> m_searches{};
+		winrt::Windows::Web::Http::HttpClient m_client{ nullptr };
+	};
+}

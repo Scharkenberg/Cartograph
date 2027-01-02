@@ -1,8 +1,9 @@
 # Makes the timetables for the groups of regions in regions/regions.txt and puts them beside the regions, where the app finds
-# them. Runs only when someone starts it. The public data holds the next 30 days, so they have to be made again before that.
+# them. The public data holds the next weeks only, so they are made again every Monday.
 # "publish" off: only makes them and prints what some searches find.
 name: Timetables
 on:
+  schedule: [{ cron: "23 3 * * 1" }]
   workflow_dispatch:
     inputs:
       publish: { type: boolean, default: true, description: Put them where the app finds them }
@@ -33,6 +34,6 @@ jobs:
           /usr/bin/time -f '%e s, %M KB' ./transit gtfs Sachsen 'DELFI e.V., gtfs.de (CC BY 4.0)' ${{ steps.day.outputs.day }} out/sachsen.transit guides/dresden.guide guides/leipzig.guide guides/chemnitz.guide \
             stop:51.0404,13.7320:Hauptbahnhof stop:51.0509,13.7373:Altmarkt 'stop:51.0656,13.7405:Bahnhof Neustadt' 'stop:51.3454,12.3821:Hauptbahnhof' \
             way:51.0504,13.7373:51.0614,13.7800:08:00 way:51.0504,13.7373:51.1530,14.9880:08:00 way:51.0504,13.7373:51.3397,12.3731:17:30:arrive way:50.4970,12.1370:51.1530,14.9880:08:00 way:51.0290,13.7230:50.9180,14.0780:22:30 way:51.0886,13.7250:51.0270,13.8140:07:15
-          jq -n --argjson day ${{ steps.day.outputs.day }} --argjson bytes $(stat -c %s out/sachsen.transit) '[{ id: "sachsen", group: "Sachsen", day: $day, bytes: $bytes }]' > out/transit.json
+          jq -n --argjson day ${{ steps.day.outputs.day }} --argjson bytes $(stat -c %s out/sachsen.transit) '[{ id: "sachsen", regions: ["dresden", "leipzig", "chemnitz"], day: $day, bytes: $bytes }]' > out/transit.json
           cat out/transit.json; ls -l out
-          [ "${{ inputs.publish }}" = true ] && gh release upload regions out/* --clobber || true
+          [ "${{ inputs.publish }}" = false ] || gh release upload regions out/* --clobber

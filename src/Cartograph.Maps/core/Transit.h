@@ -25,15 +25,16 @@ namespace carto
 
 	enum class Vehicle : uint8_t { Walk, Train, Suburban, Subway, Tram, Bus, Ferry, Cable };
 
-	struct Call { std::string stop, platform; Point at; int64_t arrives{}, leaves{}; }; // minutes since 1970
+	struct Call { std::string stop, platform; Point at; int64_t arrives{}, leaves{}, plannedArrives{}, plannedLeaves{}; }; // minutes since 1970
 
 	struct Leg
 	{
 		Vehicle by{};
 		std::string line, toward, agency;
-		uint32_t color{}; // 0xRRGGBB; 0: none is known
 		std::vector<Call> calls; // where it starts, stops in between, and ends
 		std::vector<Point> way;
+		bool live{}, cancelled{}; // what a timetable cannot know
+		double meters{}; // of a walk, once it is known
 		int64_t Leaves() const { return calls.front().leaves; }
 		int64_t Arrives() const { return calls.back().arrives; }
 	};
@@ -51,8 +52,11 @@ namespace carto
 		int64_t at{};
 		Vehicle by{};
 		std::string line, toward, platform;
-		uint32_t color{}, trip{}, stop{}; // of Transit::Ride, with `day`
+		uint32_t trip{}, stop{}; // of Transit::Ride, with `day`
 		int32_t day{};
+		int64_t planned{};
+		bool live{}, cancelled{};
+		std::string id; // of the trip, when it comes from the network
 	};
 
 	struct Transit
@@ -68,8 +72,8 @@ namespace carto
 		std::string const& Name() const { return m_name; }
 		std::string const& Source() const { return m_source; } // whose data it is
 
-		// The station that a stop on the map belongs to.
-		std::optional<uint32_t> StationAt(Point at, std::string_view name) const;
+		// The stations that a stop on the map belongs to: all with its name around it, or else the closest one.
+		std::vector<uint32_t> StationsAt(Point at, std::string_view name) const;
 		std::string const& NameOf(uint32_t station) const { return m_names[m_stations[station].name]; }
 		Point PlaceOf(uint32_t station) const { return m_stations[station].at; }
 		std::vector<Departure> Departures(uint32_t station, int64_t from, size_t most) const;
@@ -83,7 +87,7 @@ namespace carto
 	private:
 		struct Station { uint32_t name, first, count; Point at; };
 		struct Stop { uint32_t station, platform; Point at; };
-		struct Line { uint32_t name, agency, color; Vehicle by; };
+		struct Line { uint32_t name, agency; Vehicle by; };
 		struct Pattern { uint32_t line, toward, first, count, times, trips, tripCount; }; // first: in m_calls; times: in m_times
 		struct PatternCall { uint32_t stop : 30, noBoarding : 1, noLeaving : 1; uint32_t stretch; }; // the stretch after it, + 1
 		struct Times { uint16_t arrives, leaves; }; // minutes after the start
