@@ -44,7 +44,7 @@ namespace
 		tile.Clear();
 	}
 
-	// A page every five minutes at most, and none before something has left. Gives their number.
+	// A page every five minutes, later where nothing has left, sooner where all it tells has. Gives their number.
 	int Schedule(TileUpdater const& tile, std::wstring const& title, std::vector<Departure> const& all)
 	{
 		auto const clock = Windows::Globalization::DateTimeFormatting::DateTimeFormatter::ShortTime();
@@ -74,7 +74,7 @@ namespace
 				page.ExpirationTime(ends);
 				tile.AddToSchedule(page);
 			}
-			at = std::max<DateTime>(at + std::chrono::minutes(5), first->Planned + std::chrono::minutes(1));
+			at = std::min<DateTime>(ends, std::max<DateTime>(at + std::chrono::minutes(5), first->Planned + std::chrono::minutes(1)));
 		}
 		return pages;
 	}
