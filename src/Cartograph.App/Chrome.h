@@ -174,8 +174,9 @@ private:
 	void TurnCompass();
 	void WriteOrigin(); // offline or online, and whose map
 	void ShowCredit(bool all);
-	void Write();
+	void Write(bool moved = false); // moved: only the map
 	void WriteSpot();
+	winrt::Cartograph::Maps::Address m_around; // the one on the card
 	void WriteMore(); // what a station sells, and other details of the place
 	void WritePrices(); // on the map and the card
 	void WantPrices(); // for what the map or the card shows

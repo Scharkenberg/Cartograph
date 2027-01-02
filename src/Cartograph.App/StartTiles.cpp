@@ -84,7 +84,7 @@ namespace
 
 bool TilesAreOld()
 {
-	return winrt::clock::now() - unbox_value_or<DateTime>(Settings().TryLookup(L"tiled"), DateTime{}) > std::chrono::hours(2);
+	return winrt::clock::now() - unbox_value_or<DateTime>(Settings().TryLookup(L"tiled"), DateTime{}) > std::chrono::hours(6); // a day is told, so at least 18 hours are left
 }
 
 fire_and_forget UpdateTiles(Cartograph::Maps::MapView map, std::vector<StopTile> stops, std::wstring car)

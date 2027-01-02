@@ -321,7 +321,7 @@ namespace carto
 		{
 			auto const& s = m_stations[i];
 			if (s.by == Vehicle::Walk || std::hypot(s.at.x - x - side / 2, s.at.y - y - side / 2) > side + 1000 * WorldPerMeter(s.at)) continue; // nothing stops there, or far away
-			auto const platforms = PlatformsOf(i);
+			auto const platforms = tile.z < 14 ? std::vector<Platform>() : PlatformsOf(i); // not shown on those below
 			// Up to zoom 18, two signs need 18 of the map's 512 * 2^zoom pixels between them. The first ones come first.
 			std::vector<int> from(platforms.size());
 			for (int z = PlatformZoom * 4; z <= 72; ++z) for (size_t a = 0; a < platforms.size(); ++a)

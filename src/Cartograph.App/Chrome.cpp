@@ -225,7 +225,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 
 	// The compass turns with the map; text waits a moment, so that a moving map does not lay out text with every frame.
 	m_writing.Interval(std::chrono::milliseconds(120));
-	m_writing.Tick([this](auto&&, auto&&) { m_writing.Stop(); Write(); });
+	m_writing.Tick([this](auto&&, auto&&) { m_writing.Stop(); Write(true); });
 	m_map.ViewChanged([this](auto&&, auto&&) {
 		TurnCompass();
 		ShowLocating();
@@ -682,7 +682,7 @@ void Chrome::TurnCompass()
 	m_root.FindName(L"CompassTilt").as<PlaneProjection>().RotationX(-m_map.Pitch());
 }
 
-void Chrome::Write()
+void Chrome::Write(bool moved)
 {
 	auto const v = Now();
 	m_pricing.Stop();
@@ -698,7 +698,7 @@ void Chrome::Write()
 	else if (m_bar == Bar::Area) WriteArea();
 	else if (m_bar == Bar::Aim) WriteAim();
 	else if (m_bar == Bar::Route || m_bar == Bar::Along || m_bar == Bar::Drive) {} // written when they change
-	else if (m_spot) WriteSpot();
+	else if (m_spot && !(moved && m_around == m_map.PinAddress())) WriteSpot();
 
 	// The longest round distance that fits into 76 DIPs.
 	double const meters = 40075016.686 * std::cos(v.latitude * 3.14159265358979 / 180) / (512 * std::exp2(v.zoom)), most = meters * 76;
@@ -726,7 +726,7 @@ void Chrome::WriteSpot()
 
 	// The street is the nearest one, which need not be the one in the address.
 	bool const large = kind == L"country" || kind == L"state" || kind == L"city" || kind == L"town" || kind == L"village" || kind == L"water";
-	auto const around = m_map.PinAddress();
+	auto const around = m_around = m_map.PinAddress();
 	hstring const town = around.Town.empty() ? m_spot->Town : around.Town;
 	bool const stop = look.icon == std::wstring_view(L"KindStop") || look.icon == std::wstring_view(L"KindTrain");
 	std::wstring address;
