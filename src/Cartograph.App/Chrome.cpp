@@ -346,7 +346,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		e.Handled(true);
 		Find<Button>(L"SpotRename").Focus(FocusState::Programmatic);
 	});
-	for (auto const& [button, name] : { std::pair{ L"SpotHome", L"Home" }, { L"SpotWork", L"Work" } })
+	for (auto const& [button, name] : { std::pair{ L"SpotHome", L"Home" }, { L"SpotWork", L"Work" }, { L"SpotCar", L"My car" } })
 		Find<Button>(button).Click([this, name](auto&&, auto&&) { Find<TextBox>(L"SpotNameBox").Text(name); Rename(); });
 	Find<TextBox>(L"SpotNameBox").LostFocus([this](auto&&, auto&&) { Rename(); });
 	Find<Button>(L"SpotPhone").Click([this](auto&&, auto&&) {
@@ -1823,6 +1823,12 @@ void Chrome::ShowMeasured()
 
 void Chrome::Share() { Windows::ApplicationModel::DataTransfer::DataTransferManager::ShowShareUI(); }
 
+// There is only one: where it stood before is of no use.
+void Chrome::ForgetCar()
+{
+	std::erase_if(m_places, [](Place const& p) { return Daily(p.spot.Name) == 0; });
+}
+
 void Chrome::Rename()
 {
 	auto const box = Find<TextBox>(L"SpotNameBox");
@@ -1832,9 +1838,15 @@ void Chrome::Rename()
 	Find(L"SpotName").Visibility(Visibility::Visible);
 	auto const at = m_spot ? Saved(*m_spot) : m_places.end();
 	if (at == m_places.end() || box.Text().empty() || box.Text() == Find<TextBlock>(L"SpotName").Text()) return;
-	at->spot.Name = box.Text();
-	at->spot.Kind = L"";
-	m_spot = at->spot;
+	m_spot->Name = box.Text();
+	m_spot->Kind = L"";
+	at->spot = *m_spot;
+	if (Daily(m_spot->Name) == 0)
+	{
+		auto const car = *at;
+		ForgetCar();
+		m_places.push_back(car);
+	}
 	SavePlaces();
 	Write();
 }
@@ -2455,7 +2467,12 @@ void Chrome::EndDrive()
 	ShowLocating();
 	if (arrived)
 	{
-		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here) m_recent.Park(m_here->first, m_here->second);
+		if (m_mode == Cartograph::Maps::RouteMode::Car && m_here) 
+		{
+			ForgetCar(); // the user may have parked elsewhere since
+			m_places.push_back({ { L"My car", L"", m_here->first, m_here->second }, { m_here->first, m_here->second, 17, 0, 0 } });
+			SavePlaces();
+		}
 		EndRoute();
 		return;
 	}
