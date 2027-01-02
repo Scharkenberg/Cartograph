@@ -25,7 +25,9 @@ namespace carto
 		std::optional<Connection> Ride(Departure const& departure); // from that stop on
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive); // a later call ends it with nothing
 
-		// Stops as the timetables on the device have them: one for each station, with one name.
+		void Cancel() { ++m_searches; } // what Connect is looking for
+
+	// Stops as the timetables on the device have them: one for each station, with one name.
 		struct Stop { Point at; std::string name, kind; };
 		std::optional<Stop> Find(Point at, std::string const& name, std::string const& kind); // none when it is in no timetable
 		void ReplaceStops(TileId tile, TileMesh& places); // all of them in the tile, instead of those that they are

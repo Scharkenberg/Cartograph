@@ -737,7 +737,8 @@ namespace carto
 					route.steps.back().seconds += seconds;
 					if (unsigned const against = Against(w, arc)) for (size_t bit = 0; bit < 8; ++bit) if (against >> bit & 1) route.against[bit] += meters;
 					route.unknown |= ((avoid.what & 15) && !regions[w.region]->KnowsRoads()) || ((avoid.up || avoid.down) && !regions[w.region]->KnowsHeights());
-					if (auto const slope = SlopeOf(w); !slope) heights = false;
+					// A driver doesn't ask for them, and reading them takes time.
+					if (auto const slope = by == Travel::Car && !avoid.up && !avoid.down ? std::nullopt : SlopeOf(w); !slope) heights = false;
 					else if (kind != RoadKind::Ferry)
 					{
 						double const rise = HeightOf(w.region, arc.to) - HeightOf(w.region, w.node);

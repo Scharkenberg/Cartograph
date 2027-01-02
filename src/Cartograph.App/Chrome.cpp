@@ -68,8 +68,6 @@ namespace
 
 	auto Settings() { return Windows::Storage::ApplicationData::Current().LocalSettings().Values(); }
 
-	void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_view(block.Text()) != text) block.Text(hstring(text)); }
-
 	std::wstring Coordinates(double latitude, double longitude)
 	{
 		wchar_t text[80];
@@ -83,13 +81,6 @@ namespace
 		wchar_t text[40];
 		swprintf_s(text, L"%.4f.%.4f", spot.Latitude + 90, spot.Longitude + 180);
 		return text;
-	}
-
-	double Meters(double lat0, double lon0, double lat1, double lon1)
-	{
-		constexpr double k = 3.14159265358979 / 180;
-		double const s = std::sin((lat1 - lat0) * k / 2), t = std::sin((lon1 - lon0) * k / 2);
-		return 2 * 6371008.8 * std::asin(std::min(1.0, std::sqrt(s * s + std::cos(lat0 * k) * std::cos(lat1 * k) * t * t)));
 	}
 
 	constexpr double Detours[]{ 200, 500, 1000, 2000, 5000, 10000, 20000, 50000 }; // meters, for the steps of the slider
@@ -232,8 +223,6 @@ namespace
 		block.Margin({ 16, 8, 16, 8 });
 		return block;
 	}
-
-	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 }
 
 Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(map)), m_root(Markup::XamlReader::Load(ChromeXaml).as<Grid>()), m_drive(m_map, m_root, m_location), m_tracks(m_map, m_root, m_location), m_logStats(logStats)
@@ -501,6 +490,7 @@ Chrome::Chrome(Cartograph::Maps::MapView map, bool logStats) : m_map(std::move(m
 		m_location.SetVisible(e.Visible());
 		m_drive.SetVisible(e.Visible());
 		m_tracks.SetVisible(e.Visible());
+		if (e.Visible() && m_departing.IsEnabled()) FindDepartures(); // what it shows is from before
 	});
 	for (auto const& [name, look] : { std::pair{ L"LookSystem", Look::System }, { L"LookLight", Look::Light }, { L"LookDark", Look::Dark } })
 		Find<Primitives::ToggleButton>(name).Click([this, look = look](auto&&, auto&&) { SetLook(look, true); });
@@ -1661,7 +1651,7 @@ void Chrome::LeaveSpot()
 	m_ride = nullptr;
 	DrawTrip();
 	ShowEnd();
-	if (m_from && m_to && !m_route && (IsHere(m_from) || IsHere(m_to))) FindRoute(m_goLive); // the user's place may be known by now
+	if (m_from && m_to && !m_route && m_trips.empty() && (IsHere(m_from) || IsHere(m_to))) FindRoute(m_goLive); // the user's place may be known by now
 }
 
 void Chrome::Take(Pick what)
@@ -1701,7 +1691,7 @@ void Chrome::ShowEnd()
 // The likely one comes first, in blue: a stop of a complete route, or else the end that is still open.
 void Chrome::OrderActions()
 {
-	bool const stop = m_below && m_from && m_to, from = m_below && !m_from && m_to;
+	bool const stop = m_below && m_from && m_to && !m_transit, from = m_below && !m_from && m_to;
 	std::vector<wchar_t const*> order;
 	if (stop) order.push_back(L"SpotStop");
 	order.insert(order.end(), { from ? L"SpotFrom" : L"SpotRoute", from ? L"SpotRoute" : L"SpotFrom", L"SpotSave", L"SpotShare" });
@@ -1879,7 +1869,7 @@ void Chrome::ShowKept(Cartograph::Maps::RouteMode mode)
 		KeepOptions(mode, options);
 		if (!same) return;
 		m_options[size_t(mode)] = options;
-		if (mode != m_mode || m_bar != Bar::Route) return;
+		if (mode != m_mode || m_bar != Bar::Route || m_transit) return;
 		ShowAvoid(Find<Primitives::ToggleButton>(L"RouteAvoid").IsChecked().Value());
 		m_avoiding.Stop();
 		m_avoiding.Start();

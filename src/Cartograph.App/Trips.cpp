@@ -182,7 +182,6 @@ namespace
 		return true;
 	}
 
-	Style StyleOf(Grid const& root, wchar_t const* name) { return root.Resources().Lookup(box_value(name)).as<Style>(); }
 	Visibility Shown(bool yes) { return yes ? Visibility::Visible : Visibility::Collapsed; }
 }
 
@@ -254,6 +253,7 @@ void Chrome::StartTrips()
 void Chrome::SetTransit(bool on)
 {
 	m_transit = on;
+	m_map.CancelRoutes(); // those of the other kind
 	if (on) return;
 	m_trips.clear();
 	DrawTrip();
@@ -262,7 +262,7 @@ void Chrome::SetTransit(bool on)
 // The ride of a departure, or the chosen connection; whichever belongs to what is open.
 void Chrome::DrawTrip()
 {
-	if (m_ride && m_spot) m_map.ShowConnection(m_ride);
+	if (m_ride && m_bar == Bar::Spot) m_map.ShowConnection(m_ride);
 	else if (m_transit && m_trip < m_trips.size()) m_map.ShowConnection(m_trips[m_trip]);
 	else m_map.ShowConnection(nullptr);
 }

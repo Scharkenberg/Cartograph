@@ -1,5 +1,6 @@
 #include "Prices.h"
 #include "CrashLog.h"
+#include "Signs.h"
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
@@ -29,12 +30,6 @@ namespace
 		{ { L"goriva.si", L"https://goriva.si" }, 45.4, 13.3, 46.9, 16.6 } };
 
 	auto Settings() { return Windows::Storage::ApplicationData::Current().LocalSettings().Values(); }
-
-	double Meters(double lat0, double lon0, double lat1, double lon1)
-	{
-		double const y = (lat1 - lat0) * 111195, x = (lon1 - lon0) * 111195 * std::cos(lat0 * 0.0174533);
-		return std::hypot(x, y);
-	}
 
 	double Number(JsonObject const& o, wchar_t const* name)
 	{

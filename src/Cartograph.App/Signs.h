@@ -6,6 +6,10 @@
 #include <winrt/Cartograph.Maps.h>
 #include <winrt/Windows.UI.Xaml.Controls.h>
 
+double Meters(double lat0, double lon0, double lat1, double lon1);
+void SetText(winrt::Windows::UI::Xaml::Controls::TextBlock const& block, std::wstring_view text); // no new layout for the same words
+winrt::Windows::UI::Xaml::Style StyleOf(winrt::Windows::UI::Xaml::Controls::Grid const& root, wchar_t const* name);
+
 std::wstring Length(double meters);
 int Minutes(double seconds); // as TimeText shows them, for sums that add up
 std::wstring TimeText(double seconds);

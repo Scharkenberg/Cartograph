@@ -23,8 +23,6 @@ using namespace Windows::UI::Xaml::Controls;
 
 namespace
 {
-	void SetText(TextBlock const& block, std::wstring_view text) { if (std::wstring_view(block.Text()) != text) block.Text(hstring(text)); }
-
 	std::wstring PathOf(std::wstring const& file)
 	{
 		static std::wstring const folder = [] {
@@ -106,6 +104,8 @@ void Tracks::Record()
 	using namespace Windows::Globalization::DateTimeFormatting;
 	auto const now = winrt::clock::now();
 	m_own = {};
+	m_settled.clear();
+	m_part = m_from = 0;
 	m_own.name = DateTimeFormatter::ShortDate().Format(now) + L" " + DateTimeFormatter::ShortTime().Format(now);
 	m_own.file = std::to_wstring(Seconds()) + L".gpx";
 	m_recording = m_gap = true;
@@ -138,7 +138,7 @@ void Tracks::Moved(double latitude, double longitude, double accuracy, double he
 	if (++m_waiting >= 10) Flush();
 	if (!m_visible) return;
 	Draw();
-	if (m_shown) Write();
+	if (m_shown && parts.back().size() == 1) Write(); // after that every ten seconds will do
 }
 
 void Tracks::Flush()
@@ -352,15 +352,32 @@ void Tracks::Remove()
 
 // ---- the panel and the map ----
 
-void Tracks::Draw() const
+void Tracks::Draw()
 {
 	std::vector<double> places;
-	for (auto const gpx : { m_open ? &m_open->gpx : nullptr, m_recording ? &m_own.gpx : nullptr })
-		if (gpx) for (auto const& part : gpx->parts)
+	auto const add = [](std::vector<double>& to, std::vector<TrackPoint> const& points, bool begins) {
+		if (begins) to.insert(to.end(), { NAN, NAN });
+		for (auto const& p : Thinned(points, 2)) to.insert(to.end(), { p.latitude, p.longitude });
+	};
+	if (m_open) for (auto const& part : m_open->gpx.parts) add(places, part, true);
+	if (m_recording)
+	{
+		// It is drawn with each new point, so all but its end is thinned only once.
+		constexpr size_t most = 200;
+		auto const& parts = m_own.gpx.parts;
+		auto const rest = [&](size_t count) { auto const from = parts[m_part].begin() + std::ptrdiff_t(m_from); return std::vector<TrackPoint>(from, from + std::ptrdiff_t(count)); };
+		while (m_part < parts.size())
 		{
-			places.insert(places.end(), { NAN, NAN });
-			for (auto const& p : Thinned(part, 2)) places.insert(places.end(), { p.latitude, p.longitude });
+			size_t const left = parts[m_part].size() - m_from;
+			bool const ends = left <= most;
+			if (ends && m_part + 1 == parts.size()) break;
+			add(m_settled, rest(ends ? left : most), !m_from);
+			if (ends) { ++m_part; m_from = 0; }
+			else m_from += most - 1; // the next piece begins where this one ended
 		}
+		places.insert(places.end(), m_settled.begin(), m_settled.end());
+		if (m_part < parts.size()) add(places, rest(parts[m_part].size() - m_from), !m_from);
+	}
 	m_map.ShowTracks(places);
 }
 
