@@ -117,6 +117,7 @@ private:
 	winrt::fire_and_forget ShowRide(winrt::Cartograph::Maps::Departure departure);
 	void WriteTripTime();
 	winrt::fire_and_forget FindTrips(int more);
+	winrt::fire_and_forget RenewTrips(); // with the delays of now
 	void ShowTrip();
 	void ListTrips();
 	void ListLegs(winrt::Windows::UI::Xaml::Controls::StackPanel const& list, winrt::Cartograph::Maps::Connection const& trip);
@@ -238,6 +239,7 @@ private:
 	bool m_transit{}, m_legsOpen{}, m_tripArrive{}, m_settingTrip{}, m_allDepartures{}, m_departuresKnown{};
 	std::vector<winrt::Cartograph::Maps::Connection> m_trips;
 	size_t m_trip{}; // the chosen one
+	uint64_t m_tripsAt{}; // when they were asked for, in milliseconds since Windows started
 	std::optional<winrt::Windows::Foundation::DateTime> m_tripTime; // none: now
 	std::vector<winrt::Cartograph::Maps::Departure> m_departures;
 	winrt::Cartograph::Maps::Connection m_ride{ nullptr }; // of a departure
