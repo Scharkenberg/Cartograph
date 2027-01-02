@@ -3188,7 +3188,7 @@ void Chrome::PaintGlass()
 	if (m_blurs) m_blurs.IsVisible(glass == Glass::Blurred);
 	auto const looks = m_root.Resources().ThemeDictionaries();
 	auto const paint = [&](wchar_t const* look, Color color) { looks.Lookup(box_value(look)).as<ResourceDictionary>().Lookup(box_value(L"Glass")).as<SolidColorBrush>().Color(color); };
-	uint8_t const alpha = glass == Glass::Solid ? 255 : glass == Glass::Clear ? 236 : 200;
+	uint8_t const alpha = glass == Glass::Solid ? 255 : glass == Glass::Clear ? 240 : 200;
 	paint(L"Light", { alpha, 255, 255, 255 });
 	paint(L"Dark", m_black ? Color{ 255, 0, 0, 0 } : Color{ alpha, 32, 38, 45 });
 	if (glass == m_glass) return;
