@@ -213,11 +213,12 @@ struct App : ApplicationT<App>
 		if (Has(L"light")) chrome->SetLook(Chrome::Look::Light, false);
 		if (Has(L"dark")) chrome->SetLook(Chrome::Look::Dark, false);
 		if (Has(L"black")) chrome->SetBlack(true);
+		if (Has(L"everything")) map.Layers(static_cast<Cartograph::Maps::MapLayers>(0xFFFF));
 		Window::Current().Content(chrome->Root());
 		if (Has(L"crash")) *reinterpret_cast<int volatile*>(8) = 1; // for the test of the log
 	}
 
-	// For tests: "size=width,height" makes the window as small as a phone, "settings" and "area" open those,
+	// For tests: "size=width,height" makes the window as small as a phone, "everything" shows all kinds of places, "settings" and "area" open those,
 	// "show=food" presses that chip, "fuels=4" chooses diesel (Prices.h), "here" stands in for the sensors, and "find" searches once the map has come
 	// and "pick" takes the first that was found; "from=latitude,longitude" then finds the way to it,
 	// by "bike", on "foot" or by public "transit" ("timetable": without the network; "trip": with its legs, or the first ride from a spot that is a "stop"), "along" the food along that way ("wider": up to a longer detour), and "drive=meters" simulates it from there on, "preview" shows its turns.
