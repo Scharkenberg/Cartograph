@@ -160,6 +160,7 @@ private:
 	void Share();
 	winrt::fire_and_forget PinToStart();
 	void ForgetCar();
+	void NoteCar(std::wstring const& place);
 	void Rename(); // a saved place, to what was typed
 	void Uncover(winrt::Cartograph::Maps::Spot const& spot);
 	void LocateClick();
@@ -204,6 +205,7 @@ private:
 	std::vector<Place>::iterator Saved(winrt::Cartograph::Maps::Spot const& spot);
 	void LoadPlaces();
 	void SavePlaces();
+	void WriteTiles(); // of Start
 	winrt::fire_and_forget ExportPlaces(); // as .gpx, which Tracks reads
 
 	winrt::Cartograph::Maps::MapView m_map;
@@ -229,10 +231,12 @@ private:
 	std::vector<winrt::Cartograph::Maps::Spot> m_near; // of the chosen kind, the nearest first
 	std::wstring m_nearRows; // what their list shows
 	int m_nears{}; // searches for them so far
+	size_t m_nearRowsMost{ 50 }; // grows when the list is scrolled to its end
 	bool m_nearMost{}; // there are more than FindNearbyAsync gives
 	std::unordered_map<std::wstring, int> m_posts; // how many more chargers stand beside one, by point and name
 	struct Known { winrt::hstring hours; std::wstring gist; };
 	std::unordered_map<std::wstring, Known> m_hours; // by point and name; empty for most
+	std::chrono::steady_clock::time_point m_tiled{};
 	bool m_folded{}; // without their list
 	std::vector<std::pair<uint32_t, winrt::Windows::UI::Xaml::Controls::Primitives::ToggleButton>> m_fuels; // in the settings
 	std::optional<winrt::Cartograph::Maps::Spot> m_from, m_to; // of the route; of the kind "here": the user's place

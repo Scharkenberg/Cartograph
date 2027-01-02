@@ -22,7 +22,7 @@ namespace carto
 
 		// From a background thread. All of them take their time and throw nothing.
 		// Those of a platform when the name is that of one (NameOf).
-		std::vector<Departure> Departures(Point at, std::string const& name, int64_t from, size_t most);
+		std::vector<Departure> Departures(Point at, std::string const& name, int64_t from, size_t most, bool live = true); // live: may ask Transitous
 		std::optional<Connection> Ride(Departure const& departure); // from that stop on
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive); // a later call ends it with nothing
 

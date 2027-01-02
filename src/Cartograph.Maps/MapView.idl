@@ -438,6 +438,8 @@ namespace Cartograph.Maps
 		// Every line of a platform, or of a stop that has just one. None for a stop with several, or when no timetable knows it.
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<StopLine> > GetLinesAsync(Spot platform);
 		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Departure> > GetDeparturesAsync(Spot stop, Windows.Foundation.DateTime from, UInt32 most);
+		// The same as planned, from the timetables on the device only: nobody is asked. At most 24 hours ahead.
+		Windows.Foundation.IAsyncOperation<Windows.Foundation.Collections.IVectorView<Departure> > GetTimetableAsync(Spot stop, Windows.Foundation.DateTime from, UInt32 most);
 		// Where a departure goes from its stop on. Null when that is not known any more.
 		Windows.Foundation.IAsyncOperation<Connection> GetRideAsync(Departure departure);
 		// Leaving at that time or later, or arriving by then, in the order in which they leave. A later search ends one that still

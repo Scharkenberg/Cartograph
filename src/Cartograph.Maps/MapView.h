@@ -86,6 +86,7 @@ namespace winrt::Cartograph::Maps::implementation
 		bool AvoidsCarto() const { return m_settings.avoidsCarto; }
 		void AvoidsCarto(bool value);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> GetDeparturesAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most);
+		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Departure>> GetTimetableAsync(Spot stop, Windows::Foundation::DateTime from, uint32_t most);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<StopPlatform>> GetPlatformsAsync(Spot stop);
 		Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<StopLine>> GetLinesAsync(Spot platform);
 		Windows::Foundation::IAsyncOperation<Cartograph::Maps::Connection> GetRideAsync(Departure departure);
