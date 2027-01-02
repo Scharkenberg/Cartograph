@@ -526,7 +526,7 @@ namespace carto
 		m_namesStale = false;
 		m_placedAt = Clock::now();
 		bool const whole = std::exchange(m_newAtlas, false);
-		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, nearby = m_nearby, notes = m_notes, whole](auto&&) mutable {
+		Windows::System::Threading::ThreadPool::RunAsync([self = shared_from_this(), glyphs = m_glyphs, places = m_places, camera = m_camera, pin = m_marks.pin, tiles = std::move(tiles), highlight = m_settings.highlight, layers = m_settings.layers, regions = m_regions, transport = m_transport, nearby = m_nearby, notes = m_notes, whole](auto&&) mutable {
 			auto const begin = Clock::now();
 			LabelSet set;
 			std::vector<uint8_t> rows;
@@ -557,20 +557,33 @@ namespace carto
 				bool const chosen = highlight.category != Category::Other;
 				if (chosen ? camera.zoom >= 8 : (layers & Layers::Places) && camera.zoom >= GetTextStyle(Text::Poi).minZoom)
 				{
-					if (nearby->placeChanges != regions->GuideChanges() || nearby->places.size() > 24 || nearby->wanted.category != highlight.category || nearby->wanted.energies != highlight.energies) nearby->places.clear();
+					uint32_t const changes = regions->GuideChanges() + transport->Changes();
+					if (nearby->placeChanges != changes) nearby->replaced.clear();
+					if (nearby->placeChanges != changes || nearby->places.size() > 24 || nearby->wanted.category != highlight.category || nearby->wanted.energies != highlight.energies) nearby->places.clear();
 					nearby->wanted = highlight;
-					nearby->placeChanges = regions->GuideChanges();
+					nearby->placeChanges = changes;
 					for (size_t i = 0, count = tiles.size(); i < count; ++i)
 					{
 						auto const id = tiles[i].id;
 						bool const distant = chosen && id.z < 14; // such a tile covers a lot
 						auto& known = nearby->places[id.Key()];
-						if (!known) known = regions->Places(id, distant ? highlight : Wanted());
+						if (!known)
+						{
+							auto const all = std::make_shared<TileMesh>(*regions->Places(id, distant ? highlight : Wanted()));
+							if (!distant || highlight.category == Category::Stops) transport->ReplaceStops(id, *all);
+							known = all;
+						}
 						if (!known->pois.empty()) tiles.push_back({ id, known });
 					}
 				}
 				static Numbers const none;
-				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>());
+				auto const replaced = [&](NamedTile const& tile, Poi const& p) {
+					auto const [it, isNew] = nearby->replaced.try_emplace(tile.id.Key() * 1000003 ^ p.text);
+					double const side = std::exp2(-tile.id.z);
+					if (isNew) it->second = transport->Find({ (tile.id.x + p.x / double(TileExtent)) * side, (tile.id.y + p.y / double(TileExtent)) * side }, std::string(tile.mesh->NameOf(p)), std::string(tile.mesh->KindOf(p))).has_value();
+					return it->second;
+				};
+				set = PlaceLabels(camera, tiles, *glyphs, highlight, layers, more ? nearby->numbers : none, notes ? *notes : std::vector<Note>(), replaced);
 				changed = glyphs->TakeChanged();
 				if (whole) changed = { 0, Glyphs::AtlasSize };
 				auto const at = glyphs->Pixels().begin();

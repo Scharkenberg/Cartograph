@@ -3,6 +3,7 @@
 #include "Cover.h"
 #include "Marks.h"
 #include "Tile.h"
+#include <functional>
 #include <memory>
 
 namespace carto
@@ -44,6 +45,7 @@ namespace carto
 	struct Note { Point at; std::string text; };
 
 	// Every place of the highlighted category gets a dot, and comes before all names. Else the layers say which places there are.
+	// `replaced` tells the stops that stand in a timetable, too, which has them in a tile of its own.
 	// House numbers come last; `numbers` are more than those of the tiles.
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight = {}, uint32_t layers = Layers::All, Numbers const& numbers = {}, std::vector<Note> const& notes = {});
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight = {}, uint32_t layers = Layers::All, Numbers const& numbers = {}, std::vector<Note> const& notes = {}, std::function<bool(NamedTile const&, Poi const&)> const& replaced = {});
 }

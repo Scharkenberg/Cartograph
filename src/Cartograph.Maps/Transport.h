@@ -25,6 +25,12 @@ namespace carto
 		std::optional<Connection> Ride(Departure const& departure); // from that stop on
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive); // a later call ends it with nothing
 
+		// Stops as the timetables on the device have them: one for each station, with one name.
+		struct Stop { Point at; std::string name, kind; };
+		std::optional<Stop> Find(Point at, std::string const& name, std::string const& kind); // none when it is in no timetable
+		void ReplaceStops(TileId tile, TileMesh& places); // all of them in the tile, instead of those that they are
+		uint32_t Changes() const { return m_changes; } // another number once there are others
+
 	private:
 		std::vector<std::shared_ptr<Transit const>> Timetables();
 		winrt::Windows::Data::Json::JsonObject Ask(std::wstring const& what, std::chrono::seconds patience);
@@ -37,6 +43,7 @@ namespace carto
 		std::chrono::steady_clock::time_point m_asked{};
 		std::string m_askedFor; // the regions
 		bool m_renewing{};
+		std::atomic<uint32_t> m_changes{};
 		std::atomic<uint32_t> m_searches{};
 		winrt::Windows::Web::Http::HttpClient m_client{ nullptr };
 	};

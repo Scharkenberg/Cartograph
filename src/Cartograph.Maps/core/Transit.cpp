@@ -115,6 +115,39 @@ namespace carto
 		for (uint32_t p = 0; p < m_patterns.size(); ++p)
 			for (uint32_t i = 0; i < m_patterns[p].count; ++i) m_visits[next[m_calls[m_patterns[p].first + i].stop]++] = { p, uint16_t(i) };
 		for (uint32_t s = 0; s < m_stops.size(); ++s) if (m_visitsAt[s] != m_visitsAt[s + 1]) m_cells[CellOf(m_stops[s].at)].push_back(s);
+
+		// What stops at a station, and its place: the one of its greatest platforms that is closest to their middle.
+		for (auto& s : m_stations)
+		{
+			std::vector<Point> places;
+			for (uint32_t stop = s.first; stop < s.first + s.count; ++stop)
+			{
+				auto by = Vehicle::Walk;
+				for (uint32_t v = m_visitsAt[stop]; v < m_visitsAt[stop + 1]; ++v)
+					if (auto const b = m_lines[m_patterns[m_visits[v].pattern].line].by; by == Vehicle::Walk || b < by) by = b;
+				if (by == Vehicle::Walk) continue;
+				if (s.by == Vehicle::Walk || by < s.by) { s.by = by; places.clear(); }
+				if (by == s.by) places.push_back(m_stops[stop].at);
+			}
+			if (places.empty()) continue;
+			Point mean{};
+			for (auto const& p : places) { mean.x += p.x / double(places.size()); mean.y += p.y / double(places.size()); }
+			s.at = *std::min_element(places.begin(), places.end(), [&](Point a, Point b) { return std::hypot(a.x - mean.x, a.y - mean.y) < std::hypot(b.x - mean.x, b.y - mean.y); });
+		}
+
+		// A city is what the names of many stations begin with.
+		std::unordered_map<std::string, int> often;
+		auto const first = [](std::string const& name) { return name.substr(0, name.find_first_of(" ,")); };
+		for (auto const& s : m_stations) if (s.by != Vehicle::Walk) ++often[first(m_names[s.name])];
+		for (auto const& [word, n] : often) if (n >= 60 && word.size() > 4) m_cities.insert(word);
+		for (auto& s : m_stations)
+		{
+			s.shortName = m_names[s.name];
+			auto const word = first(s.shortName);
+			auto const rest = s.shortName.find_first_not_of(" ,", word.size());
+			// "Dresden Mitte" says more than "Mitte".
+			if (rest != std::string::npos && s.shortName.size() - rest > 5 && s.shortName[rest] != '(' && m_cities.contains(word)) s.shortName.erase(0, rest);
+		}
 	}
 
 	// Stops with a line, and the walk there.
@@ -130,21 +163,85 @@ namespace carto
 		return found;
 	}
 
+	std::string PlatformOf(std::string_view code)
+	{
+		for (std::string_view const word : { "Gleis", "Gl.", "Gl", "Bstg.", "Bstg", "Stg.", "Steig" }) if (code.starts_with(word)) { code.remove_prefix(word.size()); break; }
+		while (!code.empty() && code.front() == ' ') code.remove_prefix(1);
+		while (!code.empty() && code.back() == ' ') code.remove_suffix(1);
+		auto const letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+		size_t digits = 0;
+		while (digits < code.size() && code[digits] >= '0' && code[digits] <= '9') ++digits;
+		if (digits > 2 || code.size() > digits + 1 || (code.size() > digits && !letter(code[digits]))) return {};
+		while (digits > 1 && code.front() == '0') { code.remove_prefix(1); --digits; }
+		return std::string(code);
+	}
+
+	std::string_view Transit::KindOf(uint32_t station) const
+	{
+		switch (m_stations[station].by)
+		{
+		case Vehicle::Train: case Vehicle::Suburban: case Vehicle::Subway: return "station";
+		case Vehicle::Tram: return "tram_stop";
+		case Vehicle::Ferry: return "ferry_terminal";
+		case Vehicle::Cable: return "aerialway_station";
+		default: return "bus_stop";
+		}
+	}
+
+	std::optional<uint32_t> Transit::Find(Point at, std::string_view name, std::string_view kind) const
+	{
+		if (!IsStop(kind)) return {};
+		bool const rail = kind == "station" || kind == "halt" || kind == "railway_station" || kind == "railway";
+		auto const wanted = StopKey(name);
+		std::optional<uint32_t> best;
+		double least = 1e9;
+		for (auto const& n : Around(at, 400, 0))
+		{
+			auto const station = m_stops[n.stop].station;
+			auto const& s = m_stations[station];
+			double const away = Meters(at, m_stops[n.stop].at);
+			int const match = MatchStop(wanted, StopKey(m_names[s.name]), StopKey(s.shortName));
+			bool const sameKind = rail == (s.by <= Vehicle::Subway);
+			if (!match && !(away < (rail ? 150 : 50) && (sameKind || !rail))) continue;
+			if (double const cost = away + (match == 2 ? 0 : match ? 1000 : 2000) + (sameKind ? 0 : 200); cost < least) { least = cost; best = station; }
+		}
+		return best;
+	}
+
+	void Transit::AddStops(TileId tile, TileMesh& to) const
+	{
+		double const side = std::exp2(-tile.z), x = tile.x * side, y = tile.y * side;
+		for (uint32_t i = 0; i < m_stations.size(); ++i)
+		{
+			auto const& s = m_stations[i];
+			if (s.by == Vehicle::Walk) continue; // nothing stops there
+			double const px = (s.at.x - x) / side * TileExtent, py = (s.at.y - y) / side * TileExtent;
+			if (px < 0 || py < 0 || px >= TileExtent || py >= TileExtent) continue;
+			auto const kind = KindOf(i);
+			size_t const name = std::min<size_t>(s.shortName.size(), 120);
+			to.pois.push_back({ int16_t(px), int16_t(py), uint32_t(to.poiText.size()), Category::Stops, 20, uint8_t(name), uint8_t(kind.size()), 0 });
+			to.poiText.append(s.shortName, 0, name).append(kind);
+		}
+	}
+
 	std::vector<uint32_t> Transit::StationsAt(Point at, std::string_view name) const
 	{
-		std::string wanted, other;
-		Fold(name, wanted);
+		auto const wanted = StopKey(name);
 		std::vector<uint32_t> named;
+		int best = 1;
 		std::optional<uint32_t> closest;
 		double least = 250;
 		for (auto const& n : Around(at, 400, 0))
 		{
 			auto const station = m_stops[n.stop].station;
 			double const away = Meters(at, m_stops[n.stop].at);
-			Fold(m_names[m_stations[station].name], other);
-			// The map says "Hauptbahnhof", the timetable "Dresden Hauptbahnhof", or the other way round.
-			if (!wanted.empty() && (other.find(wanted) != other.npos || wanted.find(other) != wanted.npos) && std::find(named.begin(), named.end(), station) == named.end()) named.push_back(station);
 			if (away < least) { least = away; closest = station; }
+			if (std::find(named.begin(), named.end(), station) != named.end()) continue;
+			int const match = MatchStop(wanted, StopKey(m_names[m_stations[station].name]), StopKey(m_stations[station].shortName));
+			if (match < best) continue;
+			if (match > best) named.clear();
+			best = match;
+			named.push_back(station);
 		}
 		if (named.empty() && closest) named.push_back(*closest);
 		return named;

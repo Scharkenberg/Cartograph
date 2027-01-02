@@ -1,5 +1,6 @@
 // What kinds of places there are: OpenStreetMap's words, and the classes of the OpenMapTiles schema, in the categories of the map.
 #include "Style.h"
+#include "Index.h"
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
@@ -103,6 +104,43 @@ namespace carto
 		}();
 		auto const it = all.find(kind);
 		return it != all.end() ? it->second : 1;
+	}
+
+	std::string StopKey(std::string_view name)
+	{
+		std::string folded, key;
+		Fold(name, folded);
+		for (size_t i = 0; i < folded.size();)
+		{
+			auto const splits = [&](char c) { return c == ' ' || c == ',' || c == '.' || c == '(' || c == ')' || c == '/'; };
+			if (splits(folded[i])) { ++i; continue; }
+			size_t end = i;
+			while (end < folded.size() && !splits(folded[end])) ++end;
+			auto word = folded.substr(i, end - i);
+			if (word == "hbf") word = "hauptbahnhof";
+			else if (word == "bf" || word == "bhf") word = "bahnhof";
+			else if (word == "pl") word = "platz";
+			else if (word == "str") word = "strasse";
+			else if (word.size() > 5 && word.ends_with("str")) word += "asse";
+			if (!key.empty()) key += ' ';
+			key += word;
+			i = end;
+		}
+		return key;
+	}
+
+	bool IsStop(std::string_view kind)
+	{
+		for (std::string_view const k : { "bus_stop", "tram_stop", "station", "halt", "bus_station", "railway_station", "bus", "railway", "ferry_terminal" }) if (kind == k) return true;
+		return false;
+	}
+
+	int MatchStop(std::string const& wanted, std::string const& full, std::string const& brief)
+	{
+		if (wanted.empty() || full.empty()) return 0;
+		if (wanted == full || wanted == brief) return 2;
+		auto const within = [](std::string const& a, std::string const& b) { return (" " + a + " ").find(" " + b + " ") != std::string::npos; };
+		return within(full, wanted) || within(wanted, full) || (brief.size() > 5 && within(wanted, brief)) ? 1 : 0;
 	}
 
 	Category CategoryFor(Attributes const& a)

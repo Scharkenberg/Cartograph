@@ -81,8 +81,7 @@ namespace carto
 		{
 			auto platform = TextOf(place, L"track");
 			if (platform.empty()) platform = TextOf(place, L"scheduledTrack");
-			if (platform.starts_with("Gl")) platform.erase(0, std::min(platform.find_first_of("0123456789"), platform.size())); // "Gl.8"
-			Halt c{ TextOf(place, L"name"), platform, PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
+			Halt c{ TextOf(place, L"name"), PlatformOf(platform), PlaceOf(place), TimeOf(place, L"arrival"), TimeOf(place, L"departure"), TimeOf(place, L"scheduledArrival"), TimeOf(place, L"scheduledDeparture") };
 			// A trip's first stop has no arrival, and its last one no departure.
 			if (!c.arrives) { c.arrives = c.leaves; c.plannedArrives = c.plannedLeaves; }
 			if (!c.leaves) { c.leaves = c.arrives; c.plannedLeaves = c.plannedArrives; }
@@ -153,13 +152,6 @@ namespace carto
 			return c;
 		}
 
-		bool SameStop(std::string const& a, std::string const& wanted)
-		{
-			std::string name;
-			Fold(a, name);
-			return !wanted.empty() && !name.empty() && (name.find(wanted) != name.npos || wanted.find(name) != wanted.npos);
-		}
-
 		Connection OnClock(Connection c) // of a timetable
 		{
 			for (auto& leg : c.legs) for (auto& call : leg.calls)
@@ -194,16 +186,17 @@ namespace carto
 		auto const call = what.substr(0, what.find(L'?')); // what follows says where the user is
 		try
 		{
-			auto const asking = client.GetStringAsync(Windows::Foundation::Uri(L"https://api.transitous.org/api/" + what));
+			// Not as a string: some devices take the letters for Latin-1 when the answer doesn't say that they are UTF-8.
+			auto const asking = client.GetBufferAsync(Windows::Foundation::Uri(L"https://api.transitous.org/api/" + what));
 			if (asking.wait_for(patience) != Windows::Foundation::AsyncStatus::Completed)
 			{
 				asking.Cancel();
 				Log(L"Transitous: %ls: no answer, %lld ms", call.c_str(), Since(start));
 				return nullptr;
 			}
-			auto const text = asking.GetResults();
-			auto const json = JsonObject::Parse(text);
-			Log(L"Transitous: %ls: %u KB, %lld ms", call.c_str(), text.size() >> 10, Since(start));
+			auto const data = asking.GetResults();
+			auto const json = JsonObject::Parse(to_hstring(std::string_view(reinterpret_cast<char const*>(data.data()), data.Length())));
+			Log(L"Transitous: %ls: %u KB, %lld ms", call.c_str(), data.Length() >> 10, Since(start));
 			return json;
 		}
 		catch (hresult_error const& e) { Log(L"Transitous: %ls: error 0x%08X, %lld ms", call.c_str(), static_cast<uint32_t>(e.code()), Since(start)); }
@@ -244,13 +237,12 @@ namespace carto
 	std::vector<Departure> Transport::Departures(Point at, std::string const& name, int64_t from, size_t most)
 	{
 		std::vector<Departure> all;
-		std::string wanted;
-		Fold(name, wanted);
+		auto const wanted = StopKey(name);
 		try
 		{
 			if (auto const answer = Ask(L"v6/stoptimes?center=" + Coordinates(at) + L"&radius=250&withAlerts=false&n=" + std::to_wstring(most * 2) + L"&time=" + Iso(from), std::chrono::seconds(8)))
 			{
-				struct Found { Departure d; std::string stop; double away; };
+				struct Found { Departure d; std::string stop; double away; int match; };
 				std::vector<Found> found;
 				for (auto const& value : answer.GetNamedArray(L"stopTimes"))
 				{
@@ -268,12 +260,15 @@ namespace carto
 					d.live = o.GetNamedBoolean(L"realTime", false);
 					d.cancelled = o.GetNamedBoolean(L"cancelled", false) || o.GetNamedBoolean(L"tripCancelled", false);
 					d.id = TextOf(o, L"tripId");
-					found.push_back({ std::move(d), call.stop, Meters(at, call.at) });
+					auto const key = StopKey(call.stop);
+					auto const city = key.find(' ');
+					found.push_back({ std::move(d), call.stop, Meters(at, call.at), MatchStop(wanted, key, city == key.npos ? key : key.substr(city + 1)) });
 				}
 				// The same choice as in Transit::StationsAt.
-				bool const named = std::any_of(found.begin(), found.end(), [&](Found const& f) { return SameStop(f.stop, wanted); });
+				int best = 0;
+				for (auto const& f : found) best = std::max(best, f.match);
 				auto const closest = std::min_element(found.begin(), found.end(), [](Found const& a, Found const& b) { return a.away < b.away; });
-				for (auto& f : found) if (named ? SameStop(f.stop, wanted) : f.stop == closest->stop) all.push_back(f.d);
+				for (auto& f : found) if (best ? f.match == best : f.stop == closest->stop) all.push_back(f.d);
 			}
 		}
 		catch (hresult_error const& e) { Log(L"Transitous: an answer that makes no sense, 0x%08X", static_cast<uint32_t>(e.code())); }
@@ -288,8 +283,32 @@ namespace carto
 		}
 		catch (std::exception const& e) { Log(L"timetable: %hs", e.what()); }
 		std::stable_sort(all.begin(), all.end(), [](Departure const& a, Departure const& b) { return a.at < b.at; });
+		// Several countries and companies tell of the same train.
+		for (size_t i = 0; i < all.size(); ++i)
+			all.erase(std::remove_if(all.begin() + ptrdiff_t(i) + 1, all.end(), [&, goal = StopKey(all[i].toward)](Departure const& d) {
+				return d.planned == all[i].planned && d.line == all[i].line && d.by == all[i].by && (d.platform == all[i].platform || d.platform.empty() || all[i].platform.empty()) && MatchStop(StopKey(d.toward), goal, goal); }), all.end());
 		if (all.size() > most) all.resize(most);
 		return all;
+	}
+
+	std::optional<Transport::Stop> Transport::Find(Point at, std::string const& name, std::string const& kind)
+	{
+		if (!IsStop(kind)) return {};
+		for (auto const& t : Timetables())
+			if (auto const station = t->Find(at, name, kind)) return Stop{ t->PlaceOf(*station), t->ShortName(*station), std::string(t->KindOf(*station)) };
+		return {};
+	}
+
+	void Transport::ReplaceStops(TileId tile, TileMesh& places)
+	{
+		auto const all = Timetables();
+		if (all.empty()) return;
+		double const side = std::exp2(-tile.z);
+		std::erase_if(places.pois, [&](Poi const& p) {
+			return p.category == Category::Stops && Find({ (tile.x + p.x / double(TileExtent)) * side, (tile.y + p.y / double(TileExtent)) * side }, std::string(places.NameOf(p)), std::string(places.KindOf(p)));
+		});
+		places.fromRegion = true;
+		for (auto const& t : all) t->AddStops(tile, places);
 	}
 
 	std::optional<Connection> Transport::Ride(Departure const& d)
@@ -443,6 +462,7 @@ namespace carto
 					std::lock_guard const lock(m_lock);
 					if (!whole || !MoveFileExW((path + L".new").c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING)) throw_last_error();
 					m_open[file] = open;
+					++m_changes;
 					Log(L"timetable: %ls is here, %u KB, %u days", file.c_str(), fresh.Length() >> 10, open->Days());
 				}
 			}
@@ -455,6 +475,7 @@ namespace carto
 				if (std::find(wanted.begin(), wanted.end(), found.cFileName) != wanted.end()) continue;
 				DeleteFileW((m_folder + L"\\" + found.cFileName).c_str());
 				m_open.erase(found.cFileName);
+				++m_changes;
 			} while (FindNextFileW(search, &found));
 			FindClose(search);
 		}

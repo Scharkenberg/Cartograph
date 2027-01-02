@@ -22,6 +22,16 @@ namespace
 		return { winrt::to_hstring(name), winrt::to_hstring(kind), std::atan(std::sinh(carto::Pi * (1 - 2 * at.y))) * 180 / carto::Pi, (at.x - 0.5) * 360 };
 	}
 
+	// A stop is the same everywhere: in a search, along a route and on the map. Only once in a list.
+	void Add(std::vector<winrt::Cartograph::Maps::Spot>& list, carto::Transport& transport, carto::Found const& f)
+	{
+		auto const stop = transport.Find(f.at, f.name, f.kind);
+		auto spot = stop ? ToSpot(stop->at, stop->name, stop->kind) : ToSpot(f.at, f.name, f.kind);
+		spot.Town = winrt::to_hstring(f.town);
+		spot.HasAddresses = f.numbered;
+		if (!stop || std::none_of(list.begin(), list.end(), [&](auto const& s) { return s.Latitude == spot.Latitude && s.Longitude == spot.Longitude && s.Kind == spot.Kind; })) list.push_back(spot);
+	}
+
 	winrt::Windows::Foundation::DateTime ToTime(int64_t minute) { return winrt::clock::from_time_t(time_t(minute * 60)); }
 	int64_t ToMinute(winrt::Windows::Foundation::DateTime time) { return winrt::clock::to_time_t(time) / 60; }
 
@@ -111,7 +121,7 @@ namespace winrt::Cartograph::Maps::implementation
 	{
 		if (m_engine) return;
 		carto::Log(L"control: shown");
-		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera, m_regions);
+		m_engine = std::make_shared<carto::Engine>(m_panel, m_settings, m_camera, m_regions, m_transport);
 		m_engine->sourceChanged = [weak = get_weak(), dispatcher = Dispatcher()](bool carto) {
 			dispatcher.RunAsync(Windows::UI::Core::CoreDispatcherPriority::Normal, [weak, carto] {
 				auto const self = weak.get();
@@ -344,28 +354,21 @@ namespace winrt::Cartograph::Maps::implementation
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> MapView::SearchAsync(hstring text)
 	{
 		auto const engine = m_engine;
+		auto const transport = m_transport;
 		co_await resume_background();
 		std::vector<Spot> found;
-		if (engine) for (auto const& f : engine->Search(to_string(text)))
-		{
-			found.push_back(ToSpot(f.at, f.name, f.kind));
-			found.back().Town = to_hstring(f.town);
-			found.back().HasAddresses = f.numbered;
-		}
+		if (engine) for (auto const& f : engine->Search(to_string(text))) Add(found, *transport, f);
 		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<Spot>> MapView::FindNearbyAsync(Cartograph::Maps::Highlight kind, double latitude, double longitude, double meters)
 	{
 		auto const engine = m_engine;
+		auto const transport = m_transport;
 		carto::Wanted const wanted(static_cast<carto::Category>(kind), m_settings.highlight.energies);
 		co_await resume_background();
 		std::vector<Spot> found;
-		if (engine && kind != Cartograph::Maps::Highlight::None) for (auto const& f : engine->Near(wanted, carto::FromLatLon(latitude, longitude), meters, 200))
-		{
-			found.push_back(ToSpot(f.at, f.name, f.kind));
-			found.back().Town = to_hstring(f.town);
-		}
+		if (engine && kind != Cartograph::Maps::Highlight::None) for (auto const& f : engine->Near(wanted, carto::FromLatLon(latitude, longitude), meters, 200)) Add(found, *transport, f);
 		co_return single_threaded_vector(std::move(found)).GetView();
 	}
 
@@ -579,12 +582,14 @@ namespace winrt::Cartograph::Maps::implementation
 	Windows::Foundation::IAsyncOperation<Windows::Foundation::Collections::IVectorView<AlongSpot>> MapView::FindAlongAsync(Cartograph::Maps::Route route, hstring text, Highlight kind, double maxDetourMeters)
 	{
 		auto const regions = m_regions;
+		auto const transport = m_transport;
 		auto const energies = m_settings.highlight.energies;
 		co_await resume_background();
 		std::vector<AlongSpot> found;
 		if (route) for (auto const& d : regions->Along(get_self<implementation::Route>(route)->Get(), carto::Wanted{ static_cast<carto::Category>(kind), energies }, to_string(text), std::clamp(maxDetourMeters, 0., 50'000.)))
 		{
-			auto spot = ToSpot(d.place.at, d.place.name, d.place.kind);
+			auto const stop = transport->Find(d.place.at, d.place.name, d.place.kind);
+			auto spot = stop ? ToSpot(d.place.at, stop->name, stop->kind) : ToSpot(d.place.at, d.place.name, d.place.kind);
 			spot.Town = to_hstring(d.place.town);
 			found.push_back({ spot, d.meters, d.seconds, d.from, static_cast<uint32_t>(d.stop) });
 		}

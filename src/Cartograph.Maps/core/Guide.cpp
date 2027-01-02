@@ -405,6 +405,8 @@ namespace carto
 		double const margin = Near / 40'075'017 / std::max(0.05, 1 / std::cosh(Pi * (1 - 2 * at.y))) * Steps;
 		std::string wanted, folded;
 		Fold(name, wanted);
+		bool const stop = IsStop(kind);
+		auto const key = StopKey(name);
 		std::optional<Details> best;
 		double nearest = Near;
 		size_t which = 0;
@@ -421,7 +423,8 @@ namespace carto
 				double const away = Meters(item.at, at);
 				if (away >= nearest) continue;
 				Fold(item.name, folded);
-				if (folded != wanted || (wanted.empty() && m_kinds[item.kind] != kind)) continue;
+				// A stop has the name that its timetable gives it.
+				if (!(stop && IsStop(m_kinds[item.kind]) && MatchStop(StopKey(item.name), key, key)) && (folded != wanted || (wanted.empty() && m_kinds[item.kind] != kind))) continue;
 				nearest = away;
 				best = std::move(item.details);
 				if (item.town) best->town = m_towns[item.town - 1].name;

@@ -3,6 +3,7 @@
 #include "Glyphs.h"
 #include "NameStore.h"
 #include "Regions.h"
+#include "Transport.h"
 #include "Renderer.h"
 #include "Source.h"
 #include "core/Places.h"
@@ -28,7 +29,7 @@ namespace carto
 	{
 		using Panel = winrt::Windows::UI::Xaml::Controls::SwapChainPanel;
 
-		Engine(Panel panel, Settings settings, Camera camera, std::shared_ptr<Regions> regions) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_regions(std::move(regions)), m_shared{ camera } {}
+		Engine(Panel panel, Settings settings, Camera camera, std::shared_ptr<Regions> regions, std::shared_ptr<Transport> transport) : m_panel(std::move(panel)), m_settings(std::move(settings)), m_camera(camera), m_regions(std::move(regions)), m_transport(std::move(transport)), m_shared{ camera } {}
 
 		void Start(); // these four from the UI thread
 		void Stop() { Post([this] { m_stop = true; }); }
@@ -116,6 +117,7 @@ namespace carto
 		Settings m_settings;
 		Camera m_camera;
 		std::shared_ptr<Regions> m_regions;
+		std::shared_ptr<Transport> m_transport;
 		std::unique_ptr<Renderer> m_renderer;
 		std::shared_ptr<Source> m_source;
 		Core m_input{ nullptr };
@@ -136,7 +138,7 @@ namespace carto
 		uint32_t m_origin{}; // of the tiles on the screen
 
 		// What the regions know around the screen: house numbers, and the places of tiles that lack them. Only the thread that places names uses it, and there is one at a time.
-		struct Nearby { Point from, to; uint32_t changes{}, placeChanges{}; Wanted wanted; Numbers numbers; std::unordered_map<uint64_t, std::shared_ptr<TileMesh const>> places; };
+		struct Nearby { Point from, to; uint32_t changes{}, placeChanges{}; Wanted wanted; Numbers numbers; std::unordered_map<uint64_t, std::shared_ptr<TileMesh const>> places; std::unordered_map<uint64_t, bool> replaced; };
 		std::shared_ptr<Nearby> m_nearby = std::make_shared<Nearby>();
 		std::shared_ptr<std::vector<Note> const> m_notes;
 

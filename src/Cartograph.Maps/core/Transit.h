@@ -11,9 +11,11 @@
 // Texts are indices into the names. All times are minutes in the time of the region.
 #pragma once
 #include "Index.h"
+#include "Tile.h"
 #include <functional>
 #include <memory>
 #include <optional>
+#include <set>
 
 namespace carto
 {
@@ -59,6 +61,9 @@ namespace carto
 		std::string id; // of the trip, when it comes from the network
 	};
 
+	// "Gl. 14" is 14. What no sign at the stop says is empty: codes like "BW" for the western side of the road.
+	std::string PlatformOf(std::string_view code);
+
 	struct Transit
 	{
 		static constexpr double Steps = 1 << 26;
@@ -72,7 +77,16 @@ namespace carto
 		std::string const& Name() const { return m_name; }
 		std::string const& Source() const { return m_source; } // whose data it is
 
-		// The stations that a stop on the map belongs to: all with its name around it, or else the closest one.
+		// The station that a stop on the map is, if it is one: it has the name, or a platform right there.
+		std::optional<uint32_t> Find(Point at, std::string_view name, std::string_view kind) const;
+		// Its name without the city, in which most stops begin with that: "Altmarkt" in Dresden, but "Hennersdorf Erbgericht".
+		std::string const& ShortName(uint32_t station) const { return m_stations[station].shortName; }
+		std::string_view KindOf(uint32_t station) const; // as in OpenStreetMap: "tram_stop"
+		std::set<std::string> const& Cities() const { return m_cities; }
+		// Each station as a place of the map.
+		void AddStops(TileId tile, TileMesh& to) const;
+
+		// The stations that a stop on the map belongs to: those with its name around it, or else the closest one.
 		std::vector<uint32_t> StationsAt(Point at, std::string_view name) const;
 		std::string const& NameOf(uint32_t station) const { return m_names[m_stations[station].name]; }
 		Point PlaceOf(uint32_t station) const { return m_stations[station].at; }
@@ -85,7 +99,7 @@ namespace carto
 		std::vector<Connection> Connect(Point from, Point to, int64_t when, bool arrive, size_t most, std::function<bool()> const& stop = {}) const;
 
 	private:
-		struct Station { uint32_t name, first, count; Point at; };
+		struct Station { uint32_t name, first, count; Point at; Vehicle by{ Vehicle::Walk }; std::string shortName; }; // by: the greatest that stops there
 		struct Stop { uint32_t station, platform; Point at; };
 		struct Line { uint32_t name, agency; Vehicle by; };
 		struct Pattern { uint32_t line, toward, first, count, times, trips, tripCount; }; // first: in m_calls; times: in m_times
@@ -106,6 +120,7 @@ namespace carto
 		std::vector<std::string> m_names;
 		std::vector<Station> m_stations;
 		std::vector<Stop> m_stops;
+		std::set<std::string> m_cities;
 		std::vector<Line> m_lines;
 		std::vector<uint64_t> m_services;
 		std::vector<uint8_t> m_points; // of the stretches, still packed

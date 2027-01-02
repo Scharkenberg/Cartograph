@@ -35,6 +35,13 @@ namespace
 		return words[std::min(size_t(by), std::size(words) - 1)];
 	}
 
+	// As the signs at the stop call it.
+	std::wstring PlatformText(Vehicle by, hstring const& platform)
+	{
+		if (platform.empty()) return {};
+		return (by == Vehicle::Train || by == Vehicle::Suburban || by == Vehicle::Subway ? L"Track " : by == Vehicle::Ferry ? L"Pier " : L"Platform ") + std::wstring(platform);
+	}
+
 	TextBlock Words(std::wstring const& text, double size, bool strong = false, double opacity = 1)
 	{
 		TextBlock block;
@@ -138,8 +145,9 @@ namespace
 	}
 
 	// Every stop of a ride: time, line, name, platform.
-	Grid StopRow(ConnectionStop const& stop, bool leaves, bool live, Color color, bool above, bool below)
+	Grid StopRow(ConnectionStop const& stop, bool leaves, bool live, Vehicle by, bool above, bool below)
 	{
+		auto const color = LineColor(by);
 		bool const end = above != below;
 		Grid row;
 		row.Padding({ 16, 0, 16, 0 });
@@ -149,7 +157,7 @@ namespace
 		auto const name = Words(std::wstring(stop.Name), end ? 14 : 13, end);
 		name.Margin({ 12, 0, 8, 0 });
 		Put(row, name, 2);
-		if (!stop.Platform.empty() && end) Put(row, Words(L"Platform " + std::wstring(stop.Platform), 13, false, 0.7), 3);
+		if (!stop.Platform.empty() && end) Put(row, Words(PlatformText(by, stop.Platform), 13, false, 0.7), 3);
 		return row;
 	}
 
@@ -254,7 +262,7 @@ void Chrome::BeginDepartures()
 	m_departures.clear();
 	m_ride = nullptr;
 	m_rideOf.clear();
-	m_allDepartures = false;
+	m_allDepartures = m_departuresKnown = false;
 	ListDepartures();
 	DrawTrip();
 	if (!m_spot || MapView::CategoryOf(m_spot->Kind) != Cartograph::Maps::Highlight::Stops) return;
@@ -271,7 +279,12 @@ fire_and_forget Chrome::FindDepartures()
 	try { for (auto const& d : co_await m_map.GetDeparturesAsync(spot, winrt::clock::now(), m_allDepartures ? 40 : 12)) found.push_back(d); }
 	catch (hresult_error const&) {} // already in the log
 	if (mine != m_departs || !m_spot || *m_spot != spot) co_return;
-	if (found.empty()) co_return; // what was there stays until it has left
+	m_departuresKnown = true;
+	if (found.empty()) // what was there stays until it has left
+	{
+		ListDepartures();
+		co_return;
+	}
 	bool const first = m_departures.empty();
 	m_departures = std::move(found);
 	ListDepartures();
@@ -284,7 +297,15 @@ void Chrome::ListDepartures()
 	list.Children().Clear();
 	auto const now = winrt::clock::now();
 	m_departures.erase(std::remove_if(m_departures.begin(), m_departures.end(), [&](Departure const& d) { return d.Time < now - std::chrono::minutes(1); }), m_departures.end());
-	if (!m_spot || m_departures.empty()) return;
+	if (!m_spot) return;
+	if (m_departures.empty())
+	{
+		if (!m_departuresKnown) return;
+		auto const none = Words(L"No departures", 14, false, 0.7);
+		none.Margin({ 16, 8, 16, 12 });
+		list.Children().Append(none);
+		return;
+	}
 	// "Dresden Prohlis" is just "Prohlis" in Dresden.
 	std::wstring const town(!m_details.Town.empty() ? m_details.Town : !m_spot->Town.empty() ? m_spot->Town : m_map.PinAddress().Town);
 	auto const local = [&](hstring const& name) {
@@ -293,6 +314,7 @@ void Chrome::ListDepartures()
 		text.erase(0, text.find_first_not_of(L" ,", town.size()));
 		return text.empty() || text.front() == L'(' ? std::wstring(name) : text;
 	};
+	Windows::Globalization::DateTimeFormatting::DateTimeFormatter const day(L"shortdate"), weekday(L"dayofweek.abbreviated");
 	size_t const most = m_allDepartures ? m_departures.size() : 5;
 	for (size_t i = 0; i < m_departures.size() && i < most; ++i)
 	{
@@ -302,7 +324,7 @@ void Chrome::ListDepartures()
 		where.VerticalAlignment(VerticalAlignment::Center);
 		where.Margin({ 0, 0, 8, 0 });
 		where.Children().Append(Words(local(d.Toward), 14, open));
-		if (!d.Platform.empty()) where.Children().Append(Words(L"Platform " + std::wstring(d.Platform), 12, false, 0.7));
+		if (!d.Platform.empty()) where.Children().Append(Words(PlatformText(d.By, d.Platform), 12, false, 0.7));
 		when.VerticalAlignment(VerticalAlignment::Center);
 		int const minutes = std::max(0, MinutesBetween(now, d.Time));
 		if (d.IsCancelled)
@@ -316,6 +338,12 @@ void Chrome::ListDepartures()
 		else if (minutes < 60)
 		{
 			auto const text = Words(minutes ? std::to_wstring(minutes) + L" min" : L"Now", 14, true);
+			text.HorizontalAlignment(HorizontalAlignment::Right);
+			when.Children().Append(text);
+		}
+		else if (day.Format(d.Planned) != day.Format(now))
+		{
+			auto const text = Words(std::wstring(weekday.Format(d.Planned)), 12, false, 0.7);
 			text.HorizontalAlignment(HorizontalAlignment::Right);
 			when.Children().Append(text);
 		}
@@ -340,10 +368,9 @@ void Chrome::ListDepartures()
 		list.Children().Append(row);
 		if (!open || !m_ride) continue;
 		auto const leg = m_ride.Legs().GetAt(0);
-		auto const color = LineColor(leg.By);
-		list.Children().Append(StopRow(leg.From, true, leg.IsLive, color, false, true));
-		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(stop, true, leg.IsLive, color, true, true));
-		list.Children().Append(StopRow(leg.To, false, leg.IsLive, color, true, false));
+		list.Children().Append(StopRow(leg.From, true, leg.IsLive, leg.By, false, true));
+		for (auto const& stop : m_ride.StopsOf(0)) list.Children().Append(StopRow(stop, true, leg.IsLive, leg.By, true, true));
+		list.Children().Append(StopRow(leg.To, false, leg.IsLive, leg.By, true, false));
 	}
 	if (m_allDepartures || m_departures.size() <= most) return;
 	Button more;
@@ -591,10 +618,10 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 			++index;
 			continue;
 		}
-		list.Children().Append(StopRow(leg.From, true, leg.IsLive, color, false, true));
+		list.Children().Append(StopRow(leg.From, true, leg.IsLive, leg.By, false, true));
 		StackPanel between; // its stops, once they are asked for
 		between.Visibility(Visibility::Collapsed);
-		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(stop, true, leg.IsLive, color, true, true));
+		for (auto const& stop : trip.StopsOf(index)) between.Children().Append(StopRow(stop, true, leg.IsLive, leg.By, true, true));
 		Grid line;
 		AddColumns(line, { 84, 20, -1, 0, -1 });
 		Put(line, LinePart(color, true, true, false, 40), 1);
@@ -628,7 +655,7 @@ void Chrome::ListLegs(StackPanel const& list, Connection const& trip)
 		row.Click([between](auto&&, auto&&) { between.Visibility(Shown(between.Visibility() == Visibility::Collapsed)); });
 		list.Children().Append(row);
 		list.Children().Append(between);
-		list.Children().Append(StopRow(leg.To, false, leg.IsLive, color, true, false));
+		list.Children().Append(StopRow(leg.To, false, leg.IsLive, leg.By, true, false));
 		++index;
 	}
 }

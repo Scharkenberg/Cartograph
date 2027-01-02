@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -108,6 +109,13 @@ namespace carto
 	std::string_view StationKind(std::string_view kind, std::string_view name);
 	std::optional<Category> KnownCategory(std::string_view kind);
 	int Grade(std::string_view kind); // which place stays when two are too close: 0 before 1 before 2
+
+	// Whether a place of this kind is one that timetables know: no taxi rank, and no way down to the platforms.
+	bool IsStop(std::string_view kind);
+	// For comparing the names of stops: "Dresden, Hbf." and "Dresden Hauptbahnhof" have the same key.
+	std::string StopKey(std::string_view name);
+	// Of keys: 2 the same as the full name or the one without its city, 1 one within the other, 0 neither.
+	int MatchStop(std::string const& wanted, std::string const& full, std::string const& brief);
 	// The kinds that a folded search text names, in English or German: "gas station", "baeckerei". Mostly none.
 	std::vector<std::string_view> KindsNamed(std::string_view folded);
 	std::string_view KindName(Text kind); // "city", "road"

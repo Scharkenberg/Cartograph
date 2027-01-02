@@ -107,7 +107,7 @@ namespace carto
 		return lines;
 	}
 
-	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes)
+	LabelSet PlaceLabels(Camera const& camera, std::vector<NamedTile> const& tiles, Shaper& shaper, Wanted highlight, uint32_t layers, Numbers const& numbers, std::vector<Note> const& notes, std::function<bool(NamedTile const&, Poi const&)> const& replaced)
 	{
 		LabelSet out{ camera.center, camera.zoom, camera.bearing, {}, 0, {} };
 		double const scale = camera.Scale(), dpi = camera.dpi;
@@ -165,6 +165,7 @@ namespace carto
 					if (!p.nameSize && !some && !plain) continue;
 					Point const at = camera.ToScreen(world(anchor));
 					if (at.x < -margin || at.y < -margin || at.x > camera.width + margin || at.y > camera.height + margin) continue;
+					if (replaced && !tile.mesh->fromRegion && p.category == Category::Stops && replaced(tile, p)) continue;
 					dots.push_back({ tile.mesh.get(), &p, anchor, at, Grade(tile.mesh->KindOf(p)) + !p.nameSize, Mix(tile.mesh->NameOf(p)) });
 				}
 			}

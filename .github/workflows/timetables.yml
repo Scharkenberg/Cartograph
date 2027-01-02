@@ -18,13 +18,12 @@ jobs:
       # From yesterday on: the trips after midnight belong to the day before.
       - id: day
         run: echo "day=$(( $(date +%s) / 86400 - 1 ))" >> $GITHUB_OUTPUT
-      # One download a day is enough.
+      # One download a day is enough. This link of DELFI always leads to the newest file, and needs no account.
       - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with: { path: gtfs.zip, key: "gtfs-${{ steps.day.outputs.day }}" }
+        with: { path: gtfs.zip, key: "delfi-${{ steps.day.outputs.day }}" }
       - run: |
-          curl -sfL https://gtfs.de/de/feeds/ https://gtfs.de/de/feeds/de_full/ | grep -o 'https\?://[^"]*\.zip' | sort -u || true
-          [ -f gtfs.zip ] || curl -sfL --retry 3 -o gtfs.zip https://download.gtfs.de/germany/free/latest.zip
-          unzip -l gtfs.zip; mkdir gtfs; unzip -q gtfs.zip -d gtfs; head -n 3 gtfs/*.txt
+          [ -f gtfs.zip ] || curl -sfL --retry 3 -w '%{url_effective}\n' -o gtfs.zip 'https://www.opendata-oepnv.de/ht/de/datensaetze/sharing?tx_vrrkit_view%5Bsharing%5D=eyJkYXRhc2V0IjoiZGV1dHNjaGxhbmR3ZWl0ZS1zb2xsZmFocnBsYW5kYXRlbi1ndGZzIn0'
+          unzip -l gtfs.zip; mkdir gtfs; unzip -q gtfs.zip agency.txt stops.txt routes.txt calendar.txt calendar_dates.txt trips.txt stop_times.txt shapes.txt -d gtfs
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           core=src/Cartograph.Maps/core
@@ -32,8 +31,8 @@ jobs:
           mkdir guides out
           gh release download regions --pattern '*.guide' --dir guides
           # Sachsen: its regions are dresden, leipzig and chemnitz.
-          /usr/bin/time -f '%e s, %M KB' ./transit gtfs Sachsen 'DELFI e.V., gtfs.de (CC BY 4.0)' ${{ steps.day.outputs.day }} out/sachsen.transit guides/dresden.guide guides/leipzig.guide guides/chemnitz.guide \
-            stop:51.0404,13.7320:Hauptbahnhof stop:51.0509,13.7373:Altmarkt 'stop:51.0656,13.7405:Bahnhof Neustadt' 'stop:51.3454,12.3821:Hauptbahnhof' \
+          /usr/bin/time -f '%e s, %M KB' ./transit gtfs Sachsen 'DELFI e.V. (CC BY 4.0)' ${{ steps.day.outputs.day }} out/sachsen.transit guides/dresden.guide guides/leipzig.guide guides/chemnitz.guide \
+            stop:51.0404,13.7320:Hauptbahnhof stop:51.0509,13.7373:Altmarkt 'stop:51.0656,13.7405:Bahnhof Neustadt' 'stop:51.3454,12.3821:Hauptbahnhof' stop:50.8289,13.6175:Erbgericht stop:50.9180,13.3430:Obermarkt 'stop:51.0403,13.7325:Dresden Hbf' \
             way:51.0504,13.7373:51.0614,13.7800:08:00 way:51.0504,13.7373:51.1530,14.9880:08:00 way:51.0504,13.7373:51.3397,12.3731:17:30:arrive way:50.4970,12.1370:51.1530,14.9880:08:00 way:51.0290,13.7230:50.9180,14.0780:22:30 way:51.0886,13.7250:51.0270,13.8140:07:15
           jq -n --argjson day ${{ steps.day.outputs.day }} --argjson bytes $(stat -c %s out/sachsen.transit) '[{ id: "sachsen", regions: ["dresden", "leipzig", "chemnitz"], day: $day, bytes: $bytes }]' > out/transit.json
           cat out/transit.json; ls -l out

@@ -145,6 +145,7 @@ static std::vector<string> Split(string const& s, char by)
 	for (char const c : s) if (c == by) parts.emplace_back(); else parts.back() += c;
 	return parts;
 }
+static string Tidy(string const& s) { string out; for (char const c : s) if (c != ' ' || (!out.empty() && out.back() != ' ')) out += c; while (!out.empty() && out.back() == ' ') out.pop_back(); return out; }
 static Point ToPoint(string const& s) { auto const p = Split(s, ','); return FromLatLon(std::stod(p.at(0)), std::stod(p.at(1))); }
 static Bytes ReadAll(string const& path) { std::ifstream f(path, std::ios::binary); if (!f) throw std::runtime_error("no " + path); return Bytes{ std::istreambuf_iterator<char>(f), {} }; }
 
@@ -170,7 +171,7 @@ static Bytes Make(string const& folder, string const& name, string const& source
 	{
 		Point const p = t[2].empty() ? Point{} : FromLatLon(std::atof(t[2].c_str()), std::atof(t[3].c_str()));
 		stopIds.emplace(t[0], uint32_t(stops.size()));
-		stops.push_back({ p, t[1], t[5], t[4], p.x > left && p.x < right && p.y > top && p.y < bottom && inside(p) });
+		stops.push_back({ p, t[1], PlatformOf(t[5]), t[4], p.x > left && p.x < right && p.y > top && p.y < bottom && inside(p) });
 	}
 	std::unordered_map<string, string> agencies;
 	for (Table t(folder + "/agency.txt", { "agency_id", "agency_name" }); t.Next();) agencies.emplace(t[0], t[1]);
@@ -203,7 +204,7 @@ static Bytes Make(string const& folder, string const& name, string const& source
 	{
 		auto const s = services.find(t[2]);
 		if (s == services.end() || !s->second) { ++idle; continue; }
-		trips.emplace(t[0], Trip{ &lines.at(t[1]), s->second, t[3], t[4] });
+		trips.emplace(t[0], Trip{ &lines.at(t[1]), s->second, Tidy(t[3]), t[4] });
 	}
 	printf("%zu stops, %zu lines, %zu trips, %zu without a day; %lld days\n", stops.size(), lines.size(), trips.size(), idle, static_cast<long long>(lastDay - firstDay + 1));
 
@@ -447,7 +448,7 @@ static void Try(Transit const& t, string const& what)
 		std::vector<carto::Departure> all;
 		for (auto const s : t.StationsAt(ToPoint(part.at(1)), part.at(2)))
 		{
-			printf(" %s;", t.NameOf(s).c_str());
+			printf(" %s (on the map: %s, %s);", t.NameOf(s).c_str(), t.ShortName(s).c_str(), string(t.KindOf(s)).c_str());
 			for (auto& d : t.Departures(s, day + 8 * 60, 8)) all.push_back(std::move(d));
 		}
 		printf("\n");
@@ -486,6 +487,9 @@ try
 	auto const start = std::chrono::steady_clock::now();
 	Transit const t(ReadAll(argv[5]));
 	printf("read back in %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+	printf("cities:");
+	for (auto const& c : t.Cities()) printf(" %s", c.c_str());
+	printf("\n");
 	for (auto const& a : tries) Try(t, a);
 }
 catch (std::exception const& e) { std::cerr << e.what() << "\n"; return 1; }
