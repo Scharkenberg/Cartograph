@@ -364,13 +364,14 @@ namespace carto
 	}
 
 	// The address comes with the next names.
-	void Engine::SetPin(std::optional<Point> at)
+	void Engine::SetPin(std::optional<Point> at, bool platforms)
 	{
 		auto const forget = [this] { std::lock_guard const lock(m_sharedLock); m_shared.address = {}; };
 		forget();
 		Post([=, this] {
 			forget();
 			m_marks.pin = at;
+			m_marks.platforms = platforms;
 			m_dirty = true;
 			if (at) m_namesStale = true;
 		});

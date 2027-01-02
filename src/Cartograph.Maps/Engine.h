@@ -44,7 +44,7 @@ namespace carto
 		void SetHighlight(Wanted w) { Post([this, w] { m_settings.highlight = w; m_dirty = m_namesStale = true; }); }
 		void SetNotes(std::vector<Note> notes) { Post([this, notes = std::make_shared<std::vector<Note> const>(std::move(notes))] { m_notes = notes; m_dirty = m_namesStale = true; }); }
 		void SetLayers(uint32_t layers) { Post([this, layers] { m_settings.layers = layers; m_dirty = m_namesStale = true; }); }
-		void SetPin(std::optional<Point> at);
+		void SetPin(std::optional<Point> at, bool platforms);
 		Address PinAddress() const { std::lock_guard const lock(m_sharedLock); return m_shared.address; }
 		void SetLine(std::vector<Point> line) { Post([this, line = std::move(line)]() mutable { m_marks.line = std::move(line); m_dirty = true; }); }
 		void SetTracks(std::vector<std::vector<Point>> tracks) { Post([this, tracks = std::move(tracks)]() mutable { m_marks.tracks = std::move(tracks); m_dirty = true; }); }

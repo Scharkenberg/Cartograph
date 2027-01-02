@@ -130,6 +130,7 @@ namespace winrt::Cartograph::Maps::implementation
 		event_token OriginChanged(Windows::Foundation::EventHandler<Windows::Foundation::IInspectable> const& handler) { return m_originChanged.add(handler); }
 		void OriginChanged(event_token const& token) noexcept { m_originChanged.remove(token); }
 		void ShowPin(double latitude, double longitude) { SetPin(carto::FromLatLon(latitude, longitude)); }
+		void ShowPlatforms(double latitude, double longitude) { SetPin(carto::FromLatLon(latitude, longitude), true); }
 		void HidePin() { SetPin({}); }
 		void ShowLine(array_view<double const> places);
 		void ShowTracks(array_view<double const> places);
@@ -159,7 +160,7 @@ namespace winrt::Cartograph::Maps::implementation
 	private:
 		carto::Camera View() const { return m_engine ? m_engine->View() : m_camera; }
 		static carto::Camera Target(double latitude, double longitude, double zoom, double bearing, double pitch);
-		void SetPin(std::optional<carto::Point> at);
+		void SetPin(std::optional<carto::Point> at, bool platforms = false);
 		void Show();
 		void Hide();
 		void Resize();

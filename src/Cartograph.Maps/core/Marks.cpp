@@ -231,6 +231,6 @@ namespace carto
 		}
 		for (size_t i = 1; i < line.size(); ++i) stroke(plane(line[i - 1]), plane(line[i]), 3.2 * 1.5 * dpi, MarkColor::Accent);
 		for (auto const& p : line) AddMark(out, MarkShape::Disc, plane(p), 9 * dpi / DiscShare, MarkColor::Accent);
-		if (pin) AddMark(out, MarkShape::Pin, plane(*pin), 48 * dpi, MarkColor::Accent, -(PinTip - 32) / MarkCell * 48 * dpi);
+		if (pin && !(platforms && camera.zoom >= PlatformsOpen)) AddMark(out, MarkShape::Pin, plane(*pin), 48 * dpi, MarkColor::Accent, -(PinTip - 32) / MarkCell * 48 * dpi);
 	}
 }
