@@ -3228,6 +3228,7 @@ void Chrome::CastShadows()
 			if (m_shadows.size() < std::size(names) - 3)
 			{
 				s.rim = ShadowRim();
+				s.rim.Visibility(Visibility::Collapsed);
 				host.Children().Append(s.rim);
 			}
 			if (can)
