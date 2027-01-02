@@ -1519,10 +1519,9 @@ fire_and_forget Chrome::FindDetails(Spot spot)
 	Uncover(spot);
 }
 
-Windows::Foundation::Point Chrome::OnScreen(Spot const& spot) const
+Windows::Foundation::Point Chrome::OnScreen(Spot const& spot, View const& v) const
 {
 	constexpr double k = 3.14159265358979 / 180;
-	auto const v = Now();
 	double const world = 512 * std::exp2(v.zoom);
 	auto const down = [&](double latitude) { return -std::asinh(std::tan(latitude * k)) / (2 * 3.14159265358979) * world; };
 	double const x = (spot.Longitude - v.longitude) / 360 * world, y = down(spot.Latitude) - down(v.latitude), c = std::cos(v.bearing * k), s = std::sin(v.bearing * k);
@@ -1531,7 +1530,7 @@ Windows::Foundation::Point Chrome::OnScreen(Spot const& spot) const
 
 bool Chrome::InSight(Spot const& spot) const
 {
-	auto const at = OnScreen(spot);
+	auto const at = OnScreen(spot, Now());
 	if (at.X < 0 || at.Y < m_top || at.X > m_root.ActualWidth() || at.Y > m_root.ActualHeight()) return false;
 	return m_wide ? at.X > m_sheet.ActualWidth() + 12 || at.Y > m_top + 8 + m_sheet.ActualHeight() : at.Y < m_root.ActualHeight() - m_sheet.ActualHeight();
 }
@@ -1540,8 +1539,8 @@ bool Chrome::InSight(Spot const& spot) const
 void Chrome::Uncover(Spot const& spot)
 {
 	m_sheet.UpdateLayout();
-	auto const at = OnScreen(spot);
-	auto const v = Now();
+	auto const v = Soon(); // not a zoom that it only passes through
+	auto const at = OnScreen(spot, v);
 	bool const covered = m_wide ? at.X < m_sheet.ActualWidth() + 30 && at.Y < m_sheet.ActualHeight() + 80 : at.Y > m_root.ActualHeight() - m_sheet.ActualHeight() - 40;
 	if (covered) Go({ spot.Latitude, spot.Longitude, v.zoom, v.bearing, v.pitch });
 }

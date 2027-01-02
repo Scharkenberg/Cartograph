@@ -179,7 +179,9 @@ static Bytes Make(string const& folder, string const& name, string const& source
 	std::unordered_map<string, Line> lines;
 	for (Table t(folder + "/routes.txt", { "route_id", "agency_id", "route_short_name", "route_long_name", "route_type", "route_color" }); t.Next();)
 	{
-		string const& n = t[2].empty() ? t[3] : t[2];
+		string n = t[2].empty() ? t[3] : t[2];
+		// Of its long-distance trains the data has only the numbers of the lines.
+		if (agencies[t[1]] == "DB Fernverkehr AG" && !n.empty() && n.find_first_not_of("0123456789") == n.npos) n = (t[4] == "101" ? "ICE " : "IC ") + n;
 		uint32_t const color = t[5].size() == 6 ? uint32_t(std::stoul(t[5], nullptr, 16)) + 1 : 0;
 		lines.emplace(t[0], Line{ n, agencies[t[1]], VehicleOf(ToInt(t[4], 3), n), color == 0x1000000 ? 0 : color }); // white is the format's default
 	}
